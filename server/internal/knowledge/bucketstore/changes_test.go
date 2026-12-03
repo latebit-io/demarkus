@@ -64,7 +64,8 @@ func TestReplicasShareOneSequence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := changefeed.Event{Seq: 2, Path: "/docs/one.md", Version: 1, Hash: storefmt.ContentHash(body), Op: protocol.OpPublish, Agent: "session-a"}
+	// The slot's modified time, so a peer that polled it reports the same At.
+	want := changefeed.Event{Seq: 2, Path: "/docs/one.md", Version: 1, Hash: storefmt.ContentHash(body), Op: protocol.OpPublish, Agent: "session-a", At: doc.Modified}
 	if ev := a.next(t); ev != want {
 		t.Fatalf("local hint = %+v, want %+v", ev, want)
 	}
@@ -84,7 +85,7 @@ func TestReplicasShareOneSequence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = changefeed.Event{Seq: 3, Path: "/docs/one.md", Version: 2, Hash: storefmt.ContentHash(appended.Content), Op: protocol.OpAppend, Agent: "session-b"}
+	want = changefeed.Event{Seq: 3, Path: "/docs/one.md", Version: 2, Hash: storefmt.ContentHash(appended.Content), Op: protocol.OpAppend, Agent: "session-b", At: appended.Modified}
 	if ev := a.next(t); ev != want {
 		t.Fatalf("local append hint = %+v, want %+v", ev, want)
 	}
@@ -204,6 +205,49 @@ func TestSlotEventsKeepTheirCommit(t *testing.T) {
 	}
 	if ev := b.next(t); ev.Version != 2 || ev.Hash != storefmt.ContentHash(second.Content) {
 		t.Fatalf("second hint = %+v, want version 2 with its own hash", ev)
+	}
+}
+
+// An archive leaves the document's Modified alone; its slot dates the
+// transition, so every replica reports when it happened.
+func TestArchiveEventsCarryTheirOwnTime(t *testing.T) {
+	ctx := context.Background()
+	objects := initializedMemory(t)
+	writer := (&bucketSite{objects: objects}).open(t, changefeed.DefaultRingSize)
+	var clock atomic.Int64
+	written := time.Now().UTC().Truncate(time.Second)
+	clock.Store(written.UnixNano())
+	writer.now = func() time.Time { return time.Unix(0, clock.Load()) }
+	peer := openReplica(t, objects)
+	doc, err := writer.Publish(ctx, backend.WriteRequest{Path: "/docs/one.md", ExpectedVersion: -1, Content: []byte("# One\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archivedAt := written.Add(24 * time.Hour)
+	clock.Store(archivedAt.Add(400 * time.Millisecond).UnixNano())
+	if _, err := writer.SetArchived(ctx, backend.ArchiveRequest{Path: "/docs/one.md", Archived: true}); err != nil {
+		t.Fatal(err)
+	}
+	peer.poll(t)
+	if ev := peer.next(t); ev.Op != protocol.OpPublish || !ev.At.Equal(doc.Modified) {
+		t.Fatalf("publish hint = %+v, want at %v", ev, doc.Modified)
+	}
+	if ev := peer.next(t); ev.Op != protocol.OpArchive || !ev.At.Equal(archivedAt) {
+		t.Fatalf("archive hint = %+v, want at %v", ev, archivedAt)
+	}
+}
+
+// A slot written before stores stamped archives dates one by the document.
+func TestUnstampedArchiveDatesByTheDocument(t *testing.T) {
+	slot := validWriteSlot()
+	entry := &slot.Entries[0]
+	entry.Op, entry.Archived, entry.Catalog, entry.Version = protocol.OpArchive, true, nil, nil
+	modified, err := parseTimestamp(testModified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events := slotEvents(&slot); len(events) != 1 || !events[0].At.Equal(modified) {
+		t.Fatalf("events = %+v, want one at %v", events, modified)
 	}
 }
 

@@ -189,6 +189,51 @@ func TestHelperResyncsAReopenWithoutACursor(t *testing.T) {
 	expectQuiet(t, w, 300*time.Millisecond)
 }
 
+// A backlog's acknowledgement places a stream that delivers nothing, so a
+// cut before any event resumes from it: the write in the gap arrives as
+// itself, not as a resync.
+func TestHelperBacklogPlacesAQuietStream(t *testing.T) {
+	t.Parallel()
+	r := newWatchSystem(t).replica()
+	r.publish(t, "/elsewhere.md")
+	src := &sessions{
+		first: mcpwatch.Session{Listener: readerListener(t, r, "alice"), Expires: time.Now().Add(time.Hour)},
+		rest:  mcpwatch.Session{Listener: readerListener(t, r, "alice"), Expires: time.Now().Add(time.Hour)},
+	}
+	gap, published := make(chan struct{}), make(chan struct{})
+	held := func(ctx context.Context) (mcpwatch.Session, error) {
+		if src.count() == 1 {
+			close(gap)
+			select {
+			case <-published:
+			case <-ctx.Done():
+				return mcpwatch.Session{}, ctx.Err()
+			}
+		}
+		return src.source(ctx)
+	}
+	w := openHelper(t, held, mcpwatch.Request{URI: "mark://team/q/", Backlog: 4})
+	deadline := time.Now().Add(5 * time.Second)
+	for w.StreamCursor().IsZero() {
+		if time.Now().After(deadline) {
+			t.Fatal("the acknowledgement never placed the stream")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.server.CloseClientConnections()
+	select {
+	case <-gap:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cut stream never reopened")
+	}
+	r.publish(t, "/q/gap.md")
+	close(published)
+	if n := expectPath(t, w, "/q/gap.md", 10*time.Second); n.Event.At.IsZero() {
+		t.Fatalf("gap event %+v carries no write time", n.Event)
+	}
+	expectQuiet(t, w, 300*time.Millisecond)
+}
+
 // A bearer the source says will lapse is replaced before it does: the new
 // stream opens from the cursor under the fresh bearer, the old one closes,
 // and the overlap repeats nothing.

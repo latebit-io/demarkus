@@ -51,6 +51,7 @@ type Store struct {
 	// built under; a read that finds another rebuilds both first.
 	generation atomic.Pointer[protocolstore.Generation]
 	logger     *slog.Logger
+	now        func() time.Time // dates archive events; a test's clock
 }
 
 var _ backend.Store = (*Store)(nil)
@@ -74,7 +75,7 @@ type Options struct {
 
 // New wraps one file store and its derived catalog, without WATCH.
 func New(documents *protocolstore.Store, lookup *catalog.Catalog) *Store {
-	s := &Store{mu: newCtxRWMutex(), documents: documents, catalog: lookup, logger: slog.Default()}
+	s := &Store{mu: newCtxRWMutex(), documents: documents, catalog: lookup, logger: slog.Default(), now: time.Now}
 	s.generation.Store(new(protocolstore.Generation))
 	return s
 }
@@ -132,11 +133,10 @@ func (s *Store) Close() error {
 
 // hint numbers and publishes one commit under the caller's write lock,
 // journal first.
-func (s *Store) hint(path string, doc *storefmt.Document, op string) {
+func (s *Store) hint(ev changefeed.Event) {
 	if s.changes == nil {
 		return
 	}
-	ev := changefeed.DocumentEvent(path, doc, op)
 	ev.Seq = s.changes.Head().Seq + 1
 	s.journal.append(ev, s.documents.Fingerprint())
 	s.changes.PublishAt(ev)
@@ -195,7 +195,7 @@ func (s *Store) commit(ctx context.Context, req *backend.WriteRequest, op string
 		document, err := write(s.writeSpec(ctx, req))
 		if storefmt.Committed(err) {
 			s.catalog.Put(req.Path, document.Metadata, document.Content, document.Modified)
-			s.hint(req.Path, document, op)
+			s.hint(changefeed.DocumentEvent(req.Path, document, op))
 		}
 		return document, err
 	})
@@ -238,7 +238,7 @@ func (s *Store) SetArchived(ctx context.Context, req backend.ArchiveRequest) (ba
 			s.catalog.Put(req.Path, document.Metadata, document.Content, document.Modified)
 		}
 		if changed {
-			s.hint(req.Path, document, changefeed.ArchiveOp(req.Archived))
+			s.hint(changefeed.ArchiveEvent(req.Path, document, req.Archived, s.now()))
 		}
 		return backend.ArchiveResult{Document: document, Changed: changed}, err
 	})

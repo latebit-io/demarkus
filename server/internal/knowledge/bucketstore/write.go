@@ -316,6 +316,7 @@ func (store *Store) buildArchiveCandidate(
 			User: strings.Clone(document.Metadata["user"]),
 			Path: path, Current: entry.Current, First: entry.First, Archived: archived,
 			BodyHash: entry.BodyHash, Modified: entry.Modified.Format(time.RFC3339),
+			At: store.now().UTC().Truncate(time.Second).Format(time.RFC3339),
 		},
 	}, mutationResult{Document: document, Changed: true}, nil
 }

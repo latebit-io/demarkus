@@ -15,6 +15,9 @@ import (
 // stored version's hash, in commit order.
 func TestCommitsPublishHints(t *testing.T) {
 	store, hub := openWatched(t, t.TempDir(), changefeed.DefaultRingSize)
+	// Archives happen a day after the writes; their events must say so.
+	archivedAt := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+	store.now = func() time.Time { return archivedAt.Add(400 * time.Millisecond) }
 	sub, err := hub.Subscribe(t.Context(), "/", protocol.Cursor{})
 	if err != nil {
 		t.Fatal(err)
@@ -43,12 +46,13 @@ func TestCommitsPublishHints(t *testing.T) {
 	}
 
 	hash := storefmt.ContentHash(appended.Content)
+	// A write's At is the modified time it left; an archive's is its own.
 	want := []changefeed.Event{
-		{Seq: 1, Path: "/a.md", Version: 1, Hash: storefmt.ContentHash([]byte("# A\n")), Op: protocol.OpPublish, Agent: "claude-code"},
+		{Seq: 1, Path: "/a.md", Version: 1, Hash: storefmt.ContentHash([]byte("# A\n")), Op: protocol.OpPublish, Agent: "claude-code", At: doc.Modified},
 		// The append carried no agent and inherits none: identity is per write.
-		{Seq: 2, Path: "/a.md", Version: 2, Hash: hash, Op: protocol.OpAppend},
-		{Seq: 3, Path: "/a.md", Version: 2, Hash: hash, Op: protocol.OpArchive},
-		{Seq: 4, Path: "/a.md", Version: 2, Hash: hash, Op: protocol.OpPublish},
+		{Seq: 2, Path: "/a.md", Version: 2, Hash: hash, Op: protocol.OpAppend, At: appended.Modified},
+		{Seq: 3, Path: "/a.md", Version: 2, Hash: hash, Op: protocol.OpArchive, At: archivedAt},
+		{Seq: 4, Path: "/a.md", Version: 2, Hash: hash, Op: protocol.OpPublish, At: archivedAt},
 	}
 	for _, w := range want {
 		ctx, cancel := context.WithTimeout(ctx, time.Second)

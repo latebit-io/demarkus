@@ -205,6 +205,9 @@ type WatchEvent struct {
 	// the surface stamps one. Both are the write's metadata keys of that name.
 	Agent string
 	User  string
+	// At is when the change happened (a write's modified time, an archive's
+	// own), so every replica orders events alike; zero when not stamped.
+	At time.Time
 }
 
 // Event decodes an event block. Keys the event does not define are ignored,
@@ -232,11 +235,18 @@ func (b WatchBlock) Event() (WatchEvent, error) {
 	if e.Op == "" {
 		return WatchEvent{}, fmt.Errorf("%w: missing op", ErrMalformedWatchBlock)
 	}
+	if at := b.Metadata["at"]; at != "" {
+		if e.At, err = time.Parse(time.RFC3339, at); err != nil {
+			return WatchEvent{}, fmt.Errorf("%w: at %q", ErrMalformedWatchBlock, at)
+		}
+		e.At = e.At.UTC()
+	}
 	return e, nil
 }
 
-// Block encodes the event; empty Hash, Agent and User are omitted.
-func (e WatchEvent) Block() WatchBlock {
+// Block encodes the event; empty Hash, Agent and User and a zero At are
+// omitted. At travels in whole seconds.
+func (e *WatchEvent) Block() WatchBlock {
 	m := map[string]string{
 		"cursor":  e.Cursor.String(),
 		"path":    e.Path,
@@ -251,6 +261,9 @@ func (e WatchEvent) Block() WatchBlock {
 	}
 	if e.User != "" {
 		m[MetaUser] = e.User
+	}
+	if !e.At.IsZero() {
+		m["at"] = e.At.UTC().Format(time.RFC3339)
 	}
 	return WatchBlock{Metadata: m}
 }

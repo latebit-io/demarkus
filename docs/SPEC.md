@@ -635,6 +635,7 @@ auth: <raw-token>\n
 - `since` (OPTIONAL): the cursor of the last event the client processed. Delivery resumes with the first event after it. Absent, the watch starts at the current head and delivers later changes only.
 - `auth` (OPTIONAL): a token, required when the path is under read authorisation (§11.8).
 - `coalesce` (OPTIONAL): `path` asks the server to deliver, of the events pending for this watch at any moment (a resume backlog, or events that queued while the client lagged), only the newest per path, in sequence order. A server MAY ignore it; any other value is `bad-request`. Absent, every event is delivered.
+- `backlog` (OPTIONAL): a decimal count. Without `since`, the watch starts up to that many positions before the head, so a client that holds no cursor still receives the latest changes. The server MAY start later, as far back as it retains; how far it reaches is never a `resync`. Events the token cannot read or outside the path are omitted, so fewer may arrive. With `since`, or not a count, it is `bad-request`.
 
 **Response**: a sequence of frontmatter blocks, each opened and closed by a `---` line, with no body between blocks. A block that carries `status` is a control block; a block without `status` is an event.
 
@@ -647,7 +648,7 @@ cursor: <cursor>
 ---
 ```
 
-`cursor` is the position the stream continues from: the head for a new watch, the client's `since` for a resumed one. A request that fails before subscription is answered with an ordinary response (§5) in place of the acknowledgement; a client MUST treat a first block whose status is not `ok` as the end of the stream and MAY read the remainder as the error body.
+`cursor` is the position the stream continues from: the head for a new watch, the client's `since` for a resumed one, where the backlog starts for one with `backlog`. A request that fails before subscription is answered with an ordinary response (§5) in place of the acknowledgement; a client MUST treat a first block whose status is not `ok` as the end of the stream and MAY read the remainder as the error body.
 
 Event:
 
@@ -668,6 +669,7 @@ agent: <agent id>
 - `op` (REQUIRED): `publish`, `append` or `archive`.
 - `hash` (OPTIONAL): the `content-hash` (§6.1) of the version the event names.
 - `agent`, `user` (OPTIONAL): the identity keys (§8.1) the write carried, when it carried them.
+- `at` (OPTIONAL): when the change happened, RFC 3339 UTC in whole seconds. For `publish` and `append` it is the document's modified time. For an archive or unarchive it is the moment of the transition, or the document's last write time for one a store recorded before it dated transitions. Every replica of a store reports the same value, so clients that merge several watches order them alike.
 
 Heartbeat, while no event is due (every 20 seconds RECOMMENDED):
 
@@ -723,16 +725,18 @@ Request `_meta` keys, all OPTIONAL:
 
 - `demarkus.io/since`: on `subscriptions/listen`, an object mapping a subscribed URI to the cursor of the last event the client processed for it; on `resources/subscribe`, that cursor as a string. A URI without one starts at the head.
 - `demarkus.io/coalesce`: `path`, with the meaning of the WATCH `coalesce` key, for every URI of the request.
+- `demarkus.io/backlog`: an object mapping a subscribed URI to a count, 0 or more, with the meaning of the WATCH `backlog` key. A URI that also has `demarkus.io/since` is `bad-request`. A subscription that asks for a backlog, of 0 included, first receives an acknowledgement notification (below).
 
 **Admission.** Each URI is admitted exactly as a read of it by the request's identity: the same authentication, organisation and tenancy checks, before any watch attaches. A request is admitted whole or refused whole. A refusal is a JSON-RPC error whose message begins with the status of §7 that applies (`bad-request`, `not-found`, `not-permitted`, `rate-limited`, `server-error`), followed by `:` and a reason.
 
 **Events.** One `notifications/resources/updated` per event per subscription:
 
 - `params.uri`: the changed document, `mark://<world><path>`. For a document subscription it equals the subscribed URI.
-- `params._meta`: `demarkus.io/subscription` (the subscribed URI the event belongs to) and the event keys of WATCH under the same prefix: `demarkus.io/cursor`, `demarkus.io/path`, `demarkus.io/version`, `demarkus.io/op` (REQUIRED) and `demarkus.io/hash`, `demarkus.io/agent`, `demarkus.io/user` (OPTIONAL). On a 2026-07-28 stream every notification also carries `io.modelcontextprotocol/subscriptionId`.
+- `params._meta`: `demarkus.io/subscription` (the subscribed URI the event belongs to) and the event keys of WATCH under the same prefix: `demarkus.io/cursor`, `demarkus.io/path`, `demarkus.io/version`, `demarkus.io/op` (REQUIRED) and `demarkus.io/hash`, `demarkus.io/agent`, `demarkus.io/user`, `demarkus.io/at` (OPTIONAL). On a 2026-07-28 stream every notification also carries `io.modelcontextprotocol/subscriptionId`.
 
 **Control notifications.** A `notifications/resources/updated` whose `params.uri` is the subscribed URI and whose `_meta` carries:
 
+- `demarkus.io/status: ok` and `demarkus.io/cursor`: the acknowledgement, sent only to a subscription that asked for a backlog, before its first event. The cursor is the WATCH acknowledgement's, so a stream that delivers nothing still has a position to resume from. A client that never asks for a backlog never receives it.
 - `demarkus.io/resync: true` and `demarkus.io/cursor`: the gateway cannot deliver this subscription's events from where it stands. The client MUST rebuild whatever it derived from this subscription before using the cursor. Unlike the WATCH terminal block, the subscription stays open and continues from that cursor.
 - `demarkus.io/status` (`unauthorized`, `not-permitted` or `closing`) and `demarkus.io/cursor`, the last delivered position: the subscription has ended, with the meaning of the WATCH terminal block.
 

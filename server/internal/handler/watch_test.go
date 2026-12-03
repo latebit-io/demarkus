@@ -373,3 +373,34 @@ func TestWatchSkipsAnUnencodableEvent(t *testing.T) {
 		}
 	})
 }
+
+// A backlog starts that many events before the head, stamped with when each
+// was written; it needs no since and refuses one.
+func TestWatchBacklogReplaysTheNewest(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, newBackend backendFactory) {
+		b := newBackend(t)
+		hub, h := b.Changes, watchHandler(t, b, writeTokens(nil))
+		for _, path := range []string{"/a.md", "/b.md", "/c.md"} {
+			publishVia(t, h, path, "# 1\n")
+		}
+		head := hub.Head()
+
+		reader, _ := startWatch(t.Context(), t, h, "WATCH /\n---\nbacklog: 2\n---\n")
+		ack := nextBlock(t, reader)
+		if c, _ := ack.Cursor(); ack.Status != protocol.StatusOK || c.Seq != head.Seq-2 {
+			t.Fatalf("backlog ack = %+v, want ok two before the head %v", ack, head)
+		}
+		for _, want := range []string{"/b.md", "/c.md"} {
+			ev := nextEvent(t, reader)
+			if ev.Path != want || ev.At.IsZero() {
+				t.Fatalf("backlog event = %+v, want %s with its write time", ev, want)
+			}
+		}
+
+		for _, meta := range []string{"backlog: two", "backlog: -1", "backlog: 2\nsince: " + head.String()} {
+			if bad := sendLookup(t, h, "WATCH /\n---\n"+meta+"\n---\n"); bad.Status != protocol.StatusBadRequest {
+				t.Fatalf("%q: status %q, want bad-request", meta, bad.Status)
+			}
+		}
+	})
+}

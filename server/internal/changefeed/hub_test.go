@@ -702,3 +702,34 @@ func TestUnwatchedHubDropsItsRing(t *testing.T) {
 		t.Error("a hub without a backlog let go of its ring, its only record")
 	}
 }
+
+// Reach backs up to n events from the head, never past a ring's worth, and
+// as far as the ring or the backlog serves; a subscribe at it replays them.
+func TestReachBacksUpAsFarAsServed(t *testing.T) {
+	plain := New("p", 8)
+	if got := plain.Reach(t.Context(), 5); got != (protocol.Cursor{Epoch: "p"}) {
+		t.Fatalf("empty hub reach = %v, want p:0", got)
+	}
+	publishThrough(plain, 12) // the ring holds 5..12
+	for _, tt := range []struct{ n, want uint64 }{{0, 12}, {3, 9}, {8, 4}, {100, 4}} {
+		if got := plain.Reach(t.Context(), tt.n); got.Seq != tt.want {
+			t.Errorf("ring-only reach %d = %d, want %d", tt.n, got.Seq, tt.want)
+		}
+	}
+	sub, err := plain.Subscribe(t.Context(), "/", plain.Reach(t.Context(), 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readThrough(t, sub, 10, 12)
+
+	hub, backlog := backlogHub() // the ring holds 7..10, the backlog 1..10
+	for _, tt := range []struct{ n, want uint64 }{{2, 8}, {5, 5}, {100, 2}} {
+		if got := hub.Reach(t.Context(), tt.n); got.Seq != tt.want {
+			t.Errorf("backlog reach %d = %d, want %d", tt.n, got.Seq, tt.want)
+		}
+	}
+	backlog.reach = 2
+	if got := hub.Reach(t.Context(), 5); got.Seq != 6 {
+		t.Errorf("reach past the backlog's = %d, want the ring's start 6", got.Seq)
+	}
+}

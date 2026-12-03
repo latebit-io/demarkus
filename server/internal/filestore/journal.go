@@ -251,6 +251,6 @@ func (j *journal) add(block protocol.WatchBlock) error {
 	if n := len(j.tail); n > 0 && wire.Cursor.Seq != j.tail[n-1].Seq+1 {
 		return fmt.Errorf("sequence %d after %d", wire.Cursor.Seq, j.tail[n-1].Seq)
 	}
-	j.tail = append(j.tail, changefeed.EventOf(wire))
+	j.tail = append(j.tail, changefeed.EventOf(&wire))
 	return nil
 }

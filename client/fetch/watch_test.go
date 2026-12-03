@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ type feed struct {
 	events     []protocol.WatchEvent
 	notify     chan struct{}
 	subscribes []string // the since each subscribe carried
+	backlogs   []string // the backlog each subscribe carried
 	answers    []string // the first block's status per subscribe
 	refuse     string   // status to answer instead of subscribing
 	endStatus  string   // terminal status for open streams
@@ -112,6 +114,7 @@ func (f *feed) serve(conn *quic.Conn, stream *quic.Stream) {
 	}
 	f.mu.Lock()
 	f.subscribes = append(f.subscribes, req.Metadata["since"])
+	f.backlogs = append(f.backlogs, req.Metadata["backlog"])
 	if refuse := f.refuse; refuse != "" {
 		f.answers = append(f.answers, refuse)
 		f.mu.Unlock()
@@ -136,6 +139,9 @@ func (f *feed) serve(conn *quic.Conn, stream *quic.Stream) {
 		}
 		pos = int(since.Seq)
 		start = since
+	} else if n, err := strconv.Atoi(req.Metadata["backlog"]); err == nil {
+		pos = max(len(f.events)-n, 0)
+		start = protocol.Cursor{Epoch: feedEpoch, Seq: uint64(pos)}
 	}
 	gen := f.endGen
 	f.answers = append(f.answers, protocol.StatusOK)
@@ -170,11 +176,11 @@ func (f *feed) serve(conn *quic.Conn, stream *quic.Stream) {
 		pos = len(f.events)
 		wait := f.notify
 		f.mu.Unlock()
-		for _, ev := range pending {
-			if _, err := ev.Block().WriteTo(stream); err != nil {
+		for i := range pending {
+			if _, err := pending[i].Block().WriteTo(stream); err != nil {
 				return
 			}
-			delivered = ev.Cursor
+			delivered = pending[i].Cursor
 		}
 		select {
 		case <-wait:
@@ -266,6 +272,31 @@ func TestWatchReopensAfterClosingFromItsCursor(t *testing.T) {
 	sinces := f.sinces()
 	if len(sinces) != 2 || sinces[0] != "" || sinces[1] != last.String() {
 		t.Fatalf("subscribes = %v, want a resume from %v after closing", sinces, last)
+	}
+}
+
+// A backlog replays the newest events of a cursorless open; the reopen
+// resumes from its cursor and asks for none.
+func TestWatchBacklogOnlyWithoutACursor(t *testing.T) {
+	f, _, c := startFeed(t)
+	for _, path := range []string{"/a.md", "/b.md", "/c.md"} {
+		f.publish(path)
+	}
+	w, err := c.Watch(t.Context(), WatchRequest{Host: f.addr(t), Path: "/", Backlog: 2})
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+	defer w.Close()
+	expectEvent(t, w, "/b.md")
+	last := expectEvent(t, w, "/c.md").Cursor
+	f.end(protocol.StatusClosing)
+	f.publish("/d.md")
+	expectEvent(t, w, "/d.md")
+	f.mu.Lock()
+	backlogs := slices.Clone(f.backlogs)
+	f.mu.Unlock()
+	if got := fmt.Sprint(backlogs, f.sinces()); got != fmt.Sprint([]string{"2", ""}, []string{"", last.String()}) {
+		t.Fatalf("backlogs and sinces = %s, want a backlog first and a resume after", got)
 	}
 }
 

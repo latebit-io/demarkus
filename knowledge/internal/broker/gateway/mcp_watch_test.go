@@ -498,6 +498,31 @@ func TestListenResumesOnAnotherReplica(t *testing.T) {
 	}
 }
 
+// A backlog on a replica that never watched replays the newest writes from
+// the store, after an acknowledgement that names where they start.
+func TestListenBacklogReplaysFromTheStore(t *testing.T) {
+	t.Parallel()
+	s := newWatchSystem(t)
+	a, b := s.replica(), s.replica()
+	for _, path := range []string{"/k/1.md", "/k/2.md", "/k/3.md"} {
+		a.publish(t, path)
+	}
+	if _, err := b.composite.Fetch(context.Background(), fetch.FetchRequest{Host: watchWorld, Path: "/k/3.md"}); err != nil {
+		t.Fatal(err)
+	}
+	const sub = "mark://team/k/"
+	l := mustListen(t, b.url, listenRequest{bearer: "alice", uris: []string{sub}, meta: map[string]any{mcpwatch.MetaBacklog: map[string]int{sub: 2}}})
+	if uri, meta := l.update(t, 5*time.Second); uri != sub || meta[mcpwatch.MetaStatus] != protocol.StatusOK || meta[mcpwatch.MetaCursor] == nil {
+		t.Fatalf("first update = %s %v, want the acknowledgement on %s", uri, meta, sub)
+	}
+	for _, want := range []string{"mark://team/k/2.md", "mark://team/k/3.md"} {
+		uri, meta := l.update(t, 5*time.Second)
+		if uri != want || meta[mcpwatch.MetaAt] == nil {
+			t.Fatalf("backlog update = %s %v, want %s with its write time", uri, meta, want)
+		}
+	}
+}
+
 // Nothing reaches a listen before its acknowledgement, even a backlog that is
 // ready the moment the watches attach.
 func TestListenDeliversNothingBeforeTheAcknowledgement(t *testing.T) {
@@ -590,6 +615,10 @@ func TestListenAdmission(t *testing.T) {
 		{name: "since for another URI", lr: listenRequest{uris: []string{"mark://team/"}, meta: map[string]any{mcpwatch.MetaSince: map[string]string{"mark://team/x/": "e:1"}}}, want: protocol.StatusBadRequest},
 		{name: "since not an object", lr: listenRequest{uris: []string{"mark://team/"}, meta: map[string]any{mcpwatch.MetaSince: "e:1"}}, want: protocol.StatusBadRequest},
 		{name: "coalesce", lr: listenRequest{uris: []string{"mark://team/"}, meta: map[string]any{mcpwatch.MetaCoalesce: "all"}}, want: protocol.StatusBadRequest},
+		{name: "backlog with since", lr: listenRequest{uris: []string{"mark://team/"}, meta: map[string]any{mcpwatch.MetaSince: map[string]string{"mark://team/": "e:1"}, mcpwatch.MetaBacklog: map[string]int{"mark://team/": 2}}}, want: protocol.StatusBadRequest},
+		{name: "negative backlog", lr: listenRequest{uris: []string{"mark://team/"}, meta: map[string]any{mcpwatch.MetaBacklog: map[string]int{"mark://team/": -1}}}, want: protocol.StatusBadRequest},
+		{name: "backlog for another URI", lr: listenRequest{uris: []string{"mark://team/"}, meta: map[string]any{mcpwatch.MetaBacklog: map[string]int{"mark://team/x/": 2}}}, want: protocol.StatusBadRequest},
+		{name: "backlog not an object", lr: listenRequest{uris: []string{"mark://team/"}, meta: map[string]any{mcpwatch.MetaBacklog: 2}}, want: protocol.StatusBadRequest},
 		{name: "bearer without expiry", lr: listenRequest{bearer: "no-expiry", uris: []string{"mark://team/"}}, want: protocol.StatusUnauthorized},
 	}
 	for _, tt := range tests {
@@ -746,6 +775,13 @@ func TestNoticeShapes(t *testing.T) {
 				mcpwatch.MetaPath: "/docs/a.md", mcpwatch.MetaVersion: 3, mcpwatch.MetaOp: protocol.OpAppend, mcpwatch.MetaAgent: "claude-code"},
 		},
 		{
+			name:    "event with its write time",
+			notice:  fetch.Notice{Event: protocol.WatchEvent{Cursor: cursor, Path: "/docs/a.md", Version: 1, Op: protocol.OpPublish, At: time.Date(2026, 12, 3, 13, 50, 7, 0, time.UTC)}},
+			wantURI: "mark://team/docs/a.md",
+			wantMeta: map[string]any{mcp.MetaKeySubscriptionID: "s1", mcpwatch.MetaSubscription: sub.uri, mcpwatch.MetaCursor: "w:9",
+				mcpwatch.MetaPath: "/docs/a.md", mcpwatch.MetaVersion: 1, mcpwatch.MetaOp: protocol.OpPublish, mcpwatch.MetaAt: "2026-12-03T13:50:07Z"},
+		},
+		{
 			name:     "resync on the subscribed URI",
 			notice:   fetch.Notice{Resync: true, Event: protocol.WatchEvent{Cursor: cursor}},
 			wantURI:  sub.uri,
@@ -754,7 +790,7 @@ func TestNoticeShapes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			n := l.notice(sub, tt.notice)
+			n := l.notice(sub, &tt.notice)
 			if n.Method != string(mcp.MethodNotificationResourceUpdated) || n.Params.AdditionalFields["uri"] != tt.wantURI {
 				t.Fatalf("notification %s %v, want resources/updated on %s", n.Method, n.Params.AdditionalFields, tt.wantURI)
 			}

@@ -165,17 +165,13 @@ func validateSlotEntry(entry *slotEntry) error {
 		return fmt.Errorf("modified: %w", err)
 	}
 	if entry.Version == nil {
-		// An archive transition: the op names its direction, as a WATCH event does.
-		if entry.Catalog != nil {
-			return errors.New("an archive transition carries no catalog record")
-		}
-		if entry.Op != changefeed.ArchiveOp(entry.Archived) {
-			return fmt.Errorf("op %q does not match archived %t", entry.Op, entry.Archived)
-		}
-		return nil
+		return validateArchiveTransition(entry)
 	}
 	if entry.Op != protocol.OpPublish && entry.Op != protocol.OpAppend {
 		return fmt.Errorf("a write has op %q", entry.Op)
+	}
+	if entry.At != "" {
+		return errors.New("a write is timed by modified, not at")
 	}
 	if entry.Archived {
 		return errors.New("a write leaves the document archived")
@@ -192,6 +188,23 @@ func validateSlotEntry(entry *slotEntry) error {
 	}
 	if err := verifyRef(version.Blob, blobKey(version.Blob.Hash)); err != nil {
 		return fmt.Errorf("blob reference: %w", err)
+	}
+	return nil
+}
+
+// validateArchiveTransition checks an entry that moves no version: the op
+// names its direction, as a WATCH event does.
+func validateArchiveTransition(entry *slotEntry) error {
+	if entry.At != "" {
+		if _, err := parseTimestamp(entry.At); err != nil {
+			return fmt.Errorf("at: %w", err)
+		}
+	}
+	if entry.Catalog != nil {
+		return errors.New("an archive transition carries no catalog record")
+	}
+	if entry.Op != changefeed.ArchiveOp(entry.Archived) {
+		return fmt.Errorf("op %q does not match archived %t", entry.Op, entry.Archived)
 	}
 	return nil
 }

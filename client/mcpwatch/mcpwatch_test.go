@@ -148,11 +148,29 @@ func TestReceiveSignalsAndSkips(t *testing.T) {
 	}
 }
 
+// The acknowledgement a backlog asks for places both cursors, so a quiet
+// stream reopens from it, and queues nothing.
+func TestReceiveAcknowledgementPlacesTheWatch(t *testing.T) {
+	w, s := newTestWatch(t, 4)
+	w.receive(s, update(map[string]any{MetaCursor: "e:7", MetaStatus: protocol.StatusOK}))
+	placed := protocol.Cursor{Epoch: "e", Seq: 7}
+	if got := signalOf(s); got != "" {
+		t.Fatalf("signal = %q, want none", got)
+	}
+	if w.Queued() != 0 || w.StreamCursor() != placed || w.Cursor() != placed {
+		t.Fatalf("queued %d, stream %v, consumer %v; want nothing queued and both at e:7", w.Queued(), w.StreamCursor(), w.Cursor())
+	}
+	w.receive(s, event(8))
+	if got := queued(t, w); len(got) != 1 || got[0].Resync {
+		t.Fatalf("after the acknowledgement: %+v, want e:8 and no resync", got)
+	}
+}
+
 func TestNoticeOf(t *testing.T) {
 	cursor := protocol.Cursor{Epoch: "e", Seq: 3}
 	hash := "sha256-" + strings.Repeat("ab", 32)
-	n, err := noticeOf(map[string]any{MetaPath: "/a.md", MetaVersion: float64(2), MetaOp: protocol.OpAppend, MetaHash: hash, MetaAgent: "a", MetaUser: "u"}, cursor)
-	want := protocol.WatchEvent{Cursor: cursor, Path: "/a.md", Version: 2, Op: protocol.OpAppend, Hash: hash, Agent: "a", User: "u"}
+	n, err := noticeOf(map[string]any{MetaPath: "/a.md", MetaVersion: float64(2), MetaOp: protocol.OpAppend, MetaHash: hash, MetaAgent: "a", MetaUser: "u", MetaAt: "2026-12-03T13:50:07Z"}, cursor)
+	want := protocol.WatchEvent{Cursor: cursor, Path: "/a.md", Version: 2, Op: protocol.OpAppend, Hash: hash, Agent: "a", User: "u", At: time.Date(2026, 12, 3, 13, 50, 7, 0, time.UTC)}
 	if err != nil || n.Resync || n.Event != want {
 		t.Errorf("event notice = %+v %v, want %+v", n, err, want)
 	}

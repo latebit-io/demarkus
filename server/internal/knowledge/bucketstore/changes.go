@@ -1,6 +1,9 @@
 package bucketstore
 
 import (
+	"cmp"
+	"time"
+
 	"github.com/latebit-io/demarkus/server/internal/changefeed"
 )
 
@@ -44,9 +47,16 @@ func slotEvents(slot *slotObject) []changefeed.Event {
 	events := make([]changefeed.Event, len(slot.Entries))
 	for index := range slot.Entries {
 		entry := &slot.Entries[index]
+		// An archive's own time; one from before stores stamped it, the document's.
+		at, err := parseTimestamp(cmp.Or(entry.At, entry.Modified))
+		if err != nil {
+			// Unreachable: every slot is validated, Modified included, before it
+			// reports. A zero At would only drop the hint's time, not the hint.
+			at = time.Time{}
+		}
 		events[index] = changefeed.Event{
 			Seq: hubSeq(slot.First + int64(index)), Path: entry.Path, Version: entry.Current,
-			Hash: entry.BodyHash, Op: entry.Op, Agent: entry.Agent, User: entry.User,
+			Hash: entry.BodyHash, Op: entry.Op, Agent: entry.Agent, User: entry.User, At: at,
 		}
 	}
 	return events

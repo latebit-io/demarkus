@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"time"
 
 	"github.com/latebit-io/demarkus/protocol"
@@ -20,6 +21,9 @@ type WatchRequest struct {
 	Since             protocol.Cursor
 	Coalesce          bool
 	Queue             int
+	// Backlog asks a watch opened without a cursor to start up to that many
+	// events before the head; 0 starts at the head.
+	Backlog int
 }
 
 // Notice is one item from a watch: an event, or a resync telling the
@@ -226,6 +230,8 @@ func (w *Watch) subscribe(ctx context.Context, since protocol.Cursor) (*watchStr
 	meta := map[string]string{}
 	if !since.IsZero() {
 		meta["since"] = since.String()
+	} else if w.req.Backlog > 0 {
+		meta["backlog"] = strconv.Itoa(w.req.Backlog)
 	}
 	if w.req.Coalesce {
 		meta["coalesce"] = "path"

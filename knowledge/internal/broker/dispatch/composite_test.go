@@ -262,7 +262,7 @@ func TestCompositeWatchesLocalWorldInProcess(t *testing.T) {
 		t:       t,
 		blocks: []protocol.WatchBlock{
 			protocol.WatchControl(protocol.StatusOK, cursor),
-			protocol.WatchEvent{Cursor: protocol.Cursor{Epoch: "e1", Seq: 5}, Path: "/a.md", Version: 2, Op: protocol.OpPublish}.Block(),
+			(&protocol.WatchEvent{Cursor: protocol.Cursor{Epoch: "e1", Seq: 5}, Path: "/a.md", Version: 2, Op: protocol.OpPublish}).Block(),
 		},
 	}
 	c := NewComposite(brokertest.Registry(t, localConfig()), local, &fakeDispatcher{})

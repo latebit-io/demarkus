@@ -32,6 +32,8 @@ type Request struct {
 	// Coalesce delivers only the newest event per path of those pending
 	// for a lagging watcher, in order.
 	Coalesce bool
+	// Backlog, without Since, starts up to that many events before the head.
+	Backlog uint64
 }
 
 // LimitError is Serve's refusal at the world or the connection cap.
@@ -63,11 +65,21 @@ type watcher struct {
 	seen     map[string]struct{}
 }
 
-// Serve writes the whole watch to out (ack, events, heartbeats, terminal
-// block) until ctx ends or the watch is over. A refusal before the ack is
-// returned: an auth verdict or a *LimitError; a bad since is a resync block.
+// Serve writes the whole watch to out until ctx ends or it is over. A refusal
+// before the ack is returned (an auth verdict or a *LimitError); a bad since
+// is a resync block; a backlog resumes, and acks, from Reach's cursor.
 func (f *Fanout) Serve(ctx context.Context, req Request, out io.Writer) error {
+	backlogged := req.Since.IsZero() && req.Backlog > 0
+	if backlogged {
+		req.Since = f.hub.Reach(ctx, req.Backlog)
+	}
 	w, ack, err := f.attach(ctx, req)
+	if backlogged && errors.Is(err, changefeed.ErrResync) {
+		// The backlog moved out of reach meanwhile: start at the head instead.
+		f.logger.Debug("watch backlog out of reach", "scope", req.Scope, "since", req.Since.String(), "error", err)
+		req.Since = protocol.Cursor{}
+		w, ack, err = f.attach(ctx, req)
+	}
 	if errors.Is(err, changefeed.ErrResync) {
 		f.logger.Info("watch resync", "scope", req.Scope, "since", req.Since.String(), "error", err)
 		_, writeErr := protocol.WatchControl(protocol.StatusResync, f.hub.Head()).WriteTo(out)

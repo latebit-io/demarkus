@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/latebit-io/demarkus/protocol"
 )
@@ -36,6 +37,7 @@ type Event struct {
 	Op      string
 	Agent   string
 	User    string
+	At      time.Time // when it happened: a write's Modified, an archive's own
 }
 
 // Hub holds a world's recent events and wakes subscribers on each publish.
@@ -288,30 +290,59 @@ func (h *Hub) Subscribe(ctx context.Context, scope string, since protocol.Cursor
 	return s, nil
 }
 
+// Reach is the cursor a backlog of up to n events before the head resumes
+// from, at most a ring's worth back and no further than the ring or the
+// store's backlog serves.
+func (h *Hub) Reach(ctx context.Context, n uint64) protocol.Cursor {
+	h.mu.Lock()
+	head, oldest := h.lastSeq, h.oldest()
+	h.mu.Unlock()
+	after := head - min(n, h.size, head)
+	// A backlog nothing can serve shortens to the ring: best effort, never a resync.
+	if _, err := h.reachable(ctx, after, ringPosition{head: head, oldest: oldest}); err != nil {
+		after = oldest - 1
+	}
+	return h.cursor(after)
+}
+
+// reachable reports how a resume after seq is served: from the ring, or by
+// paging the store's backlog (paging); ErrResync when neither reaches it.
+func (h *Hub) reachable(ctx context.Context, after uint64, at ringPosition) (paging bool, err error) {
+	switch {
+	case after+1 >= at.oldest:
+		return false, nil
+	case h.backlog == nil:
+		return false, ErrResync
+	}
+	if err := h.backlog.Reaches(ctx, after, at.head); err != nil {
+		return false, fmt.Errorf("%w: backlog: %w", ErrResync, err)
+	}
+	return true, nil
+}
+
 // ringPosition is the hub's head and oldest resumable seq, read together.
 type ringPosition struct{ head, oldest uint64 }
 
 // open is Subscribe's subscription once the ring is retained for it.
 func (h *Hub) open(ctx context.Context, scope string, since protocol.Cursor, at ringPosition) (*Subscription, error) {
-	head, oldest := at.head, at.oldest
 	switch {
 	case since.IsZero():
-		return &Subscription{hub: h, scope: scope, next: head + 1}, nil
-	case since.Epoch != h.epoch || since.Seq > head:
-		return nil, ErrResync
-	case since.Seq+1 >= oldest:
-		// Next resyncs if the ring passes since before the first read.
-		return &Subscription{hub: h, scope: scope, next: since.Seq + 1}, nil
-	case h.backlog == nil:
+		return &Subscription{hub: h, scope: scope, next: at.head + 1}, nil
+	case since.Epoch != h.epoch || since.Seq > at.head:
 		return nil, ErrResync
 	}
-	if err := h.backlog.Reaches(ctx, since.Seq, head); err != nil {
-		return nil, fmt.Errorf("%w: backlog: %w", ErrResync, err)
+	paging, err := h.reachable(ctx, since.Seq, at)
+	if err != nil {
+		return nil, err
+	}
+	if !paging {
+		// Next resyncs if the ring passes since before the first read.
+		return &Subscription{hub: h, scope: scope, next: since.Seq + 1}, nil
 	}
 	// The first page is read now, so a backlog that cannot serve since
 	// resyncs the subscribe rather than its first read.
 	s := &Subscription{hub: h, scope: scope, paging: true, next: since.Seq + 1}
-	if err := s.page(ctx, oldest-1); err != nil {
+	if err := s.page(ctx, at.oldest-1); err != nil {
 		return nil, err
 	}
 	return s, nil
