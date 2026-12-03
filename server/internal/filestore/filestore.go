@@ -132,11 +132,9 @@ func (s *Store) Close() error {
 }
 
 // hint numbers and publishes one commit under the caller's write lock,
-// journal first.
+// journal first. Callers check WATCH is on before building ev, whose hash
+// reads the whole content.
 func (s *Store) hint(ev changefeed.Event) {
-	if s.changes == nil {
-		return
-	}
 	ev.Seq = s.changes.Head().Seq + 1
 	s.journal.append(ev, s.documents.Fingerprint())
 	s.changes.PublishAt(ev)
@@ -195,7 +193,9 @@ func (s *Store) commit(ctx context.Context, req *backend.WriteRequest, op string
 		document, err := write(s.writeSpec(ctx, req))
 		if storefmt.Committed(err) {
 			s.catalog.Put(req.Path, document.Metadata, document.Content, document.Modified)
-			s.hint(changefeed.DocumentEvent(req.Path, document, op))
+			if s.changes != nil {
+				s.hint(changefeed.DocumentEvent(req.Path, document, op))
+			}
 		}
 		return document, err
 	})
@@ -237,7 +237,7 @@ func (s *Store) SetArchived(ctx context.Context, req backend.ArchiveRequest) (ba
 		default:
 			s.catalog.Put(req.Path, document.Metadata, document.Content, document.Modified)
 		}
-		if changed {
+		if changed && s.changes != nil {
 			s.hint(changefeed.ArchiveEvent(req.Path, document, req.Archived, s.now()))
 		}
 		return backend.ArchiveResult{Document: document, Changed: changed}, err
