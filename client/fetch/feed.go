@@ -53,12 +53,12 @@ func (f *Feed) Start(cancel context.CancelFunc) { f.cancel = cancel }
 func (f *Feed) Next(ctx context.Context) (Notice, error) {
 	select {
 	case n := <-f.notices:
-		return f.consume(n), nil
+		return f.consume(&n), nil
 	default:
 	}
 	select {
 	case n := <-f.notices:
-		return f.consume(n), nil
+		return f.consume(&n), nil
 	case <-f.done:
 		return Notice{}, f.Err()
 	case <-ctx.Done():
@@ -66,7 +66,7 @@ func (f *Feed) Next(ctx context.Context) (Notice, error) {
 	}
 }
 
-func (f *Feed) consume(n Notice) Notice {
+func (f *Feed) consume(n *Notice) Notice {
 	f.mu.Lock()
 	f.consumed = n.Event.Cursor
 	f.mu.Unlock()
@@ -74,7 +74,7 @@ func (f *Feed) consume(n Notice) Notice {
 	case f.room <- struct{}{}:
 	default:
 	}
-	return n
+	return *n
 }
 
 // Cursor is where a later watch resumes without missing anything: the
@@ -130,6 +130,13 @@ func (f *Feed) Skip(cursor protocol.Cursor) {
 	f.mu.Lock()
 	f.stream = cursor
 	f.mu.Unlock()
+}
+
+// Acknowledge places the watch at an acknowledgement's cursor: the stream
+// resumes there, and so does a caller when nothing waits to be consumed.
+func (f *Feed) Acknowledge(cursor protocol.Cursor) {
+	f.Skip(cursor)
+	f.settle()
 }
 
 // settle makes the stream cursor the consumer's when nothing waits to be

@@ -29,6 +29,7 @@ import (
 const (
 	MetaSince        = protocol.WatchMetaSince
 	MetaCoalesce     = protocol.WatchMetaCoalesce
+	MetaBacklog      = protocol.WatchMetaBacklog
 	MetaSubscription = protocol.WatchMetaSubscription
 	MetaCursor       = protocol.WatchMetaCursor
 	MetaPath         = protocol.WatchMetaPath
@@ -37,6 +38,7 @@ const (
 	MetaHash         = protocol.WatchMetaHash
 	MetaAgent        = protocol.WatchMetaAgent
 	MetaUser         = protocol.WatchMetaUser
+	MetaAt           = protocol.WatchMetaAt
 	MetaResync       = protocol.WatchMetaResync
 	MetaStatus       = protocol.WatchMetaStatus
 )
@@ -100,12 +102,14 @@ type Session struct {
 type Source func(ctx context.Context) (Session, error)
 
 // Request is one subscription: URI is mark://<world><path>, a trailing "/"
-// watching the subtree. Since, Coalesce and Queue are as in fetch.WatchRequest.
+// watching the subtree. Since, Coalesce, Queue and Backlog are as in
+// fetch.WatchRequest; a backlog also asks for the acknowledgement's cursor.
 type Request struct {
 	URI      string
 	Since    protocol.Cursor
 	Coalesce bool
 	Queue    int
+	Backlog  int
 }
 
 // Watch is one subscription that outlives its streams. Its queue, cursors
@@ -116,6 +120,7 @@ type Watch struct {
 	source   Source
 	uri      string
 	coalesce bool
+	backlog  int
 }
 
 // Open subscribes and returns once the server has acknowledged, or with its
@@ -130,7 +135,7 @@ func Open(ctx context.Context, source Source, r Request) (*Watch, error) {
 	if err != nil {
 		return nil, fmt.Errorf("subscribe %q: %w", r.URI, err)
 	}
-	w := &Watch{Feed: feed, source: source, uri: SubscriptionURI(target.Hostname(), target.Path), coalesce: r.Coalesce}
+	w := &Watch{Feed: feed, source: source, uri: SubscriptionURI(target.Hostname(), target.Path), coalesce: r.Coalesce, backlog: r.Backlog}
 	// Every stream, the first included, lives as long as the watch.
 	runCtx, cancel := context.WithCancel(ctx)
 	s, err := w.open(runCtx)
@@ -211,7 +216,13 @@ func (w *Watch) receive(s *stream, n mcp.JSONRPCNotification) {
 		s.raise(signalMalformed)
 		return
 	}
-	if status := text(meta, MetaStatus); status != "" {
+	switch status := text(meta, MetaStatus); status {
+	case "":
+	case protocol.StatusOK:
+		// The acknowledgement a backlog asked for: where a quiet stream resumes.
+		w.Acknowledge(cursor)
+		return
+	default:
 		s.raise(status)
 		return
 	}
@@ -243,6 +254,7 @@ func noticeOf(meta map[string]any, cursor protocol.Cursor) (fetch.Notice, error)
 	event, err := protocol.WatchBlock{Metadata: map[string]string{
 		"cursor": cursor.String(), "path": text(meta, MetaPath), "version": strconv.Itoa(int(version)),
 		"op": text(meta, MetaOp), "hash": text(meta, MetaHash), protocol.MetaAgent: text(meta, MetaAgent), protocol.MetaUser: text(meta, MetaUser),
+		"at": text(meta, MetaAt),
 	}}.Event()
 	if err != nil {
 		return fetch.Notice{}, err
@@ -472,6 +484,8 @@ func (l *Listener) start(ctx context.Context, w *Watch, version string) (*stream
 	}
 	if since := w.StreamCursor(); !since.IsZero() {
 		meta[MetaSince] = map[string]string{w.uri: since.String()}
+	} else if w.backlog > 0 {
+		meta[MetaBacklog] = map[string]int{w.uri: w.backlog}
 	}
 	if w.coalesce {
 		meta[MetaCoalesce] = "path"

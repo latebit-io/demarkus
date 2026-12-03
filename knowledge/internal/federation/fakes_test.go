@@ -205,8 +205,8 @@ func (f *fakeWorld) serve(conn net.Conn, since protocol.Cursor) {
 		next += len(events)
 		changed := f.changed
 		f.mu.Unlock()
-		for _, ev := range events {
-			if _, err := ev.Block().WriteTo(conn); err != nil {
+		for i := range events {
+			if _, err := events[i].Block().WriteTo(conn); err != nil {
 				return
 			}
 		}

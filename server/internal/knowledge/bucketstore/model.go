@@ -161,6 +161,9 @@ type slotEntry struct {
 	Modified    string         `json:"modified"`
 	Catalog     *catalogRecord `json:"catalog,omitempty"`
 	Version     *historyEntry  `json:"version,omitempty"`
+	// At is an archive transition's commit time; Modified stays the
+	// document's. Absent from slots written before stores stamped it.
+	At string `json:"at,omitempty"`
 }
 
 func (slot *slotObject) last() int64 { return slot.First + int64(len(slot.Entries)) - 1 }

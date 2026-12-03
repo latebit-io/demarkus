@@ -78,7 +78,7 @@ func (f *pipeFeed) since(i int) string {
 func TestNewWatchOverAConnReopensFromItsCursor(t *testing.T) {
 	at := func(seq uint64) protocol.Cursor { return protocol.Cursor{Epoch: "e1", Seq: seq} }
 	event := func(seq uint64, path string) protocol.WatchBlock {
-		return protocol.WatchEvent{Cursor: at(seq), Path: path, Version: 1, Op: protocol.OpPublish}.Block()
+		return (&protocol.WatchEvent{Cursor: at(seq), Path: path, Version: 1, Op: protocol.OpPublish}).Block()
 	}
 	f := &pipeFeed{t: t, released: make(chan error, 2), scripts: [][]protocol.WatchBlock{
 		{protocol.WatchControl(protocol.StatusOK, at(1)), event(2, "/a.md")},
@@ -139,7 +139,7 @@ func TestWatchCloseBetweenReadsReleasesClean(t *testing.T) {
 	at := protocol.Cursor{Epoch: "e1", Seq: 1}
 	f := &pipeFeed{t: t, released: make(chan error, 1), scripts: [][]protocol.WatchBlock{{
 		protocol.WatchControl(protocol.StatusOK, at),
-		protocol.WatchEvent{Cursor: protocol.Cursor{Epoch: "e1", Seq: 2}, Path: "/a.md", Version: 1, Op: protocol.OpPublish}.Block(),
+		(&protocol.WatchEvent{Cursor: protocol.Cursor{Epoch: "e1", Seq: 2}, Path: "/a.md", Version: 1, Op: protocol.OpPublish}).Block(),
 	}}}
 	s := &closeAtTop{aborted: make(chan struct{})}
 	dial := func(ctx context.Context, req protocol.Request) (WatchStream, error) {
@@ -220,7 +220,7 @@ func TestWatchPassesAMalformedEventThatNamesACursor(t *testing.T) {
 	bad := protocol.WatchBlock{Metadata: map[string]string{"cursor": at(2).String(), "path": "no-slash.md", "version": "1", "op": protocol.OpPublish}}
 	f := &pipeFeed{t: t, released: make(chan error, 1), scripts: [][]protocol.WatchBlock{{
 		protocol.WatchControl(protocol.StatusOK, at(1)), bad,
-		protocol.WatchEvent{Cursor: at(3), Path: "/b.md", Version: 1, Op: protocol.OpPublish}.Block(),
+		(&protocol.WatchEvent{Cursor: at(3), Path: "/b.md", Version: 1, Op: protocol.OpPublish}).Block(),
 	}}}
 	w, err := NewWatch(context.Background(), f.dial, WatchRequest{Path: "/"}, 2*time.Second)
 	if err != nil {

@@ -759,3 +759,54 @@ func TestCloseDuringCatchUpEndsAtTheLastEventWritten(t *testing.T) {
 		last++
 	}
 }
+
+// A backlog replays the newest events the token may read, from the cursor
+// the ack names, then goes live.
+func TestBacklogReplaysBeforeTheHead(t *testing.T) {
+	hub := changefeed.New("w", 0)
+	f := newFanout(t, hub, Config{Tokens: readTokens})
+	for i := range 5 {
+		publish(hub, fmt.Sprintf("/a/%d.md", i))
+	}
+	publish(hub, "/b/hidden.md")
+	s := serve(t, f, Request{Scope: "/", Token: "read-a", Backlog: 3})
+	if got := s.ack(t); got != (protocol.Cursor{Epoch: "w", Seq: 3}) {
+		t.Fatalf("ack = %v, want w:3, three before the head", got)
+	}
+	for _, want := range []string{"/a/3.md", "/a/4.md"} {
+		if got := s.event(t).Path; got != want {
+			t.Fatalf("backlog event %s, want %s", got, want)
+		}
+	}
+	publish(hub, "/a/live.md")
+	if got := s.event(t).Path; got != "/a/live.md" {
+		t.Fatalf("live event after the backlog = %s", got)
+	}
+}
+
+// failingBacklog vouches for any resume, then cannot read it.
+type failingBacklog struct{}
+
+func (failingBacklog) Reaches(context.Context, uint64, uint64) error { return nil }
+func (failingBacklog) CatchUp(context.Context) error                 { return nil }
+func (failingBacklog) Events(context.Context, uint64, uint64) ([]changefeed.Event, error) {
+	return nil, errors.New("slot missing")
+}
+
+// A backlog the store cannot serve starts at the head instead of resyncing:
+// it was only ever up to n events.
+func TestBacklogOutOfReachStartsAtTheHead(t *testing.T) {
+	hub := changefeed.NewWithBacklog("w", 4, failingBacklog{})
+	f := newFanout(t, hub, Config{})
+	for range 6 {
+		publish(hub, "/x.md")
+	}
+	s := serve(t, f, Request{Scope: "/", Backlog: 3})
+	if got := s.ack(t); got != hub.Head() {
+		t.Fatalf("ack = %v, want the head %v", got, hub.Head())
+	}
+	publish(hub, "/live.md")
+	if got := s.event(t).Path; got != "/live.md" {
+		t.Fatalf("first event = %s, want the live one", got)
+	}
+}

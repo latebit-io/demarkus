@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseCursorRoundTrip(t *testing.T) {
@@ -83,6 +84,7 @@ func TestWatchStreamRoundTrip(t *testing.T) {
 		Op:      OpPublish,
 		Agent:   "claude-code",
 		User:    "alice@example.com",
+		At:      time.Date(2026, 12, 3, 13, 50, 7, 0, time.UTC),
 	}
 	archive := WatchEvent{Cursor: Cursor{Epoch: "world-a", Seq: 9}, Path: "/a.md", Version: 3, Op: OpArchive}
 	var wire bytes.Buffer
@@ -136,7 +138,7 @@ func TestWatchStreamRoundTrip(t *testing.T) {
 // server agree byte for byte.
 func TestWatchBlockWireForm(t *testing.T) {
 	var wire bytes.Buffer
-	if _, err := (WatchEvent{Cursor: Cursor{Epoch: "w", Seq: 1}, Path: "/a.md", Version: 2, Op: OpAppend}).Block().WriteTo(&wire); err != nil {
+	if _, err := (&WatchEvent{Cursor: Cursor{Epoch: "w", Seq: 1}, Path: "/a.md", Version: 2, Op: OpAppend}).Block().WriteTo(&wire); err != nil {
 		t.Fatal(err)
 	}
 	want := "---\ncursor: w:1\nop: append\npath: /a.md\nversion: \"2\"\n---\n"
@@ -234,6 +236,7 @@ func TestWatchEventValidation(t *testing.T) {
 		{"version text", "version", "one"},
 		{"missing op", "op", ""},
 		{"bad hash", "hash", "sha256-nope"},
+		{"bad at", "at", "yesterday"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -365,6 +368,7 @@ func TestWatchBlockFitsEveryStoredField(t *testing.T) {
 		Op:      OpPublish,
 		Agent:   strings.Repeat("a", MaxStampBytes),
 		User:    strings.Repeat("u", MaxStampBytes),
+		At:      time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
 	}
 	var buf bytes.Buffer
 	if _, err := event.Block().WriteTo(&buf); err != nil {
@@ -380,5 +384,27 @@ func TestWatchBlockFitsEveryStoredField(t *testing.T) {
 	}
 	if got != event {
 		t.Fatalf("round trip changed the event:\n got %+v\nwant %+v", got, event)
+	}
+}
+
+// At travels in whole seconds as UTC, whatever zone or precision it was
+// stamped with, and a zero At is not written.
+func TestWatchEventAt(t *testing.T) {
+	zone := time.FixedZone("east", 3*60*60)
+	event := WatchEvent{Cursor: Cursor{Epoch: "w", Seq: 1}, Path: "/a.md", Version: 1, Op: OpPublish,
+		At: time.Date(2026, 12, 3, 16, 50, 7, 999, zone)}
+	block := event.Block()
+	if got := block.Metadata["at"]; got != "2026-12-03T13:50:07Z" {
+		t.Fatalf("at = %q, want 2026-12-03T13:50:07Z", got)
+	}
+	got, err := block.Event()
+	if err != nil {
+		t.Fatalf("Event: %v", err)
+	}
+	if want := time.Date(2026, 12, 3, 13, 50, 7, 0, time.UTC); got.At != want {
+		t.Fatalf("At = %v, want %v", got.At, want)
+	}
+	if _, ok := (&WatchEvent{Cursor: Cursor{Epoch: "w", Seq: 1}, Path: "/a.md", Version: 1, Op: OpPublish}).Block().Metadata["at"]; ok {
+		t.Fatal("a zero At was written")
 	}
 }

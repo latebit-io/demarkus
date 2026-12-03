@@ -156,9 +156,11 @@ type subscribeRequest struct {
 }
 
 // subscription is one subscribed URI of a listen and, once open, its watch.
+// backlogged sends the watch's acknowledgement on, as the backlog asked.
 type subscription struct {
 	uri, world, path string
 	watch            *fetch.Watch
+	backlogged       bool
 }
 
 // listen is one admitted stream: notifications go to session, tagged id.
@@ -249,12 +251,13 @@ func (s *subscriptions) attach(ctx context.Context, id any, req *subscribeReques
 	// sees. The grant bounds it by the bearer's expiry, which the world keeps.
 	watchCtx := protocol.WithGrant(ctx, protocol.Grant{Label: claims.Email, Expires: claims.Expiry})
 	for _, sub := range subs {
-		w, err := s.source.Watch(watchCtx, fetch.WatchRequest{Host: sub.world, Path: sub.path, Since: opts.since[sub.uri], Coalesce: opts.coalesce, Queue: s.queue})
+		backlog, backlogged := opts.backlog[sub.uri]
+		w, err := s.source.Watch(watchCtx, fetch.WatchRequest{Host: sub.world, Path: sub.path, Since: opts.since[sub.uri], Coalesce: opts.coalesce, Queue: s.queue, Backlog: backlog})
 		if err != nil {
 			s.abandon(l, len(subs))
 			return nil, watchRefusal(sub.uri, err)
 		}
-		sub.watch = w
+		sub.watch, sub.backlogged = w, backlogged
 		l.subs = append(l.subs, sub)
 	}
 	s.log.DebugContext(ctx, "broker: mcp listen admitted", "subject", core.HashSubject(claims.Subject), "subscriptions", len(subs))
@@ -300,34 +303,39 @@ func admissionRefusal(err error) error {
 // watchOptions are a listen's demarkus.io/ request keys.
 type watchOptions struct {
 	since    map[string]protocol.Cursor // by subscribed URI
+	backlog  map[string]int             // by subscribed URI, 0 asking only for the acknowledgement
 	coalesce bool
 }
 
-// listenOptions reads demarkus.io/since (subscribed URI to cursor) and
-// demarkus.io/coalesce. A cursor for a URI not subscribed is refused.
+// listenOptions reads demarkus.io/since (subscribed URI to cursor),
+// demarkus.io/backlog (subscribed URI to a count) and demarkus.io/coalesce.
+// A key for a URI not subscribed, or both keys for one URI, is refused.
 func listenOptions(meta map[string]json.RawMessage, subs []*subscription) (watchOptions, error) {
-	opts := watchOptions{since: map[string]protocol.Cursor{}}
-	if raw, ok := meta[mcpwatch.MetaSince]; ok {
-		var byURI map[string]string
-		if err := json.Unmarshal(raw, &byURI); err != nil {
-			return watchOptions{}, fmt.Errorf("%s: %s is not an object of cursors", protocol.StatusBadRequest, mcpwatch.MetaSince)
+	opts := watchOptions{since: map[string]protocol.Cursor{}, backlog: map[string]int{}}
+	subscribed := map[string]bool{}
+	for _, sub := range subs {
+		subscribed[sub.uri] = true
+	}
+	sinces, err := byURI[string](meta, mcpwatch.MetaSince, "cursors", subscribed)
+	if err != nil {
+		return watchOptions{}, err
+	}
+	for uri, value := range sinces {
+		cursor, err := protocol.ParseCursor(value)
+		if err != nil {
+			return watchOptions{}, fmt.Errorf("%s: %s for %q: %w", protocol.StatusBadRequest, mcpwatch.MetaSince, uri, err)
 		}
-		subscribed := map[string]bool{}
-		for _, sub := range subs {
-			subscribed[sub.uri] = true
+		opts.since[uri] = cursor
+	}
+	backlogs, err := byURI[int](meta, mcpwatch.MetaBacklog, "counts", subscribed)
+	if err != nil {
+		return watchOptions{}, err
+	}
+	for uri, n := range backlogs {
+		if _, resumed := opts.since[uri]; resumed || n < 0 {
+			return watchOptions{}, fmt.Errorf("%s: %s for %q needs a count of 0 or more and no since", protocol.StatusBadRequest, mcpwatch.MetaBacklog, uri)
 		}
-		for rawURI, value := range byURI {
-			world, path, err := parseToolURL(rawURI)
-			uri := mcpwatch.SubscriptionURI(world, path)
-			if err != nil || !subscribed[uri] {
-				return watchOptions{}, fmt.Errorf("%s: %s names %q, which is not subscribed", protocol.StatusBadRequest, mcpwatch.MetaSince, rawURI)
-			}
-			cursor, err := protocol.ParseCursor(value)
-			if err != nil {
-				return watchOptions{}, fmt.Errorf("%s: %s for %q: %w", protocol.StatusBadRequest, mcpwatch.MetaSince, rawURI, err)
-			}
-			opts.since[uri] = cursor
-		}
+		opts.backlog[uri] = n
 	}
 	if raw, ok := meta[mcpwatch.MetaCoalesce]; ok {
 		var value string
@@ -337,6 +345,29 @@ func listenOptions(meta map[string]json.RawMessage, subs []*subscription) (watch
 		opts.coalesce = true
 	}
 	return opts, nil
+}
+
+// byURI reads the object at key, subscribed URI to value, keyed by the
+// URI's canonical form; absent is empty.
+func byURI[V any](meta map[string]json.RawMessage, key, kind string, subscribed map[string]bool) (map[string]V, error) {
+	raw, ok := meta[key]
+	if !ok {
+		return nil, nil
+	}
+	var values map[string]V
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return nil, fmt.Errorf("%s: %s is not an object of %s", protocol.StatusBadRequest, key, kind)
+	}
+	out := make(map[string]V, len(values))
+	for rawURI, value := range values {
+		world, path, err := parseToolURL(rawURI)
+		uri := mcpwatch.SubscriptionURI(world, path)
+		if err != nil || !subscribed[uri] {
+			return nil, fmt.Errorf("%s: %s names %q, which is not subscribed", protocol.StatusBadRequest, key, rawURI)
+		}
+		out[uri] = value
+	}
+	return out, nil
 }
 
 // watchRefusal names the §7 status of a watch that would not open.
@@ -392,6 +423,10 @@ func (s *subscriptions) serve(ctx context.Context, l *listen) {
 // pump turns a subscription's notices into notifications, then its end, such
 // as the world's unauthorized at the bearer's expiry, into a terminal notice.
 func (s *subscriptions) pump(ctx context.Context, l *listen, sub *subscription) {
+	// Nothing is consumed before the first Next, so the cursor is the ack's.
+	if sub.backlogged && !l.offer(ctx, l.control(sub, protocol.StatusOK)) {
+		return
+	}
 	for {
 		n, err := sub.watch.Next(ctx)
 		if err != nil {
@@ -402,10 +437,10 @@ func (s *subscriptions) pump(ctx context.Context, l *listen, sub *subscription) 
 			if status == protocol.StatusClosing {
 				s.log.WarnContext(ctx, "broker: mcp subscription ended", "uri", sub.uri, "err", err)
 			}
-			l.offer(ctx, l.terminal(sub, status))
+			l.offer(ctx, l.control(sub, status))
 			return
 		}
-		if !l.offer(ctx, l.notice(sub, n)) {
+		if !l.offer(ctx, l.notice(sub, &n)) {
 			return
 		}
 	}
@@ -425,7 +460,7 @@ func (l *listen) offer(ctx context.Context, n mcp.JSONRPCNotification) bool {
 
 // notice is an event, on the changed document's URI, or a resync, on the
 // subscribed one. SendNotification* would drop _meta (AdditionalFields).
-func (l *listen) notice(sub *subscription, n fetch.Notice) mcp.JSONRPCNotification {
+func (l *listen) notice(sub *subscription, n *fetch.Notice) mcp.JSONRPCNotification {
 	meta := l.meta(sub, n.Event.Cursor)
 	if n.Resync {
 		meta[mcpwatch.MetaResync] = true
@@ -442,6 +477,9 @@ func (l *listen) notice(sub *subscription, n fetch.Notice) mcp.JSONRPCNotificati
 	if ev.User != "" {
 		meta[mcpwatch.MetaUser] = ev.User
 	}
+	if !ev.At.IsZero() {
+		meta[mcpwatch.MetaAt] = ev.At.UTC().Format(time.RFC3339)
+	}
 	return resourceUpdated(mcpwatch.SubscriptionURI(sub.world, ev.Path), meta)
 }
 
@@ -455,8 +493,9 @@ func terminalStatus(err error) string {
 	return protocol.StatusClosing
 }
 
-// terminal ends a subscription with status and the last cursor delivered.
-func (l *listen) terminal(sub *subscription, status string) mcp.JSONRPCNotification {
+// control carries status and the watch's cursor: ok places a backlogged
+// subscription (the binding's ack has no cursor), any other ends it.
+func (l *listen) control(sub *subscription, status string) mcp.JSONRPCNotification {
 	meta := l.meta(sub, sub.watch.Cursor())
 	meta[mcpwatch.MetaStatus] = status
 	return resourceUpdated(sub.uri, meta)

@@ -5,6 +5,7 @@ package protocol
 const (
 	WatchMetaSince        = "demarkus.io/since"
 	WatchMetaCoalesce     = "demarkus.io/coalesce"
+	WatchMetaBacklog      = "demarkus.io/backlog"
 	WatchMetaSubscription = "demarkus.io/subscription"
 	WatchMetaCursor       = "demarkus.io/cursor"
 	WatchMetaPath         = "demarkus.io/path"
@@ -13,6 +14,7 @@ const (
 	WatchMetaHash         = "demarkus.io/hash"
 	WatchMetaAgent        = "demarkus.io/agent"
 	WatchMetaUser         = "demarkus.io/user"
+	WatchMetaAt           = "demarkus.io/at"
 	WatchMetaResync       = "demarkus.io/resync"
 	WatchMetaStatus       = "demarkus.io/status"
 )

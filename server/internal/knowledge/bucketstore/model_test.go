@@ -359,6 +359,15 @@ func TestSlotValidation(t *testing.T) {
 			archive(slot)
 			slot.Entries[0].Archived = false
 		}, wantErr: true},
+		{name: "archive dated", mutate: func(slot *slotObject) {
+			archive(slot)
+			slot.Entries[0].At = testModified
+		}},
+		{name: "archive with a bad at", mutate: func(slot *slotObject) {
+			archive(slot)
+			slot.Entries[0].At = "yesterday"
+		}, wantErr: true},
+		{name: "write with an at", mutate: func(slot *slotObject) { slot.Entries[0].At = testModified }, wantErr: true},
 		{name: "archive with a catalog", mutate: func(slot *slotObject) {
 			record := *validWriteSlot().Entries[0].Catalog
 			archive(slot)
