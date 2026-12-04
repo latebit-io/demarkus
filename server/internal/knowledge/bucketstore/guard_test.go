@@ -42,7 +42,7 @@ func TestStaleReloadOutlivesItsRequest(t *testing.T) {
 	held := &heldReads{Store: objects, prefix: checkpointPrefix, open: make(chan struct{})}
 	close(held.open)
 	stale := manualSite(held).open(t, 0)
-	checkpointedLog(t, manualSite(objects).open(t, 0))
+	checkpointedLog(t, manualSite(objects).open(t, 0), 0)
 	unconfirmed(stale)
 
 	held.open = make(chan struct{})
@@ -343,7 +343,7 @@ func TestClosedStaleReplicaStillReads(t *testing.T) {
 	objects := newClockedStore(t)
 	objects.writtenAgo(slotRetention + time.Hour)
 	stale := manualSite(objects).open(t, 0)
-	checkpointedLog(t, manualSite(objects).open(t, 0))
+	checkpointedLog(t, manualSite(objects).open(t, 0), 0)
 	unconfirmed(stale)
 	mustSucceed(t, stale.Close())
 	if _, err := stale.Get("/log/016.md", 0); err != nil {

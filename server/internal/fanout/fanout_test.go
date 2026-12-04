@@ -612,6 +612,8 @@ type peerBacklog struct {
 
 func (b *peerBacklog) Reaches(context.Context, uint64, uint64) error { return nil }
 
+func (b *peerBacklog) Earliest(context.Context) (uint64, error) { return 0, nil }
+
 func (b *peerBacklog) Events(context.Context, uint64, uint64) ([]changefeed.Event, error) {
 	return nil, errors.New("no backlog")
 }
@@ -656,6 +658,8 @@ type historyBacklog struct {
 }
 
 func (b *historyBacklog) Reaches(context.Context, uint64, uint64) error { return nil }
+
+func (b *historyBacklog) Earliest(context.Context) (uint64, error) { return 1, nil }
 
 func (b *historyBacklog) CatchUp(context.Context) error { return nil }
 
@@ -789,8 +793,40 @@ type failingBacklog struct{}
 
 func (failingBacklog) Reaches(context.Context, uint64, uint64) error { return nil }
 func (failingBacklog) CatchUp(context.Context) error                 { return nil }
+func (failingBacklog) Earliest(context.Context) (uint64, error)      { return 1, nil }
 func (failingBacklog) Events(context.Context, uint64, uint64) ([]changefeed.Event, error) {
 	return nil, errors.New("slot missing")
+}
+
+// countingBacklog counts the looks a backlog takes at the store.
+type countingBacklog struct {
+	failingBacklog
+	earliest atomic.Int32
+}
+
+func (b *countingBacklog) Earliest(context.Context) (uint64, error) {
+	b.earliest.Add(1)
+	return 1, nil
+}
+
+// A backlog looks at the store only for a watch admitted: a token that reads
+// the scope, with a slot free at the world.
+func TestBacklogLooksOnlyOnceAdmitted(t *testing.T) {
+	backlog := &countingBacklog{}
+	hub := changefeed.NewWithBacklog("w", 4, backlog)
+	f := newFanout(t, hub, Config{Tokens: readTokens, MaxWatches: 1})
+	publish(hub, "/a/x.md")
+	if err := f.Serve(t.Context(), Request{Scope: "/a/", Token: "read-b", Backlog: 3}, io.Discard); !errors.Is(err, auth.ErrNotPermitted) {
+		t.Fatalf("wrong token: %v", err)
+	}
+	serve(t, f, Request{Scope: "/a/", Token: "read-a"}).ack(t)
+	var limited *LimitError
+	if err := f.Serve(t.Context(), Request{Scope: "/a/", Token: "read-a", Backlog: 3}, io.Discard); !errors.As(err, &limited) {
+		t.Fatalf("over the world cap: %v", err)
+	}
+	if n := backlog.earliest.Load(); n != 0 {
+		t.Fatalf("the store was looked at %d times for refused watches", n)
+	}
 }
 
 // A backlog the store cannot serve starts at the head instead of resyncing:

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/latebit-io/demarkus/server/blob"
+	"github.com/latebit-io/demarkus/server/internal/changefeed"
 )
 
 const (
@@ -44,6 +45,10 @@ const (
 	// A replica unconfirmed for staleAfter reloads before trusting a missing slot.
 	slotRetention = 24 * time.Hour
 	staleAfter    = slotRetention / 2
+	// backlogKept is how many of the newest changes the log keeps past
+	// slotRetention: a quiet world still replays a backlog (SPEC §6.8), which
+	// Hub.Reach caps at a ring.
+	backlogKept = changefeed.DefaultRingSize
 	// collectStep bounds the pruned blobs one step reads and deletes, and the
 	// entries of one manifest part, so a step always finishes a part.
 	collectStep = 512

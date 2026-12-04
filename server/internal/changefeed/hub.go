@@ -79,6 +79,9 @@ type Backlog interface {
 	// Events returns every event with after < Seq <= through, in order, in a
 	// slice the caller keeps, or an error when it cannot name them all.
 	Events(ctx context.Context, after, through uint64) ([]Event, error)
+	// Earliest is the first event the store still holds, 0 for none: older
+	// ones were dropped, so a backlog starts no earlier.
+	Earliest(ctx context.Context) (uint64, error)
 	// CatchUp publishes to the hub what peer replicas committed since this
 	// replica last looked. It bounds its own wait: callers may detach ctx.
 	CatchUp(ctx context.Context) error
@@ -298,6 +301,15 @@ func (h *Hub) Reach(ctx context.Context, n uint64) protocol.Cursor {
 	head, oldest := h.lastSeq, h.oldest()
 	h.mu.Unlock()
 	after := head - min(n, h.size, head)
+	if after+1 < oldest && h.backlog != nil {
+		// Start where the store still holds; best effort, as a failed look
+		// falls back to the ring.
+		first, err := h.backlog.Earliest(ctx)
+		if err != nil || first == 0 {
+			first = oldest
+		}
+		after = max(after, min(first, oldest)-1)
+	}
 	// A backlog nothing can serve shortens to the ring: best effort, never a resync.
 	if _, err := h.reachable(ctx, after, ringPosition{head: head, oldest: oldest}); err != nil {
 		after = oldest - 1
