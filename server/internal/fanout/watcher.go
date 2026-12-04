@@ -69,19 +69,11 @@ type watcher struct {
 // before the ack is returned (an auth verdict or a *LimitError); a bad since
 // is a resync block; a backlog resumes, and acks, from Reach's cursor.
 func (f *Fanout) Serve(ctx context.Context, req Request, out io.Writer) error {
-	backlogged := req.Since.IsZero() && req.Backlog > 0
-	if backlogged {
-		// Reach may list the store: only for a token that reads the scope.
-		if _, err := f.authorize(req); err != nil {
-			return err
-		}
-		req.Since = f.hub.Reach(ctx, req.Backlog)
-	}
 	w, ack, err := f.attach(ctx, req)
-	if backlogged && errors.Is(err, changefeed.ErrResync) {
+	if req.Since.IsZero() && req.Backlog > 0 && errors.Is(err, changefeed.ErrResync) {
 		// The backlog moved out of reach meanwhile: start at the head instead.
-		f.logger.Debug("watch backlog out of reach", "scope", req.Scope, "since", req.Since.String(), "error", err)
-		req.Since = protocol.Cursor{}
+		f.logger.Debug("watch backlog out of reach", "scope", req.Scope, "error", err)
+		req.Backlog = 0
 		w, ack, err = f.attach(ctx, req)
 	}
 	if errors.Is(err, changefeed.ErrResync) {
@@ -110,36 +102,34 @@ func (f *Fanout) Serve(ctx context.Context, req Request, out io.Writer) error {
 	return nil
 }
 
-// attach admits a watch and returns its acknowledgement: the head for a new
-// watch, the client's since for a resume. The token must read the scope now,
-// a slot must be free at the world and the connection, and since resumable.
+// attach admits a watch and acks it at the head, the client's since, or a
+// backlog's Reach. The token must read the scope now, a slot must be free at
+// the world and the connection, and since resumable.
 func (f *Fanout) attach(ctx context.Context, req Request) (*watcher, protocol.Cursor, error) {
-	token, err := f.authorize(req)
-	if err != nil {
+	token := auth.HashToken(req.Token)
+	if err := f.tokenStore().AuthorizeReadHashed(token, req.Scope); err != nil {
 		return nil, protocol.Cursor{}, err
 	}
 	conn := quicserve.ConnStateFromContext(ctx)
+	if err := f.admit(conn); err != nil {
+		return nil, protocol.Cursor{}, err
+	}
+	if req.Since.IsZero() && req.Backlog > 0 {
+		// Only once admitted: Reach may list the store.
+		req.Since = f.hub.Reach(ctx, req.Backlog)
+	}
 	f.mu.Lock()
-	if f.watchers >= f.maxWatches {
-		f.mu.Unlock()
-		return nil, protocol.Cursor{}, &LimitError{Limit: "world"}
-	}
-	if conn != nil && f.maxPerConn > 0 && int(conn.Watches.Add(1)) > f.maxPerConn {
-		conn.Watches.Add(-1)
-		f.mu.Unlock()
-		return nil, protocol.Cursor{}, &LimitError{Limit: "connection"}
-	}
 	r := f.run
 	if r == nil {
 		var err error
 		if r, err = f.startLocked(); err != nil {
+			f.watchers--
 			f.mu.Unlock()
 			f.releaseConn(conn)
 			return nil, protocol.Cursor{}, err
 		}
 	}
 	w := &watcher{fanout: f, conn: conn, coalesce: req.Coalesce, tick: r.tick, group: f.joinLocked(groupKey{scope: req.Scope, token: token}, r.next)}
-	f.watchers++
 	w.index = r.next
 	ack := req.Since
 	inRing := !req.Since.IsZero() && req.Since.Epoch == f.hub.Epoch() && req.Since.Seq+1 >= w.ringFromLocked() && req.Since.Seq < r.next
@@ -171,10 +161,19 @@ func (f *Fanout) attach(ctx context.Context, req Request) (*watcher, protocol.Cu
 	return w, ack, nil
 }
 
-// authorize hashes req's token and checks it reads the scope now.
-func (f *Fanout) authorize(req Request) (string, error) {
-	token := auth.HashToken(req.Token)
-	return token, f.tokenStore().AuthorizeReadHashed(token, req.Scope)
+// admit takes a slot at the world and at conn, which detach frees.
+func (f *Fanout) admit(conn *quicserve.ConnState) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.watchers >= f.maxWatches {
+		return &LimitError{Limit: "world"}
+	}
+	if conn != nil && f.maxPerConn > 0 && int(conn.Watches.Add(1)) > f.maxPerConn {
+		conn.Watches.Add(-1)
+		return &LimitError{Limit: "connection"}
+	}
+	f.watchers++
+	return nil
 }
 
 func (f *Fanout) releaseConn(conn *quicserve.ConnState) {

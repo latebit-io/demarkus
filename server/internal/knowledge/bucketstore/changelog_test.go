@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -268,5 +269,31 @@ func backlogReplays(t *testing.T, store *Store, after, head uint64) {
 		if ev := storetest.NextEvent(t, sub); ev.Seq != seq {
 			t.Fatalf("backlog event %d, want %d", ev.Seq, seq)
 		}
+	}
+}
+
+// stalledLists holds every listing until its context ends, once stalled.
+type stalledLists struct {
+	blob.Store
+	stalled atomic.Bool
+}
+
+func (s *stalledLists) List(ctx context.Context, prefix, startAfter, cursor string) (blob.ListResult, error) {
+	if s.stalled.Load() {
+		<-ctx.Done()
+		return blob.ListResult{}, ctx.Err()
+	}
+	return s.Store.List(ctx, prefix, startAfter, cursor)
+}
+
+// A stalled bucket ends the look at the oldest slot at the request timeout,
+// so Reach falls back to the ring rather than holding the watch's ack.
+func TestEarliestEndsAtTheRequestTimeout(t *testing.T) {
+	objects := &stalledLists{Store: initializedMemory(t)}
+	store := (&bucketSite{objects: objects, noHedge: true}).open(t, 8)
+	store.requestTimeout = 20 * time.Millisecond
+	objects.stalled.Store(true)
+	if _, err := store.changeLog.Earliest(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("earliest on a stalled bucket: %v, want DeadlineExceeded", err)
 	}
 }

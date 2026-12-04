@@ -176,6 +176,9 @@ func (backlog *changeLog) close() {
 // Earliest is the first change the oldest slot left holds; dropSlots takes
 // what checkpoints cover, so a backlog starts no earlier.
 func (backlog *changeLog) Earliest(ctx context.Context) (uint64, error) {
+	// A watch's context outlives a stalled bucket; Reach falls back on the error.
+	ctx, cancel := context.WithTimeout(ctx, backlog.store.requestTimeout)
+	defer cancel()
 	for name, err := range slotNames(ctx, backlog.store.objects, 0, math.MaxInt64) {
 		if err != nil {
 			return 0, fmt.Errorf("list the oldest slot: %w", err)

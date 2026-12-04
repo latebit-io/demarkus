@@ -809,17 +809,23 @@ func (b *countingBacklog) Earliest(context.Context) (uint64, error) {
 	return 1, nil
 }
 
-// A backlog looks at the store only for a token that reads the scope.
-func TestBacklogLooksOnlyForAReader(t *testing.T) {
+// A backlog looks at the store only for a watch admitted: a token that reads
+// the scope, with a slot free at the world.
+func TestBacklogLooksOnlyOnceAdmitted(t *testing.T) {
 	backlog := &countingBacklog{}
 	hub := changefeed.NewWithBacklog("w", 4, backlog)
-	f := newFanout(t, hub, Config{Tokens: readTokens})
+	f := newFanout(t, hub, Config{Tokens: readTokens, MaxWatches: 1})
 	publish(hub, "/a/x.md")
 	if err := f.Serve(t.Context(), Request{Scope: "/a/", Token: "read-b", Backlog: 3}, io.Discard); !errors.Is(err, auth.ErrNotPermitted) {
 		t.Fatalf("wrong token: %v", err)
 	}
+	serve(t, f, Request{Scope: "/a/", Token: "read-a"}).ack(t)
+	var limited *LimitError
+	if err := f.Serve(t.Context(), Request{Scope: "/a/", Token: "read-a", Backlog: 3}, io.Discard); !errors.As(err, &limited) {
+		t.Fatalf("over the world cap: %v", err)
+	}
 	if n := backlog.earliest.Load(); n != 0 {
-		t.Fatalf("the store was looked at %d times for a refused token", n)
+		t.Fatalf("the store was looked at %d times for refused watches", n)
 	}
 }
 
