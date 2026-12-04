@@ -71,6 +71,10 @@ type watcher struct {
 func (f *Fanout) Serve(ctx context.Context, req Request, out io.Writer) error {
 	backlogged := req.Since.IsZero() && req.Backlog > 0
 	if backlogged {
+		// Reach may list the store: only for a token that reads the scope.
+		if _, err := f.authorize(req); err != nil {
+			return err
+		}
 		req.Since = f.hub.Reach(ctx, req.Backlog)
 	}
 	w, ack, err := f.attach(ctx, req)
@@ -110,8 +114,8 @@ func (f *Fanout) Serve(ctx context.Context, req Request, out io.Writer) error {
 // watch, the client's since for a resume. The token must read the scope now,
 // a slot must be free at the world and the connection, and since resumable.
 func (f *Fanout) attach(ctx context.Context, req Request) (*watcher, protocol.Cursor, error) {
-	token := auth.HashToken(req.Token)
-	if err := f.tokenStore().AuthorizeReadHashed(token, req.Scope); err != nil {
+	token, err := f.authorize(req)
+	if err != nil {
 		return nil, protocol.Cursor{}, err
 	}
 	conn := quicserve.ConnStateFromContext(ctx)
@@ -165,6 +169,12 @@ func (f *Fanout) attach(ctx context.Context, req Request) (*watcher, protocol.Cu
 		sub.Close()
 	}
 	return w, ack, nil
+}
+
+// authorize hashes req's token and checks it reads the scope now.
+func (f *Fanout) authorize(req Request) (string, error) {
+	token := auth.HashToken(req.Token)
+	return token, f.tokenStore().AuthorizeReadHashed(token, req.Scope)
 }
 
 func (f *Fanout) releaseConn(conn *quicserve.ConnState) {

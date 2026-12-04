@@ -173,6 +173,18 @@ func (backlog *changeLog) close() {
 	backlog.dropLocked()
 }
 
+// Earliest is the first change the oldest slot left holds; dropSlots takes
+// what checkpoints cover, so a backlog starts no earlier.
+func (backlog *changeLog) Earliest(ctx context.Context) (uint64, error) {
+	for name, err := range slotNames(ctx, backlog.store.objects, 0, math.MaxInt64) {
+		if err != nil {
+			return 0, fmt.Errorf("list the oldest slot: %w", err)
+		}
+		return hubSeq(name), nil
+	}
+	return 0, nil
+}
+
 // Reaches refuses a resume more than reach slots behind head. A slot holds 1
 // to maxSlotEntries changes, so only a lag between those bounds is listed.
 func (backlog *changeLog) Reaches(ctx context.Context, after, head uint64) error {

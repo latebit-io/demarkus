@@ -307,6 +307,7 @@ func TestPublishAtAndSkip(t *testing.T) {
 type recordBacklog struct {
 	history []Event // history[i] has Seq i+1
 	reach   uint64  // how far behind the head a resume may start; 0 is any
+	dropped uint64  // events the store no longer holds, from the first
 	err     error
 	during  func()
 	reads   int
@@ -333,6 +334,16 @@ func (b *recordBacklog) Reaches(_ context.Context, after, head uint64) error {
 		return fmt.Errorf("%d events behind, past the reach of %d", head-after, b.reach)
 	}
 	return nil
+}
+
+func (b *recordBacklog) Earliest(context.Context) (uint64, error) {
+	if b.err != nil {
+		return 0, b.err
+	}
+	if int(b.dropped) >= len(b.history) {
+		return 0, nil
+	}
+	return b.dropped + 1, nil
 }
 
 func (b *recordBacklog) Events(_ context.Context, after, through uint64) ([]Event, error) {
@@ -731,5 +742,39 @@ func TestReachBacksUpAsFarAsServed(t *testing.T) {
 	backlog.reach = 2
 	if got := hub.Reach(t.Context(), 5); got.Seq != 6 {
 		t.Errorf("reach past the backlog's = %d, want the ring's start 6", got.Seq)
+	}
+}
+
+// Reach starts no earlier than the store still holds: a store that dropped
+// old events backs up to its first, and one that holds none, or cannot say,
+// to the ring's.
+func TestReachStartsWhereTheStoreHolds(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		dropped uint64
+		err     error
+		want    uint64
+	}{
+		{name: "dropped before the ring", dropped: 3, want: 3},
+		{name: "dropped into the ring", dropped: 8, want: 6},
+		{name: "holds none", dropped: 10, want: 6},
+		{name: "cannot say", err: errors.New("bucket down"), want: 6},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			hub, backlog := backlogHub() // the ring holds 7..10
+			backlog.dropped, backlog.err = tt.dropped, tt.err
+			got := hub.Reach(t.Context(), 100)
+			if got.Seq != tt.want {
+				t.Fatalf("reach = %d, want %d", got.Seq, tt.want)
+			}
+			if tt.err != nil {
+				return
+			}
+			sub, err := hub.Subscribe(t.Context(), "/", got)
+			if err != nil {
+				t.Fatalf("subscribe at the reach: %v", err)
+			}
+			readThrough(t, sub, tt.want+1, 10)
+		})
 	}
 }

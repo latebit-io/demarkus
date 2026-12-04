@@ -85,6 +85,7 @@ type Store struct {
 	// checkpointGrace is Options.CheckpointGrace, defaulted.
 	checkpointGrace time.Duration
 	shardBudget     int
+	slotsKept       int64 // backlogKept; tests shrink it
 	logger          *slog.Logger
 	maxDocuments    int
 	readOnly        bool
@@ -215,6 +216,7 @@ func Open(ctx context.Context, objects blob.Store, options Options) (*Store, err
 		requestTimeout:  options.RequestTimeout,
 		checkpointGrace: options.CheckpointGrace,
 		shardBudget:     cmp.Or(options.shardBudget, maxShardBytes),
+		slotsKept:       backlogKept,
 		shardWorkers:    options.ShardWorkers,
 		logger:          options.Logger,
 		maxDocuments:    options.MaxDocuments,

@@ -119,10 +119,11 @@ func (store *Store) drop(ctx context.Context, plan dropPlan, checkpoint sequence
 }
 
 // dropSlots deletes, oldest first a page at a time, the slots the oldest kept
-// checkpoint covers that were slotRetention old when the drop began, each at
-// its listed generation; a resume from before them resyncs.
+// checkpoint covers, short of the newest slotsKept changes, that were
+// slotRetention old when the drop began; a resume from before them resyncs.
 func (store *Store) dropSlots(ctx context.Context, plan dropPlan) error {
 	fence := dropFence{started: plan.started, grace: slotRetention}
+	through := min(plan.oldestKept, store.servedSequence()-store.slotsKept)
 	var previous *sequenced // a slot ends where the next one starts
 	for page, err := range sequencedPages(ctx, store.objects, logPrefix, 0) {
 		if err != nil {
@@ -132,7 +133,7 @@ func (store *Store) dropSlots(ctx context.Context, plan dropPlan) error {
 		for index := range page {
 			slot := &page[index]
 			if previous != nil {
-				if slot.sequence-1 > plan.oldestKept || !fence.expired(previous.Modified) {
+				if slot.sequence-1 > through || !fence.expired(previous.Modified) {
 					return store.deleteListed(ctx, expired)
 				}
 				expired = append(expired, previous.Attributes)
