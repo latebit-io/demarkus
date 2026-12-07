@@ -57,6 +57,8 @@ touches follows them strictly.
   `scripts/check-comment-length.sh` (pre-commit and CI) fails on a touched
   comment over 10 words in Go, TypeScript, JavaScript, scripts, configs and Helm
   templates; CodeRabbit's two comment checks cover justification and the rest.
+  Locally it reads the working tree, not the index: restage before
+  committing. CI checks the pull request merged into main.
 - After each implementation, run tests and `bash pre-commit.sh`.
 - Builds go to `<module>/bin/`: `make`, or `go build -o bin/<name>`. Never a bare
   `go build` of a main package or `go test -c` in the tree; `scripts/check-no-binaries.sh`
