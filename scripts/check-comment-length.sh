@@ -79,27 +79,21 @@ if ! git -c core.quotePath=false diff --name-status -z -M --no-relative \
   echo "check-comment-length: cannot read the diff against main" >&2
   exit 1
 fi
-# paths lists checked files and their rename sources.
-paths=()
+# ok lists checked files, one per line.
 : > "$tmp/ok"
 while IFS= read -r -d '' st; do
-  old=""
-  case "$st" in R* | C*) IFS= read -r -d '' old ;; esac
+  case "$st" in R* | C*) IFS= read -r -d '' f ;; esac
   IFS= read -r -d '' f
   unsupported "$f"
-  if checked "$f"; then
-    paths+=("$f")
-    printf '%s\n' "$f" >> "$tmp/ok"
-    if [ -n "$old" ]; then paths+=("$old"); fi
-  fi
+  if checked "$f"; then printf '%s\n' "$f" >> "$tmp/ok"; fi
 done < "$tmp/changed"
 
 # Touched lines as file<TAB>line; a third field marks deletions.
-if [ ${#paths[@]} -eq 0 ]; then
+if [ ! -s "$tmp/ok" ]; then
   hits=""
-elif ! hits=$(git -c core.quotePath=false --literal-pathspecs diff -U0 -M \
-  --inter-hunk-context=0 --text --no-color --no-ext-diff --no-textconv \
-  --no-relative --src-prefix=a/ --dst-prefix=b/ "$base" -- "${paths[@]}" | awk '
+elif ! hits=$(git -c core.quotePath=false diff -U0 -M --inter-hunk-context=0 \
+  --text --no-color --no-ext-diff --no-textconv --no-relative \
+  --src-prefix=a/ --dst-prefix=b/ "$base" | awk -v okf="$tmp/ok" '
   function mark(n) { printf "%s\t%d\n", file, (n < 1 ? 1 : n) }
   function edge(n, k, x) { if (n >= 1) printf "%s\t%d\t%s\t%d\n", file, n, k, x }
   # done records neighbours of comment deletions at hunk edges.
@@ -125,9 +119,9 @@ elif ! hits=$(git -c core.quotePath=false --literal-pathspecs diff -U0 -M \
     }
     return o
   }
-  # setf sets the file; tab or newline paths are skipped.
+  # setf sets the file; unchecked files are skipped.
   function setf(f) {
-    file = (f ~ /[\t\n]/) ? "" : f
+    file = (f in ok) ? f : ""
     if (file ~ /\.(go|ts|tsx|js|mjs|cjs|mod|work)$/) {
       cre = "^-[ \t]*(//|/[*]|[*]([ \t/]|$))"; dre = "^-[ \t]*//(go:|nolint|line |export |lint:)"
       rre = "^-[ \t]*//.* //[ \t]*[^ \t]"
@@ -141,8 +135,9 @@ elif ! hits=$(git -c core.quotePath=false --literal-pathspecs diff -U0 -M \
     }
     yml = file ~ /\.ya?ml$/ || file ~ /(^|\/)templates\/.*\.tpl$/
   }
-  BEGIN { len = -1 }
+  BEGIN { len = -1; while ((getline l < okf) > 0) ok[l] = 1 }
   /^diff --git / { done(); hdr = 1; file = ""; next }
+  !hdr && file == "" { next }
   hdr && /^\+\+\+ \/dev\/null$/ { file = ""; next }
   hdr && /^\+\+\+ b\// { f = substr($0, 7); sub(/\t$/, "", f); setf(f); next }
   hdr && /^\+\+\+ "b\// {
@@ -188,7 +183,6 @@ fi
 while IFS= read -r -d '' f; do
   if ! checked "$f"; then continue; fi
   unsupported "$f"
-  printf '%s\n' "$f" >> "$tmp/ok"
   hits+=$'\n'$(F="$f" awk '{ printf "%s\t%d\n", ENVIRON["F"], NR }' "./$f")
 done < "$tmp/new"
 
@@ -199,7 +193,7 @@ while IFS= read -r f; do
     slash) slash+=("./$f") ;;
     hash) hash+=("./$f") ;;
   esac
-done < <(printf '%s\n' "$hits" | cut -f1 | sort -u | grep -Fx -f "$tmp/ok")
+done < <(printf '%s\n' "$hits" | cut -f1 | sort -u)
 
 # Shared by both parsers: hit list first, then the files.
 common='
@@ -245,7 +239,17 @@ function add() {
 END { eof(); flush() }
 '
 
-slash_out=$(printf '%s\n' "$hits" | awk -F'\t' -v max="$max" "$common"'
+printf '%s\n' "$hits" > "$tmp/hits"
+
+# scan runs awk program $1 over hits and files, batched.
+scan() {
+  local prog=$1
+  shift
+  if [ "$#" -eq 0 ]; then return 0; fi
+  printf '%s\0' "$@" | xargs -0 awk -F'\t' -v max="$max" "$prog" "$tmp/hits"
+}
+
+slash_prog=$common'
 # scan sets text, has, full, dir, cont, open per line.
 function scan(line,    i, c, two, n, rest, p, pc, w, lw, wdot, gap, ctl) {
   n = length(line); text = ""; code = 0; dir = 0; pc = ""; w = ""; lw = ""; wdot = 0; gap = 0; ctl = 0
@@ -313,9 +317,9 @@ FNR == 1 {
   test = (fname ~ /_test\.go$/); js = (fname ~ /\.(ts|tsx|js|mjs|cjs)$/)
 }
 { sub(/\r$/, ""); scan($0); add() }
-' - ${slash[@]+"${slash[@]}"})
+'
 
-hash_out=$(printf '%s\n' "$hits" | awk -F'\t' -v max="$max" "$common"'
+hash_prog=$common'
 # tscan reads a Go template comment, {{/* */}}.
 function tscan(line,    p, rest) {
   if (tblock) {
@@ -333,9 +337,22 @@ function tscan(line,    p, rest) {
   if (substr(rest, p + 2) !~ /^[ \t]*-?[}][}][ \t]*$/) full = 0
 }
 # action skips a Helm action from i; returns its end.
-function action(line, i,    c, n) {
+function action(line, i,    c, n, p, q) {
   n = length(line)
-  if (!act) { act = 1; i += 2 }
+  if (!act) {
+    p = i + 2
+    if (substr(line, p, 4) ~ /^-?[ \t]*(\/|$)/) {
+      if (substr(line, p, 1) == "-") p++
+      while (substr(line, p, 1) ~ /[ \t]/) p++
+      if (substr(line, p, 2) == "/*") {
+        q = index(substr(line, p + 2), "*/")
+        if (!q) return n
+        p += q + 3; q = index(substr(line, p), "}}")
+        return q ? p + q : n
+      }
+    }
+    act = 1; i += 2
+  }
   for (; i <= n; i++) {
     c = substr(line, i, 1)
     if (aq != "") { if (c == "\\" && aq != "`") i++; else if (c == aq) aq = ""; continue }
@@ -344,11 +361,11 @@ function action(line, i,    c, n) {
   }
   return n
 }
-# acts tracks Helm actions on a line hscan skips.
-function acts(line,    i, n) {
+# acts tracks Helm actions from i where hscan skips.
+function acts(line, i,    n) {
   n = length(line)
   if (aq != "`") aq = ""
-  for (i = 1; i <= n; i++) if (act || substr(line, i, 2) == "{{") i = action(line, i)
+  for (; i <= n; i++) if (act || substr(line, i, 2) == "{{") i = action(line, i)
 }
 # hscan finds an unquoted # comment; sh forces shell quoting.
 function hscan(line, sh,    i, c, n, q, p, pv, y) {
@@ -425,16 +442,23 @@ FNR == 1 && /^#!/ { next }
   has = 0; full = 0; text = ""; dir = 0; cont = 0; open = 0; hpos = 0
   wd = (sind < 0 || shell) ? -1 : (cind >= 0 ? cind : sind + 1)
   data = yaml && inscalar($0)
+  wasblk = tblock
   if (tmpl) tscan($0)
   t = has
   if (!has && !tpl && (!data || shell)) hscan($0, data)
-  else if (tmpl && !t) acts($0)
+  else if (tmpl && !(wasblk && tblock)) acts($0, wasblk ? index($0, "*/") + 2 : 1)
   if (yaml && !data && !t) opens($0)
   ad = (sind < 0 || shell) ? -1 : (cind >= 0 ? cind : sind + 1)
   add()
   unterm = tblock
 }
-' - ${hash[@]+"${hash[@]}"})
+'
+
+if ! slash_out=$(scan "$slash_prog" ${slash[@]+"${slash[@]}"}) ||
+  ! hash_out=$(scan "$hash_prog" ${hash[@]+"${hash[@]}"}); then
+  echo "check-comment-length: cannot scan the touched files" >&2
+  exit 1
+fi
 
 if [ -n "$slash_out$hash_out" ]; then
   for o in "$slash_out" "$hash_out"; do
