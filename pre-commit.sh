@@ -22,6 +22,7 @@ echo "Checking layers..."
 (cd tools && go run ./layercheck)
 
 echo "Checking comment length on changed code..."
+bash scripts/test-check-comment-length.sh
 bash scripts/check-comment-length.sh
 
 echo "Checking shell scripts..."

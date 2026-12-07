@@ -207,6 +207,35 @@ reviews:
       enabled: false
 
   pre_merge_checks:
+    custom_checks:
+      - name: "Comments document, never justify"
+        mode: "error"
+        instructions: |
+          Check every comment added or changed in this pull request's source
+          files. Fail if any comment justifies the code: defends a design
+          choice, argues against an alternative, answers a review, cites
+          what another project does, or explains why the code is right.
+          Pass when every such comment documents functionality: what a
+          symbol, field or step does, its inputs, outputs and errors, and
+          the order, locking and concurrency a caller relies on. A nolint
+          reason or a discarded-error comment that names what is
+          suppressed or dropped documents. Rationale belongs in the pull
+          request, a commit message or an ADR. Skip files whose header
+          says "Code generated ... DO NOT EDIT".
+          On a failure, list each comment by file and line, quoted.
+      - name: "Comments: at most 10 words"
+        mode: "error"
+        instructions: |
+          Check every comment added or changed in this pull request's source
+          files. A comment is one block of consecutive comment lines, one
+          block comment, or one trailing comment. Count its words without
+          the comment markers. Fail if any comment has more than 10 words.
+          Do not count compiler and tool directives (//go:, //nolint,
+          //line, shellcheck, Dockerfile syntax), but count the reason after
+          a directive. Do not count Output blocks in _test.go examples.
+          Skip files whose header says "Code generated ... DO NOT EDIT".
+          On a failure, list each comment by file and line, quoted, with its
+          word count.
     docstrings:
       mode: off
     description:

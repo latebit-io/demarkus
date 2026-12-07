@@ -125,6 +125,8 @@ jobs:
         run: bash scripts/test-session-start-hooks.sh
       - name: Hook commands start under a spaced plugin root
         run: bash scripts/test-hook-commands.sh
+      - name: Comment length check cases
+        run: bash scripts/test-check-comment-length.sh
       - name: Comment length
         run: |
           git branch -f main origin/main 2>/dev/null || true
