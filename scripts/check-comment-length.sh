@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fails when a touched comment block exceeds 10 words.
+# Fails on touched working-tree comment blocks over 10 words.
 set -euo pipefail
 
 export LC_ALL=C
