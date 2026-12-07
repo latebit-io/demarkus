@@ -3,7 +3,7 @@
 set -euo pipefail
 
 export LC_ALL=C
-unset GIT_DIFF_OPTS
+unset GIT_DIFF_OPTS GIT_ICASE_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS
 max=10
 cd "$(git rev-parse --show-toplevel)"
 
@@ -74,17 +74,32 @@ unsupported() {
   esac
 }
 
-if ! git -c core.quotePath=false diff --name-only -z -M --no-relative \
+if ! git -c core.quotePath=false diff --name-status -z -M --no-relative \
   "$base" > "$tmp/changed"; then
   echo "check-comment-length: cannot read the diff against main" >&2
   exit 1
 fi
-while IFS= read -r -d '' f; do unsupported "$f"; done < "$tmp/changed"
+# paths lists checked files and their rename sources.
+paths=()
+: > "$tmp/ok"
+while IFS= read -r -d '' st; do
+  old=""
+  case "$st" in R* | C*) IFS= read -r -d '' old ;; esac
+  IFS= read -r -d '' f
+  unsupported "$f"
+  if checked "$f"; then
+    paths+=("$f")
+    printf '%s\n' "$f" >> "$tmp/ok"
+    if [ -n "$old" ]; then paths+=("$old"); fi
+  fi
+done < "$tmp/changed"
 
 # Touched lines as file<TAB>line; a third field marks deletions.
-if ! hits=$(git -c core.quotePath=false diff -U0 -M --inter-hunk-context=0 \
-  --text --no-color --no-ext-diff --no-textconv --no-relative \
-  --src-prefix=a/ --dst-prefix=b/ "$base" | awk '
+if [ ${#paths[@]} -eq 0 ]; then
+  hits=""
+elif ! hits=$(git -c core.quotePath=false --literal-pathspecs diff -U0 -M \
+  --inter-hunk-context=0 --text --no-color --no-ext-diff --no-textconv \
+  --no-relative --src-prefix=a/ --dst-prefix=b/ "$base" -- "${paths[@]}" | awk '
   function mark(n) { printf "%s\t%d\n", file, (n < 1 ? 1 : n) }
   function edge(n, k, x) { if (n >= 1) printf "%s\t%d\t%s\t%d\n", file, n, k, x }
   # done records neighbours of comment deletions at hunk edges.
@@ -115,9 +130,11 @@ if ! hits=$(git -c core.quotePath=false diff -U0 -M --inter-hunk-context=0 \
     file = (f ~ /[\t\n]/) ? "" : f
     if (file ~ /\.(go|ts|tsx|js|mjs|cjs|mod|work)$/) {
       cre = "^-[ \t]*(//|/[*]|[*]([ \t/]|$))"; dre = "^-[ \t]*//(go:|nolint|line |export |lint:)"
+      rre = "^-[ \t]*//.* //[ \t]*[^ \t]"
     } else {
       cre = "^-[ \t]*(#|[{][{]-?[ \t]*/[*]|[*]/[ \t]*-?[}][}])"
       dre = "^-[ \t]*(#!|#+[ \t]*(shellcheck |yaml-language-server:|syntax=|escape=|check=))"
+      rre = "^-[ \t]*#[^!].* #[ \t]*[^ \t]"
       if (file !~ /(^|\/)templates\/.*\.tpl$/ &&
         (file ~ /\.(tpl|tmpl)$/ || file ~ /(^|\/)templates\/.*\.txt$/))
         cre = "^-[ \t]*([{][{]-?[ \t]*/[*]|[*]/[ \t]*-?[}][}])"
@@ -153,7 +170,7 @@ if ! hits=$(git -c core.quotePath=false diff -U0 -M --inter-hunk-context=0 \
         match(t, /^[ ]*(-[ ]+)*/); dsi = substr(t, RLENGTH + 1) ~ /^[|>!&]/ ? ind : RLENGTH
       }
     }
-    if ($0 !~ dre) nd++
+    if ($0 !~ dre || $0 ~ rre) nd++
     if (!dels) { first = c; fi = ind }
     last = c; dels++
   }
@@ -171,18 +188,18 @@ fi
 while IFS= read -r -d '' f; do
   if ! checked "$f"; then continue; fi
   unsupported "$f"
+  printf '%s\n' "$f" >> "$tmp/ok"
   hits+=$'\n'$(F="$f" awk '{ printf "%s\t%d\n", ENVIRON["F"], NR }' "./$f")
 done < "$tmp/new"
 
 slash=()
 hash=()
 while IFS= read -r f; do
-  if ! checked "$f"; then continue; fi
   case "$(kind "$f")" in
     slash) slash+=("./$f") ;;
     hash) hash+=("./$f") ;;
   esac
-done < <(printf '%s\n' "$hits" | cut -f1 | sort -u)
+done < <(printf '%s\n' "$hits" | cut -f1 | sort -u | grep -Fx -f "$tmp/ok")
 
 # Shared by both parsers: hit list first, then the files.
 common='
@@ -195,7 +212,7 @@ NR == FNR {
 }
 function flush() {
   if (words > max && marked) printf "%s:%d: comment has %d words, limit %d\n", fname, start, words, max
-  words = 0; start = 0; skip = 0; marked = 0
+  words = 0; start = 0; skip = 0; marked = 0; pend = 0
 }
 function count(s,    n, i, p) {
   n = split(s, p, " ")
@@ -210,10 +227,14 @@ function begin() { eof(); flush(); fname = FILENAME; sub(/^\.\//, "", fname) }
 # add counts one comment line; alone lines are own blocks.
 function add() {
   if (!has) { flush(); return }
-  if (dir && text ~ /^[ \t]*$/) { if (!full) flush(); return }
+  if (dir && text ~ /^[ \t]*$/) {
+    if (!full) flush()
+    else if (start && (hit[fname, FNR] || gap[fname, FNR - 1])) pend = 1
+    return
+  }
   alone = !full || dir
   if (alone && !cont) flush()
-  if (hit[fname, FNR] || (start && gap[fname, FNR - 1])) marked = 1
+  if (hit[fname, FNR] || (start && gap[fname, FNR - 1]) || pend) marked = 1
   if (elo[fname, FNR] && !alone && !(yaml && ad >= 0 && lind[fname, FNR] >= ad)) marked = 1
   if (ehi[fname, FNR] && !alone && !(yaml && wd >= 0 && hind[fname, FNR] >= wd)) marked = 1
   if (test && start == 0 && text ~ /^[ \t]*(Unordered output|Output):/) skip = 1
@@ -226,8 +247,8 @@ END { eof(); flush() }
 
 slash_out=$(printf '%s\n' "$hits" | awk -F'\t' -v max="$max" "$common"'
 # scan sets text, has, full, dir, cont, open per line.
-function scan(line,    i, c, two, n, rest, p, pc, w, lw, gap, ctl) {
-  n = length(line); text = ""; code = 0; dir = 0; pc = ""; w = ""; lw = ""; gap = 0; ctl = 0
+function scan(line,    i, c, two, n, rest, p, pc, w, lw, wdot, gap, ctl) {
+  n = length(line); text = ""; code = 0; dir = 0; pc = ""; w = ""; lw = ""; wdot = 0; gap = 0; ctl = 0
   cont = (state == "block"); has = cont
   for (i = 1; i <= n; i++) {
     c = substr(line, i, 1); two = substr(line, i, 2)
@@ -262,7 +283,7 @@ function scan(line,    i, c, two, n, rest, p, pc, w, lw, gap, ctl) {
     code = 1
     if (c == "\\") { i++; continue }
     if (js && c == "/" && (pc == "" || ctl || index("(,=:[!&|?{};+-*%<>~^", pc) ||
-      w ~ /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/)) {
+      (!wdot && w ~ /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/))) {
       state = "re"; pc = "/"; w = ""; gap = 0; ctl = 0; continue
     }
     if (js && tsp && c == "}" && tdep[tsp] == 0) {
@@ -270,14 +291,16 @@ function scan(line,    i, c, two, n, rest, p, pc, w, lw, gap, ctl) {
     }
     if (js && tsp && c == "{") tdep[tsp]++
     if (js && tsp && c == "}") tdep[tsp]--
-    if (js && c == "(") { pd++; pctl[pd] = (w ~ /^(if|while|for|with)$/ || (w == "await" && lw == "for")) }
+    if (js && c == "(") {
+      pd++; pctl[pd] = !wdot && (w ~ /^(if|while|for|with)$/ || (w == "await" && lw == "for"))
+    }
     if (js && c == ")") { ctl = (pd > 0 && pctl[pd]); if (pd > 0) pd-- } else ctl = 0
     if (c == "`") state = "raw"
     else if (c == "\"") state = "str"
     else if (c == "\047") state = "rune"
     if (c !~ /[A-Za-z0-9_$]/) { lw = ""; w = "" }
     else if (pc ~ /[A-Za-z0-9_$]/ && !gap) w = w c
-    else { lw = w; w = c }
+    else { lw = w; w = c; wdot = (pc == ".") }
     pc = c; gap = 0
   }
   if (state != "block" && state != "raw") state = "code"
@@ -309,11 +332,31 @@ function tscan(line,    p, rest) {
   text = substr(rest, 1, p - 1)
   if (substr(rest, p + 2) !~ /^[ \t]*-?[}][}][ \t]*$/) full = 0
 }
+# action skips a Helm action from i; returns its end.
+function action(line, i,    c, n) {
+  n = length(line)
+  if (!act) { act = 1; i += 2 }
+  for (; i <= n; i++) {
+    c = substr(line, i, 1)
+    if (aq != "") { if (c == "\\" && aq != "`") i++; else if (c == aq) aq = ""; continue }
+    if (c == "\"" || c == "`" || c == "\047") { aq = c; continue }
+    if (substr(line, i, 2) == "}}") { act = 0; return i + 1 }
+  }
+  return n
+}
+# acts tracks Helm actions on a line hscan skips.
+function acts(line,    i, n) {
+  n = length(line)
+  if (aq != "`") aq = ""
+  for (i = 1; i <= n; i++) if (act || substr(line, i, 2) == "{{") i = action(line, i)
+}
 # hscan finds an unquoted # comment; sh forces shell quoting.
 function hscan(line, sh,    i, c, n, q, p, pv, y) {
   n = length(line); q = ""; pv = ""; y = yaml && !sh
+  if (aq != "`") aq = ""
   for (i = 1; i <= n; i++) {
     c = substr(line, i, 1)
+    if (tmpl && (act || substr(line, i, 2) == "{{")) { i = action(line, i); pv = "}"; continue }
     if (q != "") {
       if (c == "\\" && q != "\047") i++
       else if (c == (q == "$" ? "\047" : q)) q = ""
@@ -346,11 +389,17 @@ function inscalar(line,    n) {
   sind = -1; cind = -1; shell = 0; flush()
   return 0
 }
+# ykey returns the key of a "key:" line, unquoted.
+function ykey(s) {
+  sub(/^[ ]*(-[ ]+)*/, "", s); sub(/:[ \t]*$/, "", s)
+  if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2)
+  return s
+}
 # opens starts a YAML block scalar at | or >.
 function opens(line,    c, k) {
   c = hpos ? substr(line, 1, hpos - 1) : line
   if (c ~ /:[ \t]*$/) {
-    k = c; sub(/^[ ]*(-[ ]+)*/, "", k); sub(/:[ \t]*$/, "", k); lkey = k
+    lkey = ykey(c)
     return
   }
   if (c !~ /[ \t][|>][-+0-9]*[ \t]*$/) return
@@ -359,12 +408,12 @@ function opens(line,    c, k) {
   if (c ~ /^[ ]*(-[ ]+)*-$/) { sind = length(c) - 1; k = lkey }
   else if (c ~ /:$/) {
     match(c, /^[ ]*(-[ ]+)*/); sind = RLENGTH
-    k = c; sub(/:$/, "", k); sub(/^.*[^A-Za-z0-9_-]/, "", k)
+    k = ykey(c)
   } else return
   cind = -1; shell = (k ~ /^(run|args|command|entrypoint)$/)
 }
 FNR == 1 {
-  begin(); tblock = 0; sind = -1; cind = -1; shell = 0; lkey = ""
+  begin(); tblock = 0; sind = -1; cind = -1; shell = 0; lkey = ""; act = 0; aq = ""
   helm = (fname ~ /(^|\/)templates\/.*\.tpl$/)
   yaml = helm || fname ~ /\.ya?ml$/
   tpl = !helm && (fname ~ /\.(tpl|tmpl)$/ || fname ~ /(^|\/)templates\/.*\.txt$/)
@@ -379,6 +428,7 @@ FNR == 1 && /^#!/ { next }
   if (tmpl) tscan($0)
   t = has
   if (!has && !tpl && (!data || shell)) hscan($0, data)
+  else if (tmpl && !t) acts($0)
   if (yaml && !data && !t) opens($0)
   ad = (sind < 0 || shell) ? -1 : (cind >= 0 ? cind : sind + 1)
   add()

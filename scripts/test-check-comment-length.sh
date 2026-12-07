@@ -60,7 +60,7 @@ reset_repo() {
     diff.renames diff.interHunkContext; do
     git config --unset "$k" || true
   done
-  unset GIT_DIFF_OPTS LC_ALL
+  unset GIT_DIFF_OPTS LC_ALL GIT_ICASE_PATHSPECS GIT_GLOB_PATHSPECS
 }
 
 # expect runs setup, then compares exit status and flagged locations.
@@ -304,6 +304,84 @@ delete_dedented_comment() {
   on_main tpl_then_dedent
   printf 'stringData:\n  config.yaml: |\n      oidc: x\n      {{- /* %s */}}\n  k: v\n' "$long" > ch/templates/s2.yaml
 }
+reasoned_pair() {
+  printf 'package a\n\n// %s\n//nolint:revive // naming exception\n// %s\nfunc X() {}\n' "$six" "$six" > x.go
+}
+delete_reasoned_directive() {
+  on_main reasoned_pair
+  printf 'package a\n\n// %s\n// %s\nfunc X() {}\n' "$six" "$six" > x.go
+}
+reasoned_sh_pair() { printf '# %s\n# shellcheck disable=SC2034 # kept on purpose\n# %s\nFOO=1\n' "$six" "$six" > c.sh; }
+delete_reasoned_sh_directive() { on_main reasoned_sh_pair; printf '# %s\n# %s\nFOO=1\n' "$six" "$six" > c.sh; }
+reasoned_beside_long() { printf 'package a\n\n// %s\n//nolint:errcheck // dropped\nvar x = f()\n' "$long" > y.go; }
+delete_reasoned_beside_long() { on_main reasoned_beside_long; printf 'package a\n\n// %s\nvar x = f()\n' "$long" > y.go; }
+ts_member_keyword() { printf 'const n = o.if(4) / 2 // %s\nconst m = o.return / 2 // %s\n' "$long" "$long" > m.ts; }
+yaml_quoted_run() { printf 'steps:\n  - "run": |\n      # %s\n' "$long" > s.yml; }
+yaml_quoted_args() { printf "'args':\\n  - |\\n    # %s\\n" "$long" > q.yaml; }
+helm_action_string() {
+  mkdir -p ch/templates
+  printf '{{- $message := "label # %s" -}}\n' "$long" > ch/templates/_m.tpl
+  printf 'k: {{ .Values.x | default "a # %s" }}\nj: {{ .y | default "}} # %s" }}\n' "$long" "$long" > ch/templates/d.yaml
+}
+helm_multiline_action() {
+  mkdir -p ch/templates
+  printf 'env:\n{{- range $e := list\n      (dict "n" "a # %s") }}\n- name: x\n{{- end }}\n' "$long" > ch/templates/e.yaml
+}
+helm_comment_after_action() {
+  mkdir -p ch/templates
+  printf 'k: {{ .x }} # %s\nv: "{{ .x | default "a" }}" # %s\n' "$long" "$long" > ch/templates/f.yaml
+}
+helm_quote_in_template_comment() {
+  mkdir -p ch/templates
+  printf '{{/* it is "open */}}\nk: v\n# %s\nj: v\n' "$long" > ch/templates/g.yaml
+}
+helm_action_from_scalar() {
+  mkdir -p ch/templates
+  printf 'data:\n  config.yaml: |\n      {{- range $e := list\n    (dict "n" "a # %s") }}\n      x\n      {{- end }}\n' "$long" > ch/templates/h2.yaml
+}
+reasoned_then_plain_sh() {
+  printf '# %s\n# shellcheck disable=SC2034 # kept on purpose\n# shellcheck source=lib.sh\n# %s\nFOO=1\n' "$six" "$six" > c2.sh
+}
+delete_reasoned_before_plain_sh() {
+  on_main reasoned_then_plain_sh
+  printf '# %s\n# shellcheck source=lib.sh\n# %s\nFOO=1\n' "$six" "$six" > c2.sh
+}
+reasoned_then_plain_go() {
+  printf 'package a\n\n// %s\n//nolint:revive // naming exception\n//nolint:gocyclo\n// %s\nfunc X() {}\n' "$six" "$six" > x2.go
+}
+delete_reasoned_before_plain_go() {
+  on_main reasoned_then_plain_go
+  printf 'package a\n\n// %s\n//nolint:gocyclo\n// %s\nfunc X() {}\n' "$six" "$six" > x2.go
+}
+drop_reason() {
+  on_main reasoned_pair
+  printf 'package a\n\n// %s\n//nolint:revive\n// %s\nfunc X() {}\n' "$six" "$six" > x.go
+}
+blank_pair() { printf 'package a\n\n// %s\n\n// %s\nfunc X() {}\n' "$six" "$six" > x.go; }
+blank_to_directive() {
+  on_main blank_pair
+  printf 'package a\n\n// %s\n//nolint:revive\n// %s\nfunc X() {}\n' "$six" "$six" > x.go
+}
+reason_leads_block() { printf 'package a\n\n//nolint:revive // naming exception\n// %s\nfunc X() {}\n' "$long" > x3.go; }
+drop_leading_reason() {
+  on_main reason_leads_block
+  printf 'package a\n\n//nolint:revive\n// %s\nfunc X() {}\n' "$long" > x3.go
+}
+reason_then_code() {
+  printf 'package a\n\n// %s\n//nolint:revive // naming\nvar x = 1\n// %s\nfunc X() {}\n' "$six" "$long" > x4.go
+}
+drop_reason_before_code() {
+  on_main reason_then_code
+  printf 'package a\n\n// %s\n//nolint:revive\nvar x = 1\n// %s\nfunc X() {}\n' "$six" "$long" > x4.go
+}
+yaml_spaced_key() { printf 'data:\n  "pre run": |\n    # %s\n  pre run: |\n    # %s\n' "$long" "$long" > c.yaml; }
+icase_env() { export GIT_ICASE_PATHSPECS=1; go_long; }
+glob_env() { export GIT_GLOB_PATHSPECS=1; go_long; }
+helm_char_constant() {
+  mkdir -p ch/templates
+  printf "k: {{ if eq (index .Values.s 0) '\`' }}y{{ end }}\\nj: v # %s\\n" "$long" > ch/templates/a.yaml
+}
+other_only() { printf 'notes\n' > n.txt; }
 shebang_in_heredoc() { printf 'cat > h <<EOF\n#!/bin/sh\n# %s\nexit 0\nEOF\n' "$ten" >> a.sh; }
 directive_in_sh_block() {
   printf 'echo a\n# %s\n# shellcheck disable=SC2034\n# seven eight nine ten eleven twelve\nFOO=1\n' "$six" > a.sh
@@ -454,6 +532,28 @@ expect 1 "w.yml:6" "deletion above a comment in a run block" delete_in_run_block
 expect 1 "ch/templates/_x.tpl:2" "YAML comment in a Helm partial" helm_partial
 expect 1 "ch/templates/_y.tpl:3" "deletion above a comment in a Helm partial" delete_in_helm_partial
 expect 0 "" "shebang inside a heredoc" shebang_in_heredoc
+expect 1 "x.go:3" "deleted directive with reason between blocks" delete_reasoned_directive
+expect 1 "c.sh:1" "deleted shellcheck directive with reason between blocks" delete_reasoned_sh_directive
+expect 0 "" "deleted directive with reason beside long block" delete_reasoned_beside_long
+expect 1 "m.ts:1 m.ts:2" "keyword used as member name" ts_member_keyword
+expect 1 "s.yml:3" "quoted run key" yaml_quoted_run
+expect 1 "q.yaml:3" "quoted args key" yaml_quoted_args
+expect 0 "" "hash inside Helm action string" helm_action_string
+expect 0 "" "hash inside multi-line Helm action" helm_multiline_action
+expect 1 "ch/templates/f.yaml:1 ch/templates/f.yaml:2" "YAML comment after Helm action" helm_comment_after_action
+expect 1 "ch/templates/g.yaml:3" "quote inside template comment" helm_quote_in_template_comment
+expect 0 "" "Helm action starting inside a block scalar" helm_action_from_scalar
+expect 0 "" "only files without comment syntax changed" other_only
+expect 1 "c2.sh:1" "deleted reasoned directive before a plain one" delete_reasoned_before_plain_sh
+expect 1 "x2.go:3" "deleted reasoned nolint before a plain one" delete_reasoned_before_plain_go
+expect 1 "x.go:3" "reason removed between blocks" drop_reason
+expect 1 "x.go:3" "blank line replaced by directive between blocks" blank_to_directive
+expect 0 "" "reason removed above a block" drop_leading_reason
+expect 0 "" "reason removed before code" drop_reason_before_code
+expect 0 "" "quoted or spaced key ending in run" yaml_spaced_key
+expect 1 "a.go:6" "GIT_ICASE_PATHSPECS set" icase_env
+expect 1 "a.go:6" "GIT_GLOB_PATHSPECS set" glob_env
+expect 1 "ch/templates/a.yaml:2" "char constant in Helm action" helm_char_constant
 expect 1 "w.yml:6" "deletion below a comment in a run block" delete_below_in_run_block
 expect 1 "ch/templates/s2.yaml:4" "deleted comment that ended a block scalar" delete_dedented_comment
 expect 0 "" "edited shebang above a long header" edit_shebang
