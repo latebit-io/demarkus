@@ -59,6 +59,12 @@ type Result struct {
 	Hit     neardup.Hit // similar mode: the verdict, worded by the renderer
 }
 
+// Matches holds a lookup's rows and its count before Max.
+type Matches struct {
+	Rows  []Result
+	Total int
+}
+
 // Location is the row's path, with #anchor when the row is a section.
 func (r *Result) Location() string {
 	if r.Anchor == "" {
@@ -230,7 +236,7 @@ type Index interface {
 }
 
 // Lookup searches the catalog; see Search.
-func (c *Catalog) Lookup(query string, opts Options) ([]Result, error) {
+func (c *Catalog) Lookup(query string, opts Options) (Matches, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return Search(catalogIndex{c}, query, opts)
@@ -252,7 +258,7 @@ func (index catalogIndex) Entries(string) iter.Seq2[*Entry, *DocSections] {
 // Search returns documents whose tags or title match a query term, under the
 // scope and filters, in better's order. The query "*" matches every
 // document, so the order reduces to importance scaled by standing.
-func Search(index Index, query string, opts Options) ([]Result, error) {
+func Search(index Index, query string, opts Options) (Matches, error) {
 	switch opts.Match {
 	case "", MatchCatalog:
 	case MatchBody:
@@ -260,12 +266,12 @@ func Search(index Index, query string, opts Options) ([]Result, error) {
 	case MatchSimilar:
 		return similar(index, opts), nil
 	default:
-		return nil, fmt.Errorf("unknown match mode %q", opts.Match)
+		return Matches{}, fmt.Errorf("unknown match mode %q", opts.Match)
 	}
 	matchAll := strings.TrimSpace(query) == "*"
 	terms := Tokenize(query)
 	if !matchAll && len(terms) == 0 {
-		return nil, nil
+		return Matches{}, nil
 	}
 	scope := NormalizeScope(opts.Scope)
 
@@ -286,7 +292,7 @@ func Search(index Index, query string, opts Options) ([]Result, error) {
 		}
 		best.offer(e, score)
 	}
-	return best.sorted(), nil
+	return Matches{Rows: best.sorted(), Total: best.offered}, nil
 }
 
 // admits reports whether e is a candidate in any mode: authored, under scope,
@@ -307,9 +313,11 @@ func (opts *Options) skips(e *Entry) bool { return opts.Skip != nil && opts.Skip
 type topResults struct {
 	max     int
 	results []Result
+	offered int // every match offered, kept or not
 }
 
 func (top *topResults) offer(e *Entry, score int) {
+	top.offered++
 	if top.max <= 0 || len(top.results) < top.max {
 		heap.Push(top, Result{Entry: *e, Score: score})
 		return

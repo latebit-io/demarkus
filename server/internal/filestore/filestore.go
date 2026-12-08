@@ -288,8 +288,8 @@ func (r reader) VerifyChain(ctx context.Context, path string) error {
 	return err
 }
 
-func (r reader) Lookup(ctx context.Context, query string, opts catalog.Options) ([]catalog.Result, error) {
-	return call(ctx, func() ([]catalog.Result, error) { return r.store.catalog.Lookup(query, opts) })
+func (r reader) Lookup(ctx context.Context, query string, opts catalog.Options) (catalog.Matches, error) {
+	return call(ctx, func() (catalog.Matches, error) { return r.store.catalog.Lookup(query, opts) })
 }
 
 // readView owns the store's read lock until Close. gate lets Close wait for
@@ -332,8 +332,8 @@ func (view *readView) VerifyChain(ctx context.Context, path string) error {
 	return err
 }
 
-func (view *readView) Lookup(ctx context.Context, query string, opts catalog.Options) ([]catalog.Result, error) {
-	return admit(view, func(r reader) ([]catalog.Result, error) { return r.Lookup(ctx, query, opts) })
+func (view *readView) Lookup(ctx context.Context, query string, opts catalog.Options) (catalog.Matches, error) {
+	return admit(view, func(r reader) (catalog.Matches, error) { return r.Lookup(ctx, query, opts) })
 }
 
 // Close releases the read lock once, after the last admitted read returns.

@@ -24,6 +24,7 @@ func RunLookupHandlerConformance(t *testing.T, factory LookupFactory) {
 		{"BodyReadAuthFiltering", testHandlerBodyReadAuth},
 		{"BodyFallbackEchoesCatalog", testHandlerBodyFallback},
 		{"PinsColumn", testHandlerPinsColumn},
+		{"TotalCountsReadableMatches", testHandlerTotal},
 	}
 	for _, st := range subtests {
 		t.Run(st.name, func(t *testing.T) {
@@ -172,6 +173,28 @@ func testHandlerBodyReadAuth(t *testing.T, b LookupBackend) {
 	}
 }
 
+func testHandlerTotal(t *testing.T, b LookupBackend) {
+	h := newReadAuthHandler(b)
+	for _, p := range []string{"/public/a.md", "/public/b.md", "/public/c.md", "/private/d.md", "/private/e.md"} {
+		publishDoc(t, h, p, "# Doc\n\nkiwi\n", map[string]string{"tags": "kiwi"})
+	}
+	tests := []struct {
+		name           string
+		meta           map[string]string
+		matches, total string
+	}{
+		{name: "limit cuts rows, not total", meta: map[string]string{"query": "kiwi", "limit": "1"}, matches: "1", total: "3"},
+		{name: "authorized reader counts private", meta: map[string]string{"query": "kiwi", "limit": "1", "auth": readSecret}, matches: "1", total: "5"},
+		{name: "body sections", meta: map[string]string{"query": "kiwi", "match": "body", "limit": "1"}, matches: "1", total: "3"},
+	}
+	for _, tt := range tests {
+		resp := lookup(t, h, "/", tt.meta)
+		if resp.Metadata["matches"] != tt.matches || resp.Metadata["total"] != tt.total {
+			t.Errorf("%s: matches %q total %q, want %s and %s", tt.name, resp.Metadata["matches"], resp.Metadata["total"], tt.matches, tt.total)
+		}
+	}
+}
+
 // FallbackStore wraps a store so every section-index lookup mode answers
 // ErrBodyMatchUnavailable, as a bucket store does before its index covers
 // the snapshot; catalog mode answers as before.
@@ -191,9 +214,9 @@ type fallbackView struct{ backend.ReadView }
 
 // Lookup answers catalog mode only: a section-index mode is refused as a
 // bucket store does before its index covers the snapshot.
-func (v fallbackView) Lookup(ctx context.Context, query string, opts catalog.Options) ([]catalog.Result, error) {
+func (v fallbackView) Lookup(ctx context.Context, query string, opts catalog.Options) (catalog.Matches, error) {
 	if protocol.MatchSectioned(string(opts.Match)) {
-		return nil, backend.ErrBodyMatchUnavailable
+		return catalog.Matches{}, backend.ErrBodyMatchUnavailable
 	}
 	return v.ReadView.Lookup(ctx, query, opts)
 }
@@ -201,6 +224,7 @@ func (v fallbackView) Lookup(ctx context.Context, query string, opts catalog.Opt
 func testHandlerBodyFallback(t *testing.T, b LookupBackend) {
 	h := NewHandler(LookupBackend{Store: fallbackStore{b.Store}})
 	publishDoc(t, h, "/docs/doc.md", "# Doc\n\n## Section\n\npapaya\n", map[string]string{"tags": "fruit", "importance": "0.6"})
+	publishDoc(t, h, "/docs/more.md", "# More\n\nmango\n", map[string]string{"tags": "fruit", "importance": "0.4"})
 	// A similar request without a section index has no catalog answer: an
 	// empty table that says so.
 	if resp := Send(t, h, request(protocol.VerbLookup, "/", map[string]string{"match": "similar"}, neardtest.RewordedDoc)); resp.Status != protocol.StatusOK || resp.Metadata["match"] != "catalog" || resp.Metadata["matches"] != "0" {
@@ -210,12 +234,16 @@ func testHandlerBodyFallback(t *testing.T, b LookupBackend) {
 	for _, scope := range []string{"/", "/docs"} {
 		body := Send(t, h, request(protocol.VerbLookup, scope, map[string]string{"query": "fruit", "match": "body"}, ""))
 		plain := Send(t, h, request(protocol.VerbLookup, scope, map[string]string{"query": "fruit", "match": "catalog"}, ""))
-		if body.Status != protocol.StatusOK || body.Metadata["match"] != "catalog" || body.Metadata["matches"] != "1" {
-			t.Errorf("scope %s: status %q match %q matches %q, want ok catalog 1 (%s)", scope, body.Status, body.Metadata["match"], body.Metadata["matches"], body.Body)
+		if body.Status != protocol.StatusOK || body.Metadata["match"] != "catalog" || body.Metadata["matches"] != "2" {
+			t.Errorf("scope %s: status %q match %q matches %q, want ok catalog 2 (%s)", scope, body.Status, body.Metadata["match"], body.Metadata["matches"], body.Body)
 		}
 		if body.Body != plain.Body {
 			t.Errorf("scope %s: fallback answer differs from the catalog answer:\n%s\n---\n%s", scope, body.Body, plain.Body)
 		}
+	}
+	cut := Send(t, h, request(protocol.VerbLookup, "/", map[string]string{"query": "fruit", "match": "body", "limit": "1"}, ""))
+	if cut.Metadata["matches"] != "1" || cut.Metadata["total"] != "2" {
+		t.Errorf("fallback with limit 1: matches %q total %q, want 1 and 2", cut.Metadata["matches"], cut.Metadata["total"])
 	}
 	// A term only the body holds finds nothing in the catalog, and the echo
 	// says so instead of claiming the body was searched.

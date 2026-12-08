@@ -109,7 +109,8 @@ func (p *pinnedView) Versions(reqPath string) ([]storefmt.VersionInfo, error) {
 func (p *pinnedView) VerifyChain(reqPath string) error { return p.view.VerifyChain(p.ctx, reqPath) }
 
 func (p *pinnedView) Lookup(query string, options catalog.Options) ([]catalog.Result, error) {
-	return p.view.Lookup(p.ctx, query, options)
+	matches, err := p.view.Lookup(p.ctx, query, options)
+	return matches.Rows, err
 }
 
 func (p *pinnedView) Close() error { return p.view.Close() }

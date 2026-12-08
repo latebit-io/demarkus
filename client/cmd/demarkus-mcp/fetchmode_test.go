@@ -106,7 +106,7 @@ func TestHandlerMarkLookup_VerboseReachesTheBody(t *testing.T) {
 	if err != nil || result.IsError {
 		t.Fatalf("lookup failed: %v %v", err, result)
 	}
-	if got := result.Content[0].(mcp.TextContent).Text; got != "status: ok\nmatches: 1\n\n"+answer.Response.Body {
+	if got := result.Content[0].(mcp.TextContent).Text; got != "status: ok\nmatches: 1\ntotal: 1\n\n"+answer.Response.Body {
 		t.Fatalf("verbose lookup:\n%s", got)
 	}
 }

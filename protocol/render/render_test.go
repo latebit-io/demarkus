@@ -93,7 +93,7 @@ func TestLookupResponse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			row.Anchor = tt.anchor
 			resp := LookupResponse("q", "/", []LookupRow{row}, tt.match)
-			if _, ok := resp.Metadata["match"]; ok != tt.wantMatch || resp.Metadata["matches"] != "1" {
+			if _, ok := resp.Metadata["match"]; ok != tt.wantMatch || resp.Metadata["matches"] != "1" || resp.Metadata["total"] != "1" {
 				t.Errorf("metadata = %v", resp.Metadata)
 			}
 			if !strings.HasSuffix(resp.Body, tt.wantLine) {

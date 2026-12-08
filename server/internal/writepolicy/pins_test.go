@@ -54,6 +54,31 @@ func TestEnforceNotesSourceDrift(t *testing.T) {
 	})
 }
 
+// Past ten dependents the note names ten and says more.
+func TestEnforceDependentsNoteCaps(t *testing.T) {
+	raw := newStore(t)
+	gated := writepolicy.Enforce(raw, writepolicy.Options{})
+	tags := map[string]string{"tags": "adr"}
+	for version := range 2 {
+		if _, err := write(t, gated, "/adr/0001.md", version, []byte("# ADR 1\n\nRevision "+strconv.Itoa(version)+".\n"), tags); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := range 11 {
+		meta := map[string]string{"tags": "arch", "rel-based-on": "/adr/0001.md/v2"}
+		if _, err := write(t, gated, "/arch/dep"+strconv.Itoa(n)+".md", 0, []byte("# Dep\n\nPinned.\n"), meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	warnings, err := write(t, gated, "/adr/0001.md", 2, []byte("# ADR 1\n\nChanged.\n"), tags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 1 || strings.Count(warnings[0], "/arch/dep") != 10 || !strings.Contains(warnings[0], " and more;") {
+		t.Errorf("warnings = %q, want ten names and more", warnings)
+	}
+}
+
 func TestEnforceBlocksUnpinnedSource(t *testing.T) {
 	raw := newStore(t)
 	if _, err := (backendtest.Direct{Store: raw}).WriteVersion(publishpolicy.DocumentPath, 0, []byte(blockUntagged), policyMeta); err != nil {

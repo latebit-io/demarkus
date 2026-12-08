@@ -135,14 +135,14 @@ func (view *snapshotView) VerifyChain(ctx context.Context, reqPath string) error
 // Lookup in body mode answers from the section index version built for the
 // pinned snapshot, waiting briefly for it; without one it refuses with
 // backend.ErrBodyMatchUnavailable and the caller answers from the catalog.
-func (view *snapshotView) Lookup(ctx context.Context, query string, options catalog.Options) ([]catalog.Result, error) {
-	return viewRead(ctx, view, catalogRead, func(ctx context.Context, r *readView) ([]catalog.Result, error) {
+func (view *snapshotView) Lookup(ctx context.Context, query string, options catalog.Options) (catalog.Matches, error) {
+	return viewRead(ctx, view, catalogRead, func(ctx context.Context, r *readView) (catalog.Matches, error) {
 		if !protocol.MatchSectioned(string(options.Match)) {
 			return search(ctx, r.scan(), query, options)
 		}
 		version, err := view.sectionIndex(ctx, r, options.Stale)
 		if err != nil {
-			return nil, err
+			return catalog.Matches{}, err
 		}
 		return search(ctx, version, query, options)
 	})

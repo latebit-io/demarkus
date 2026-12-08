@@ -2,6 +2,7 @@
 match: similar
 matches: "1"
 status: ok
+total: "1"
 ---
 
 # Lookup matches for "shard sizing" in /

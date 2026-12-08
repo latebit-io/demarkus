@@ -23,10 +23,11 @@ func lookupPaths(t *testing.T, store *filestore.Store, query string) []string {
 			t.Errorf("close view: %v", err)
 		}
 	}()
-	rows, err := view.Lookup(context.Background(), query, catalog.Options{})
+	matches, err := view.Lookup(context.Background(), query, catalog.Options{})
 	if err != nil {
 		t.Fatalf("lookup %q: %v", query, err)
 	}
+	rows := matches.Rows
 	paths := make([]string, len(rows))
 	for i := range rows {
 		paths[i] = rows[i].Path

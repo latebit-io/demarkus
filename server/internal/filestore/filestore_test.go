@@ -76,11 +76,11 @@ func assertFileView(t *testing.T, view backend.ReadView, body []byte, tag string
 	if !bytes.Equal(document.Content, body) {
 		t.Errorf("body = %q, want %q", document.Content, body)
 	}
-	results, err := view.Lookup(ctx, tag, catalog.Options{})
+	matches, err := view.Lookup(ctx, tag, catalog.Options{})
 	if err != nil {
 		t.Fatalf("lookup: %v", err)
 	}
-	if len(results) != 1 || results[0].Path != "/docs/doc.md" {
+	if results := matches.Rows; len(results) != 1 || results[0].Path != "/docs/doc.md" {
 		t.Errorf("lookup results = %+v", results)
 	}
 }

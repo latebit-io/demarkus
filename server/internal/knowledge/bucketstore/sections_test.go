@@ -232,11 +232,12 @@ func TestBodySearchMatchesEagerIndex(t *testing.T) {
 		return true
 	})
 	for _, query := range queries {
-		want, err := eager.Lookup(query, bodyOptions())
+		matches, err := eager.Lookup(query, bodyOptions())
 		mustSucceed(t, err)
+		want := locations(matches.Rows)
 		for name, store := range map[string]*Store{"writer": writer, "replica": reader} {
-			if got := settledRows(t, store, query); !slices.Equal(got, locations(want)) {
-				t.Errorf("%s body lookup %q = %v, eager index %v", name, query, got, locations(want))
+			if got := settledRows(t, store, query); !slices.Equal(got, want) {
+				t.Errorf("%s body lookup %q = %v, eager index %v", name, query, got, want)
 			}
 		}
 	}
@@ -331,9 +332,9 @@ func TestBodySearchAnswersThePinnedSnapshot(t *testing.T) {
 	write(t, store, "/a.md", "# A\n\nbeta two\n", nil)
 	assertRows(t, store, "beta", "/a.md#a")
 	for query, want := range map[string]int{"alpha": 1, "beta": 0} {
-		results, err := view.Lookup(ctx, query, bodyOptions())
-		if err != nil || len(results) != want {
-			t.Errorf("pinned view body lookup %q = %d rows, %v; want %d", query, len(results), err, want)
+		matches, err := view.Lookup(ctx, query, bodyOptions())
+		if err != nil || len(matches.Rows) != want {
+			t.Errorf("pinned view body lookup %q = %d rows, %v; want %d", query, len(matches.Rows), err, want)
 		}
 	}
 }
