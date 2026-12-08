@@ -140,7 +140,7 @@ var ErrBodyMatchUnavailable = errors.New("body match unavailable")
 // CatalogReader exposes LOOKUP against the same snapshot as Reader. A
 // section-index mode (body, similar) may return ErrBodyMatchUnavailable.
 type CatalogReader interface {
-	Lookup(ctx context.Context, query string, opts catalog.Options) ([]catalog.Result, error)
+	Lookup(ctx context.Context, query string, opts catalog.Options) (catalog.Matches, error)
 }
 
 // SearchFreshness bounds how far a catalog read (Lookup, ListEntries) may

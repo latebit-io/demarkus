@@ -387,7 +387,7 @@ func TestLookup_TagCapAndVerbose(t *testing.T) {
 		t.Fatalf("lean lookup not capped:\n%s", lean)
 	}
 	verbose := call(true)
-	if verbose != "status: ok\nmatches: 1\n\n"+answer.Response.Body {
+	if verbose != "status: ok\nmatches: 1\ntotal: 1\n\n"+answer.Response.Body {
 		t.Fatalf("verbose lookup:\n%s", verbose)
 	}
 }

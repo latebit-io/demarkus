@@ -1,6 +1,7 @@
 ---
 matches: "2"
 status: ok
+total: "2"
 ---
 
 # Lookup matches for "alpha beta" in /

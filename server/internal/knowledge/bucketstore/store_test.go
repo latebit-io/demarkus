@@ -465,12 +465,12 @@ func TestDerivedSnapshotLiveAndArchived(t *testing.T) {
 	})
 
 	t.Run("catalog", func(t *testing.T) {
-		results, err := catalog.Search(loaded, "*", catalog.Options{})
+		matches, err := catalog.Search(loaded, "*", catalog.Options{})
 		if err != nil {
 			t.Fatalf("lookup: %v", err)
 		}
-		paths := make([]string, len(results))
-		for index, result := range results {
+		paths := make([]string, len(matches.Rows))
+		for index, result := range matches.Rows {
 			paths[index] = result.Path
 		}
 		sort.Strings(paths)

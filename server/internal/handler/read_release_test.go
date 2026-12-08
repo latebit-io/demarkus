@@ -80,7 +80,7 @@ type lookupOptionsView struct {
 	store *lookupOptions
 }
 
-func (v *lookupOptionsView) Lookup(ctx context.Context, query string, opts catalog.Options) ([]catalog.Result, error) {
+func (v *lookupOptionsView) Lookup(ctx context.Context, query string, opts catalog.Options) (catalog.Matches, error) {
 	v.store.opts = opts
 	return v.ReadView.Lookup(ctx, query, opts)
 }

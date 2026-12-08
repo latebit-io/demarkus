@@ -11,11 +11,16 @@ import (
 // never returns one; the signature exists for the LookupCatalog seam).
 func mustLookup(t *testing.T, c *Catalog, query string, opts Options) []Result {
 	t.Helper()
-	rs, err := c.Lookup(query, opts)
+	return mustMatches(t, c, query, opts).Rows
+}
+
+func mustMatches(t *testing.T, c *Catalog, query string, opts Options) Matches {
+	t.Helper()
+	matches, err := c.Lookup(query, opts)
 	if err != nil {
 		t.Fatalf("Lookup(%q): %v", query, err)
 	}
-	return rs
+	return matches
 }
 
 // paths returns the result paths in order, for concise assertions.
@@ -154,18 +159,38 @@ func TestLookupScope(t *testing.T) {
 	}
 }
 
-func TestLookupMax(t *testing.T) {
+// Total counts every admitted match, kept or cut by Max.
+func TestLookupTotal(t *testing.T) {
 	c := New()
 	for _, p := range []string{"/a.md", "/b.md", "/c.md", "/d.md"} {
 		c.Set(&Entry{Path: p, Tags: []string{"go"}, Importance: 0.5})
 	}
-	got := mustLookup(t, c, "go", Options{Max: 2})
-	if len(got) != 2 {
-		t.Fatalf("Max=2 returned %d results", len(got))
+	c.Set(&Entry{Path: "/other.md", Tags: []string{"rust"}, Importance: 0.5})
+	hideA := func(p string) bool { return p == "/a.md" }
+	rust, err := ParseFilter("tag=rust")
+	if err != nil {
+		t.Fatalf("ParseFilter: %v", err)
 	}
-	// Max 0 means no cap.
-	if all := mustLookup(t, c, "go", Options{Max: 0}); len(all) != 4 {
-		t.Fatalf("Max=0 returned %d results, want 4", len(all))
+	tests := []struct {
+		name        string
+		query       string
+		opts        Options
+		rows, total int
+	}{
+		{name: "cut by max", query: "go", opts: Options{Max: 2}, rows: 2, total: 4},
+		{name: "max zero is uncapped", query: "go", rows: 4, total: 4},
+		{name: "match all", query: "*", opts: Options{Max: 1}, rows: 1, total: 5},
+		{name: "skipped rows not counted", query: "go", opts: Options{Max: 1, Skip: hideA}, rows: 1, total: 3},
+		{name: "filtered rows not counted", query: "*", opts: Options{Filter: rust}, rows: 1, total: 1},
+		{name: "empty scope", query: "*", opts: Options{Scope: "/nowhere/"}, rows: 0, total: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := mustMatches(t, c, tt.query, tt.opts)
+			if len(got.Rows) != tt.rows || got.Total != tt.total {
+				t.Errorf("rows %d total %d, want %d and %d", len(got.Rows), got.Total, tt.rows, tt.total)
+			}
+		})
 	}
 }
 

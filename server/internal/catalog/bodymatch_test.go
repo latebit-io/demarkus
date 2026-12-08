@@ -42,6 +42,17 @@ func TestLayoutPriorIsInjected(t *testing.T) {
 	}
 }
 
+// Body mode's Total counts matching sections before Max.
+func TestBodyTotalCountsSections(t *testing.T) {
+	c := New()
+	putDoc(c, "/a.md", "# A\n\nkiwi one\n\n## B\n\nkiwi two\n", nil)
+	putDoc(c, "/b.md", "# C\n\nkiwi three\n", nil)
+	got := mustMatches(t, c, "kiwi", Options{Match: MatchBody, Max: 1})
+	if len(got.Rows) != 1 || got.Total != 3 {
+		t.Errorf("rows %d total %d, want 1 and 3", len(got.Rows), got.Total)
+	}
+}
+
 // TestReferenceRanking pins the order rules outside the spec: journal paths
 // (by the injected layout prior) and standing demoted, a tags-or-title match over a mere mention, a
 // heading-and-text section over a lower-importance tagged journal.

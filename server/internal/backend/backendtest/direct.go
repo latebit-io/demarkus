@@ -72,10 +72,11 @@ func (d Direct) VerifyChain(reqPath string) error {
 	return err
 }
 
-// Lookup queries the catalog through a fresh view.
+// Lookup queries the catalog through a fresh view; rows only.
 func (d Direct) Lookup(query string, opts catalog.Options) ([]catalog.Result, error) {
 	return read(d, func(ctx context.Context, view backend.ReadView) ([]catalog.Result, error) {
-		return view.Lookup(ctx, query, opts)
+		matches, err := view.Lookup(ctx, query, opts)
+		return matches.Rows, err
 	})
 }
 

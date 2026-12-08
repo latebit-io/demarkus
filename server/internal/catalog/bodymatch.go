@@ -48,13 +48,13 @@ type bodyScan struct {
 // lookupBody keeps every section under the scope and filter in which all
 // terms appear (text, heading trail, tags, title), ordered by BM25 scaled by
 // the importance prior.
-func lookupBody(index Index, words []string, scope string, opts Options) []Result {
+func lookupBody(index Index, words []string, scope string, opts Options) Matches {
 	if len(words) == 0 {
-		return nil
+		return Matches{}
 	}
 	scan := scanBody(index, words, scope, &opts)
 	if len(scan.found) == 0 {
-		return nil
+		return Matches{}
 	}
 	rankBody(scan, words, opts.Prior)
 	found := scan.found
@@ -70,7 +70,7 @@ func lookupBody(index Index, words []string, scope string, opts Options) []Resul
 			Snippet: snippet(f.sec.text, words),
 		}
 	}
-	return results
+	return Matches{Rows: results, Total: len(scan.found)}
 }
 
 func scanBody(index Index, terms []string, scope string, opts *Options) *bodyScan {

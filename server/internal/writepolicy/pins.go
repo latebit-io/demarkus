@@ -12,8 +12,7 @@ import (
 	"github.com/latebit-io/demarkus/server/internal/catalog"
 )
 
-// maxDependentsNamed caps the documents a dependents note names; one more
-// is read to say there are more.
+// maxDependentsNamed caps the documents a dependents note names.
 const maxDependentsNamed = 10
 
 // drift is what a write's notes about other documents need: the writer's
@@ -70,23 +69,23 @@ func stalePins(ctx context.Context, reader backend.Reader, write storefmt.Prepar
 // skips unreadable rows, so they never take a slot under the cap.
 func dependents(ctx context.Context, view backend.CatalogReader, docPath string, readable func(string) bool) []string {
 	own := storefmt.CanonicalPath(docPath)
-	rows, err := view.Lookup(ctx, "*", catalog.Options{
+	matches, err := view.Lookup(ctx, "*", catalog.Options{
 		Filter: []catalog.Predicate{catalog.BasedOn(own)},
 		Skip:   func(p string) bool { return p == own || !readable(p) },
-		Max:    maxDependentsNamed + 1,
+		Max:    maxDependentsNamed,
 	})
 	if err != nil {
 		return []string{"dependents not checked: " + err.Error()}
 	}
-	if len(rows) == 0 {
+	if len(matches.Rows) == 0 {
 		return nil
 	}
-	named := make([]string, min(len(rows), maxDependentsNamed))
-	for i := range named {
-		named[i] = rows[i].Path
+	named := make([]string, len(matches.Rows))
+	for i := range matches.Rows {
+		named[i] = matches.Rows[i].Path
 	}
 	more := ""
-	if len(rows) > len(named) {
+	if matches.Total > len(matches.Rows) {
 		more = " and more"
 	}
 	return []string{fmt.Sprintf("based on an earlier version of this document: %s%s; check them against this change and re-pin", strings.Join(named, ", "), more)}

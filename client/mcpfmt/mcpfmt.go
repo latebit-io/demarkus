@@ -38,7 +38,7 @@ type Envelope struct {
 // Envelopes of the tools with a lean form.
 var (
 	Lookup = Envelope{
-		Lean:        []string{"matches", "match"},
+		Lean:        []string{"matches", "total", "match"},
 		CapTags:     true,
 		VerboseDesc: "full tag lists per row (default false)",
 	}

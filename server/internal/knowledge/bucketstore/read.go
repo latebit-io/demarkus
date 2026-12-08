@@ -234,23 +234,24 @@ func validateVersion(raw []byte, docPath string, retained *retainedVersion) erro
 }
 
 // search runs a lookup over index and clones what the results share with it.
-func search(ctx context.Context, index catalog.Index, query string, options catalog.Options) ([]catalog.Result, error) {
+func search(ctx context.Context, index catalog.Index, query string, options catalog.Options) (catalog.Matches, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return catalog.Matches{}, err
 	}
-	results, err := catalog.Search(cancellable{Index: index, ctx: ctx}, query, options)
+	matches, err := catalog.Search(cancellable{Index: index, ctx: ctx}, query, options)
 	if err != nil {
-		return nil, err
+		return catalog.Matches{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return catalog.Matches{}, err
 	}
 	// The slice is the search's own; tags and metadata are the snapshot's.
-	for index := range results {
-		results[index].Tags = slices.Clone(results[index].Tags)
-		results[index].Metadata = maps.Clone(results[index].Metadata)
+	for index := range matches.Rows {
+		row := &matches.Rows[index]
+		row.Tags = slices.Clone(row.Tags)
+		row.Metadata = maps.Clone(row.Metadata)
 	}
-	return results, nil
+	return matches, nil
 }
 
 // cancellable ends an index scan soon after ctx ends, so a lookup over a

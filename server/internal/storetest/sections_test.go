@@ -73,7 +73,7 @@ func TestSectionIndexCorpusDir(t *testing.T) {
 			if err != nil {
 				t.Fatalf("lookup %q: %v", q, err)
 			}
-			rows = len(rs)
+			rows = len(rs.Rows)
 		}
 		t.Logf("query %q: %d rows, %s per lookup", q, rows, time.Since(start)/runs)
 	}

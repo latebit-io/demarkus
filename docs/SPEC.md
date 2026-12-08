@@ -554,6 +554,7 @@ auth: <raw-token>\n
 ---
 status: ok
 matches: <count>
+total: <count>
 ---
 # Lookup matches for "<query>" in <scope>
 
@@ -563,7 +564,7 @@ matches: <count>
 | /docs/gateway | 0.50 | Gateway overview | go |
 ```
 
-The body MUST be a markdown table, one row per result. Columns are the document's server-relative path, its importance, its title, and its declared tags, then any column a request key adds (`Snippet`, then `Pins`). The `Path` is server-relative; clients compose the full `mark://authority/path` URL from the logical authority used for the request, never from an overridden dial address. The response MUST NOT include document body content; clients FETCH the documents they choose. `matches` is the number of rows returned.
+The body MUST be a markdown table, one row per result. Columns are the document's server-relative path, its importance, its title, and its declared tags, then any column a request key adds (`Snippet`, then `Pins`). The `Path` is server-relative; clients compose the full `mark://authority/path` URL from the logical authority used for the request, never from an overridden dial address. The response MUST NOT include document body content; clients FETCH the documents they choose. `matches` is the number of rows returned. `total` is the number of rows the request matches before `limit` and the server cap apply, so `total` greater than `matches` tells a client the table was cut. A server MUST send `total` in every `ok` LOOKUP response. A server that predates the key omits it; a client reading such a response knows only `matches`, and `matches` equal to `limit` may mean the table was cut.
 
 When the request carries `match`, the response MUST echo the mode it answered in as `match: catalog` or `match: body`. A request without `match` is answered exactly as before this key existed, with no `match` header. Clients MUST treat a response without `match: body` as a catalog answer, whatever the request asked for. A server that implements body match MAY answer a body request in catalog mode, echoing `match: catalog`, while its section index is being built or trails the committed state the request reads; it MUST NOT echo `match: body` for an answer from a section index that misses part of that state.
 
@@ -581,7 +582,7 @@ When the request carries `match`, the response MUST echo the mode it answered in
 
 `tags`, `importance`, and `title` are the publisher metadata keys LOOKUP matches and shows; `source-trust` (the taint cap above) and `classifier` (§8.1) only cap the status weight; `rel-based-on` is read by the `based-on` filter and shown by `pins`; all other declared metadata remains opaque and is reachable only through `filter`.
 
-**Read authorisation**: a server that enforces per-path read authorisation MUST filter LOOKUP results so that documents the requester is not authorised to read are omitted entirely; no path, no title, no tags, and not counted in `matches`. Knowledge of a subject MUST NOT reveal the existence of protected documents.
+**Read authorisation**: a server that enforces per-path read authorisation MUST filter LOOKUP results so that documents the requester is not authorised to read are omitted entirely; no path, no title, no tags, and not counted in `matches` or `total`. Knowledge of a subject MUST NOT reveal the existence of protected documents.
 
 **Body match** (`match: body`): an OPTIONAL capability. The unit of match is the section, and the contract is recall: which sections match is specified, how they are ordered is not.
 
@@ -601,9 +602,9 @@ The response header echoes `match: body` and the table gains a `Snippet` column 
 | /debugging.md#quic-udp-buffer-size-warning | 0.70 | Debugging › QUIC UDP Buffer Size Warning | debugging, gotchas | quic-go tries to increase the UDP receive buffer ... |
 ```
 
-`Path` is the document path followed by `#` and the section anchor; a bare-path section carries the document path alone. `Title` is the document title, a `›` separator, and the heading text; a bare-path row carries the document title alone. `Snippet` is one line of at most 240 bytes drawn from the section text with markup removed; truncation MUST fall on a UTF-8 rune boundary so the snippet is valid UTF-8. In body mode `matches` counts section rows. The response MUST NOT include more of the body than the snippet.
+`Path` is the document path followed by `#` and the section anchor; a bare-path section carries the document path alone. `Title` is the document title, a `›` separator, and the heading text; a bare-path row carries the document title alone. `Snippet` is one line of at most 240 bytes drawn from the section text with markup removed; truncation MUST fall on a UTF-8 rune boundary so the snippet is valid UTF-8. In body mode `matches` and `total` count section rows. The response MUST NOT include more of the body than the snippet.
 
-**Similar match** (`match: similar`): an OPTIONAL capability over the same section index. The request body is a draft document; the answer is the current, non-archived documents under the scope that satisfy `filter` and that the draft repeats, judged by the server's near-duplicate rule (a token-overlap measure of the draft against each document's own text and each of its sections; the thresholds are implementation-defined and the same ones the server's write gate warns by). `query` is OPTIONAL and only names the report. A request without a body MUST return `bad-request`. The response echoes `match: similar` and uses the body-match table: one row per document, `Path` with `#` and the section anchor when a section of a longer document holds the draft, `Title` as in body mode, and `Snippet` the verdict with its score, `near-duplicate (<share>)` or `contained (<share>)`, never document text. Rows are ordered strongest verdict first. A draft too short to judge answers `matches: 0`. While the section index does not cover the request's snapshot the server answers `match: catalog` with an empty table, which a client MUST treat as no answer, not as absence.
+**Similar match** (`match: similar`): an OPTIONAL capability over the same section index. The request body is a draft document; the answer is the current, non-archived documents under the scope that satisfy `filter` and that the draft repeats, judged by the server's near-duplicate rule (a token-overlap measure of the draft against each document's own text and each of its sections; the thresholds are implementation-defined and the same ones the server's write gate warns by). `query` is OPTIONAL and only names the report. A request without a body MUST return `bad-request`. The response echoes `match: similar` and uses the body-match table: one row per document, `Path` with `#` and the section anchor when a section of a longer document holds the draft, `Title` as in body mode, and `Snippet` the verdict with its score, `near-duplicate (<share>)` or `contained (<share>)`, never document text. Rows are ordered strongest verdict first. `limit` does not apply, and `total` equals `matches`. A draft too short to judge answers `matches: 0`. While the section index does not cover the request's snapshot the server answers `match: catalog` with an empty table, which a client MUST treat as no answer, not as absence.
 
 Servers that implement body match SHOULD list `lookup-match: catalog, body` (with `, similar` when they implement similar match) under a `## Capabilities` heading in their agent manifest (`/.well-known/agent-manifest.md`, §11.8). The manifest is author-published and advisory; the `match` echo on the response is the authoritative signal.
 
@@ -828,7 +829,7 @@ Two publisher keys are the identity convention: `agent` names the writing softwa
 | `entries` | LIST | Decimal integer | Number of entries in this directory page. |
 | `complete` | LIST | `true` or `false` | Whether this page exhausts the stable authorized directory view. |
 | `next-cursor` | LIST | Opaque string | Continuation cursor. Present exactly when `complete` is `false`. |
-| `total` | VERSIONS | Decimal integer | Total number of versions. |
+| `total` | VERSIONS, LOOKUP | Decimal integer | VERSIONS: total number of versions. LOOKUP: rows the request matches before `limit` and the server cap; at least `matches`; rows the requester may not read are not counted. |
 | `current` | VERSIONS | Decimal integer | Highest version number. |
 | `chain-valid` | VERSIONS | `true` or `false` | Whether the version hash chain is intact. |
 | `chain-error` | VERSIONS | String | Description of chain verification failure. Present only when `chain-valid` is `false`. |

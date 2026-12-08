@@ -21,7 +21,7 @@ func similarHits(t *testing.T, view backend.ReadView, opts catalog.Options) []ca
 	opts.Match, opts.Draft = catalog.MatchSimilar, &draft
 	hits, err := view.Lookup(context.Background(), "", opts)
 	mustSucceed(t, err)
-	return hits
+	return hits.Rows
 }
 
 // Similar mode answers from the same section index version as body lookup;

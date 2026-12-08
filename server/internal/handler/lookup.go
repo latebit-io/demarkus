@@ -141,15 +141,15 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 		draft := neardup.AnalyzeWhole(req.Body)
 		opts.Draft = &draft
 	}
-	rows, err := lookup.Lookup(ctx, spec.query, opts)
+	matches, err := lookup.Lookup(ctx, spec.query, opts)
 	if errors.Is(err, storagebackend.ErrBodyMatchUnavailable) {
 		// The view's snapshot has no section index yet: answer from the
 		// catalog on the same snapshot and echo the mode answered (SPEC 6.7).
 		// A similar request has no catalog answer; its table is empty.
-		rows, err = nil, nil
+		matches, err = catalog.Matches{}, nil
 		if mode != catalog.MatchSimilar {
 			opts.Match = catalog.MatchCatalog
-			rows, err = lookup.Lookup(ctx, spec.query, opts)
+			matches, err = lookup.Lookup(ctx, spec.query, opts)
 		}
 		mode = catalog.MatchCatalog
 	}
@@ -159,11 +159,11 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 		return
 	}
 
-	// Echo match only when asked, so a request without it gets the
-	// response it always got, byte for byte.
+	// Echo match only when the request carried it.
 	echo := ""
 	if spec.matchCarried {
 		echo = string(mode)
 	}
-	h.writeResponse(w, render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins}.Response(lookupRows(rows, &spec)))
+	answer := render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins, Total: matches.Total}
+	h.writeResponse(w, answer.Response(lookupRows(matches.Rows, &spec)))
 }

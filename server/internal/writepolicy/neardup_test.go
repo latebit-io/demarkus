@@ -131,8 +131,8 @@ func (r readerOnly) Publish(ctx context.Context, req backend.WriteRequest) (*sto
 
 type noIndex struct{ backend.CommitState }
 
-func (noIndex) Lookup(context.Context, string, catalog.Options) ([]catalog.Result, error) {
-	return nil, backend.ErrBodyMatchUnavailable
+func (noIndex) Lookup(context.Context, string, catalog.Options) (catalog.Matches, error) {
+	return catalog.Matches{}, backend.ErrBodyMatchUnavailable
 }
 
 // A check that cannot run refuses the write in block mode and notes it in
@@ -181,9 +181,9 @@ func (b brokenLookups) OpenReadView(ctx context.Context) (backend.ReadView, erro
 
 type brokenView struct{ backend.ReadView }
 
-func (v brokenView) Lookup(ctx context.Context, query string, opts catalog.Options) ([]catalog.Result, error) {
+func (v brokenView) Lookup(ctx context.Context, query string, opts catalog.Options) (catalog.Matches, error) {
 	if opts.Match != catalog.MatchCatalog && opts.Match != "" {
-		return nil, errors.New("index on fire")
+		return catalog.Matches{}, errors.New("index on fire")
 	}
 	return v.ReadView.Lookup(ctx, query, opts)
 }
