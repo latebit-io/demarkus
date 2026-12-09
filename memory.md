@@ -9,15 +9,21 @@ redirect_from:
 
 # Memory
 
-Your agent's memory: versioned markdown it writes as it works and reads before
-the next task. Private by default. Your own memory store is your **soul**; the
-`/soul-*` commands act on it.
+The demarkus-memory plugin gives your agent notes that last between sessions.
+Your agent writes down decisions, bug fixes, patterns, and a daily journal as it works,
+without being asked, and looks up what it knows before it starts a task. It
+reads only the section that answers, and when a question spans several notes,
+it follows the [links between them](/graph/). Every past version is kept, so
+you can see what changed and when.
 
-- **Records** decisions, bug lessons, patterns, and a daily journal, unprompted.
-- **Recalls** before substantive work, by subject, returning the section that answers.
-- **Versions** every change. Nothing is overwritten.
-- **Links** notes into a [graph](/graph/) the agent can walk.
-- **Travels**: local, on your own server, or hosted. Export any time.
+Memory runs on your machine by default and can move to your own server or a
+hosted one. We call an agent's memory its **soul**, which is why the commands
+start with `/soul-`.
+
+<div class="memory-demo memory-demo--wide">
+  <img src="/assets/img/demo-memory.gif" alt="Claude Code fixes a double-charge bug and saves the decision to memory; in a new session the next day, asked about refunds, it looks up memory first and answers from that decision" />
+  <p class="memory-demo-caption">A real Claude Code session, sped up: the agent fixes a bug and files the decision, then a fresh session the next day finds it</p>
+</div>
 
 ## Install
 
@@ -28,26 +34,29 @@ In **Claude Code**:
 /plugin install demarkus-memory@demarkus
 ```
 
-Cowork, Cursor, OpenCode, pi: [install steps](/install/#memory-for-your-agent).
+Install steps for Cowork, Cursor, OpenCode, and pi are on the
+[install page](/install/#memory-for-your-agent).
 
-The first session starts a local server, mints a token, wires the tools, and
-seeds the memory with a layout. Every plugin shares `~/.demarkus`, so every
-agent on the machine shares one memory.
+The first session starts a local server, creates its access token, and sets up
+a starting layout for your notes. All the plugins keep memory in
+`~/.demarkus`, so every agent on your machine reads and writes the same notes.
 
-In Cowork the tools run on the host and hooks are sandboxed: gates and nudges
-stay quiet, and setup commands (`/soul-init`, `/soul-join`, `/promote`) run from
-a terminal.
+The memory tools work in Cowork, but Cowork runs plugin hooks in a sandbox, so
+the reminders and hook-based write checks stay quiet there. Run `/soul-init`,
+`/soul-join`, `/soul-default`, `/soul-status`, `/promote`, `/promote-scan`, and
+`/soul-refresh` from a terminal.
 
 ## What you see
 
-Each session opens with a status line and a primer: the bound soul, the
-project, the last journal entry, and where the branch stands.
+Each session opens with a status line, and the agent gets a briefing on the
+project, its last journal entry, and the state of your branch, so it picks up
+where you left off.
 
 ```text
 demarkus: soul <store> · project <slug> · last journal <date> · <branch state>
 ```
 
-Then the agent files as it goes:
+As it works, the agent files notes here:
 
 | What | Where |
 |---|---|
@@ -57,22 +66,26 @@ Then the agent files as it goes:
 | Architecture, roadmap, debt, plans | `/<project>/<topic>.md` |
 | Session progress | `/<project>/journal/<YYYY-MM-DD>.md` |
 
-Each project keeps a hub at `/<project>/index.md`; new documents link from it on
-first publish. The store's `/.well-known/demarkus/template.md` declares the layout.
+Each project has an index at `/<project>/index.md`, and each new document is
+linked from the nearest index when first published. The layout is set in the store's
+`/.well-known/demarkus/template.md`, which you can edit.
 
 ## Recall
 
-- `mark_lookup` finds by tag and title, or section text with `match=body`. With a `budget` it returns the matching passages plus related documents.
-- `mark_fetch` returns short documents whole and long ones as an outline; fetch `path.md#anchor` for one section.
-- `mark_explore` orients around a document: outline, links, backlinks, siblings.
-- `/<project>/.context` is a session primer: hub, newest journal entries, active work.
+The agent searches its memory with these tools:
 
-Ask "did we decide X?" and a nudge has the agent check memory before answering
-from context.
+- `mark_lookup` finds notes by tag and title, or by section text with `match=body`. Given a `budget`, it also returns the matching passages and the documents related to them.
+- `mark_fetch` returns a short document whole and a long one as an outline; `path.md#anchor` fetches one section.
+- `mark_explore` shows a document's outline, links, backlinks, and the documents in the same folder.
+- `/<project>/.context` briefs a new session with the project index, recent journal entries, and active work.
+
+When you ask something like "did we decide X?", a reminder makes the agent
+check its memory before answering from the conversation.
 
 ## Gates
 
-Hooks and the store check every write. The refusal says what to fix.
+Every write is checked before it lands. When one is refused, the message says
+what to fix.
 
 | Gate | Default |
 |---|---|
@@ -84,7 +97,8 @@ Hooks and the store check every write. The refusal says what to fix.
 | Personal data | Warn |
 | Near-duplicate | Refused, naming the existing document; override with a reason |
 
-Files changed but nothing journaled? An end-of-session nudge asks for an entry.
+If files changed during a session and nothing was journaled, the agent is
+reminded to write an entry before the session ends.
 
 ## Commands
 
@@ -104,34 +118,40 @@ Files changed but nothing journaled? An end-of-session nudge asks for an entry.
 | `/promote-scan` | Find notes worth promoting |
 | `/soul-refresh` | Pull shared copies back down |
 
-The `remember` skill handles "remember this" and "what do we know about X".
+You can also say "remember this" or ask "what do we know about X?"; the
+`remember` skill handles both.
 
 ## Remote and hosted memory
 
-A soul need not be local.
+Memory doesn't have to live on your machine.
 
-- **Your own server.** `/soul-join <join-url>` adds it and binds the project. `demarkus-token join` builds the URL.
-- **Hosted.** A [knowledge system](/knowledge/#run-one) can also serve hosted memory: sign in and get a private world, one per person. Connect any MCP host to its `/mcp` URL: Claude Desktop (Settings → Connectors → Add custom connector), ChatGPT (Business, Enterprise, or Edu with Developer mode), Cursor, Windsurf. In Claude Code: `/soul-join https://memory.example.com`.
-- **Leave any time.** The `soul-export` prompt saves every document to local files.
+To use your own server, run `/soul-join <join-url>`. It adds the server and
+binds the project to it; `demarkus-token join` builds the URL.
+
+A [knowledge system](/knowledge/#run-one) can also host memory, giving each
+person who signs in a private store. Add its `/mcp` URL as a connector in
+Claude Desktop (Settings → Connectors → Add custom connector), ChatGPT
+(Business, Enterprise, or Edu with Developer mode), Cursor, or Windsurf. In
+Claude Code, run `/soul-join https://memory.example.com`.
+
+To keep a copy, `demarkus okf export mark://<host>/ <dir>` saves a local or
+self-hosted soul to files. It needs the `demarkus` [CLI](/install/), which the
+plugin does not install. Hosted memory has no self-serve export yet.
 
 ## Live example
 
-This project keeps its own soul at `mark://soul.demarkus.io`: architecture,
-ADRs, debugging lessons, plans, and a daily journal, written by the agent that
-helps build it. Open to read.
+Demarkus is built with an AI agent, and that agent's memory is public. It holds
+the project's architecture, design decisions, debugging lessons, plans, and a
+daily journal, all written by the agent as it worked. Browse it to see what an
+agent's memory looks like after months of real use.
 
-- Browser: **[soul.demarkus.io](https://soul.demarkus.io)** in the [library](/library/)
-- Agent: ask it to read `mark://soul.demarkus.io/index.md`
-- Terminal: `demarkus-tui mark://soul.demarkus.io/index.md`
-
-<div class="memory-demo">
-  <img src="/demarkus-memory.gif" alt="An agent connecting to its memory over MCP and reading its notes" />
-  <p class="memory-demo-caption">An agent reading its soul over MCP</p>
-</div>
+Open **[soul.demarkus.io](https://soul.demarkus.io)** in the
+[library](/library/), ask your agent to read `mark://soul.demarkus.io/index.md`,
+or run `demarkus-tui mark://soul.demarkus.io/index.md` in a terminal.
 
 ## Any MCP agent
 
-No plugin for your agent? Run a server and point `demarkus-mcp` at it.
+If your agent has no plugin, run a server and point `demarkus-mcp` at it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash
@@ -151,6 +171,8 @@ demarkus-server -root ~/memory -tokens ~/memory/tokens.toml -port 6310
 }
 ```
 
-Leave the directory empty; the agent builds the layout. Tell it the rules in
-your agent instructions: recall at start, tag every publish, journal at the end.
-For a remote server with real TLS, drop `-insecure`.
+Leave the directory empty and the agent builds the layout. Without a plugin,
+nothing reminds the agent to use its memory, so tell it in your agent
+instructions to check memory first, tag what it publishes, and write a journal
+entry at the end. For a remote server with real TLS, drop
+`-insecure`.
