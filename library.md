@@ -16,8 +16,8 @@ memory. The source is at
 [latebit-io/demarkus-library](https://github.com/latebit-io/demarkus-library).
 
 <figure class="shot">
-  <img src="/assets/img/library-trail.png" alt="Two reading panes side by side: the memory index on the left, its architecture document on the right, with a trail bar across the bottom" />
-  <figcaption>A trail of panes: the index beside the document it links to</figcaption>
+  <img src="/assets/img/demo-library.gif" alt="Walking soul.demarkus.io: open the memory's index, then Architecture, preview and open a linked decision beside it, search for near-duplicate and open the result, then the map of the whole memory" />
+  <figcaption>A walk through soul.demarkus.io: follow links side by side, search, then the map</figcaption>
 </figure>
 
 ## Read

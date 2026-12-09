@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: compose.sh memory|promote. Writes out/demo-<name>.gif.
+# Usage: compose.sh memory|promote|library. Writes out/demo-<name>.gif.
 set -euo pipefail
 cd "$(dirname "$0")/out"
 
@@ -50,8 +50,20 @@ promote)
 [a][b][c][d]concat=n=4:v=1:a=0,fps=12[v]" -map "[v]" -c:v libx264 -crf 18 -pix_fmt yuv420p demo-promote.mp4
   gif demo-promote.mp4 demo-promote.gif
   ;;
+library)
+  # Frames: out/library/01.jpg..09.jpg, held for these seconds.
+  holds=(2.5 2 2.5 2.8 2.8 1.2 2.8 2.8 4)
+  : > library.txt
+  for i in "${!holds[@]}"; do
+    printf "file 'library/%02d.jpg'\nduration %s\n" $((i + 1)) "${holds[$i]}" >> library.txt
+  done
+  printf "file 'library/%02d.jpg'\n" "${#holds[@]}" >> library.txt
+  ffmpeg -v error -y -f concat -safe 0 -i library.txt \
+    -vf "scale=1200:-2:flags=lanczos,fps=10" -c:v libx264 -crf 18 -pix_fmt yuv420p demo-library.mp4
+  gif demo-library.mp4 demo-library.gif
+  ;;
 *)
-  echo "usage: compose.sh memory|promote" >&2
+  echo "usage: compose.sh memory|promote|library" >&2
   exit 2
   ;;
 esac

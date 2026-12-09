@@ -1,6 +1,7 @@
 # Site demo recordings
 
-[VHS](https://github.com/charmbracelet/vhs) tapes behind the GIFs in `assets/img/demo-*.gif`.
+[VHS](https://github.com/charmbracelet/vhs) tapes behind the GIFs in `assets/img/demo-*.gif`;
+the library GIF is browser screenshots.
 Each tape drives a real Claude Code session; nothing is mocked. Jekyll skips
 this folder.
 
@@ -21,6 +22,24 @@ promote demo.
    write `out/demo-memory.gif` and `out/demo-promote.gif`. Copy them to
    `assets/img/`.
 6. Clean up: archive the promoted document and the demo project in the soul.
+
+## Library walk
+
+`demo-library.gif` is nine screenshots of [soul.demarkus.io](https://soul.demarkus.io)
+in a 1710×895 viewport, saved as `out/library/01.jpg` to `09.jpg`:
+
+1. The universe page.
+2. Click the Soul of demarkus world card: its index opens.
+3. Click Architecture in the index.
+4. Hover the ADR 0032 link: the preview card shows.
+5. Click it: Architecture and ADR 0032 side by side, the index folded to a spine.
+6. `Ctrl+K`: the empty search overlay.
+7. Type `near-duplicate`: the results.
+8. Open "Near-duplicate detection, explained".
+9. `m`: the world map.
+
+`./compose.sh library` holds each frame for a few seconds and writes
+`out/demo-library.gif`.
 
 ## How the session is isolated
 
