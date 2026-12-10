@@ -149,7 +149,7 @@ func TestRenderConsentBrands(t *testing.T) {
 	if readme := files["acme-knowledge/README.md"]; !strings.Contains(readme, "question\ndialog") || !strings.Contains(readme, "plugin-knowledge.consent") {
 		t.Errorf("knowledge README lacks the opt-in:\n%s", readme)
 	}
-	if strings.Contains(files["plain/README.md"], "Privacy opt-in") {
+	if strings.Contains(files["plain/README.md"], "Opt-in:") {
 		t.Error("plain README names an opt-in")
 	}
 }

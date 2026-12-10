@@ -44,12 +44,12 @@ func Consent(in *Input) Decision {
 	if kind == storeUnknown {
 		note = " (its server is not a known store, so it counts as one)"
 	}
+	tail := "Ask the user now: " + ask + ". Retry only if their answer turns it on; never work around it."
 	if b.Surface == consent.Memory {
-		return refused("%s memory is off for this session (privacy opt-in), so %s was refused%s. Ask the user now: %s. Retry only if they check Memory on; never work around it.",
-			b.PluginName, tool, note, ask)
+		return refused("%s memory is off for this session (opt-in), so %s was refused%s. %s", b.PluginName, tool, note, tail)
 	}
-	return refused("%s is read-only for this session (privacy opt-in), so %s to %s was refused%s. Ask the user now: %s. Retry only if they check Brain writes on; never work around it.",
-		b.PluginName, tool, urlOr(args, "the knowledge system"), note, ask)
+	return refused("%s is read-only for this session (opt-in), so %s to %s was refused%s. %s",
+		b.PluginName, tool, urlOr(args, "the knowledge system"), note, tail)
 }
 
 func refused(format string, a ...any) Decision {

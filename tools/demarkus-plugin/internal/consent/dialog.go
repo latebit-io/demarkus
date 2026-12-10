@@ -14,20 +14,22 @@ import (
 // askTool is Claude Code's question dialog.
 const askTool = "AskUserQuestion"
 
-// question is the text every brand in a family asks.
-const question = "Privacy opt-in: what should be on for this session?"
+// questionSuffix ends every opt-in question.
+const questionSuffix = " opt-in: what should be on for this session?"
 
 // questionMarker finds dialog lines in transcript JSON.
-var questionMarker = []byte(question)
+var questionMarker = []byte(questionSuffix)
 
-// The checkboxes: one per store, then always-on, then leave.
+// storeText describes each store's checkbox.
+var storeText = map[string]string{
+	Memory:    "Read and write your memory this session.",
+	Knowledge: "Publish and edit in the knowledge system this session.",
+}
+
+// The checkboxes after the stores'.
 var (
-	storeOptions = map[string]option{
-		Memory:    {"Memory on", "Read and write your memory this session."},
-		Knowledge: {"Brain writes on", "Publish and edit in the knowledge system this session."},
-	}
-	alwaysOption = option{"Always on", "Keep the checked ones on in this project's future sessions."}
-	leaveOption  = option{"Leave as is", "Change nothing; asked again when a store is needed."}
+	alwaysOption = option{"Always on", "The ticked stores, or all when none: on now and in this project's later sessions."}
+	notNowOption = option{"Not now", "Keep everything as is; asked again when needed."}
 )
 
 // A store's state as the question describes it.
@@ -75,26 +77,26 @@ func stores(b *config.Brand) []string {
 	return out
 }
 
-// ask is the question describing each store's state.
-func ask(b *config.Brand, states map[string]int) askQuestion {
-	q := askQuestion{Question: question, Header: "Opt-in", MultiSelect: true}
-	for _, s := range stores(b) {
-		o := storeOptions[s]
-		q.Options = append(q.Options, option{o.Label, statePrefix[states[s]] + o.Description})
+// storeLabel is surface's checkbox: its plugin's name, then "on".
+func storeLabel(b *config.Brand, surface string) string { return family(b)[surface] + " on" }
+
+// questionText names the offered stores' plugins.
+func questionText(b *config.Brand, offered []string) string {
+	names := make([]string, 0, len(offered))
+	for _, s := range offered {
+		names = append(names, family(b)[s])
 	}
-	q.Options = append(q.Options, alwaysOption, leaveOption)
-	return q
+	return strings.Join(names, " and ") + questionSuffix
 }
 
-// labels is every label the family's question offers.
-func labels(b *config.Brand) []string {
-	ss := stores(b)
-	out := make([]string, 0, len(ss)+2)
-	out = append(out, alwaysOption.Label, leaveOption.Label)
-	for _, s := range ss {
-		out = append(out, storeOptions[s].Label)
+// ask is the question offering stores, each in its state.
+func ask(b *config.Brand, offered []string, states map[string]int) askQuestion {
+	q := askQuestion{Question: questionText(b, offered), Header: "Opt-in", MultiSelect: true}
+	for _, s := range offered {
+		q.Options = append(q.Options, option{storeLabel(b, s), statePrefix[states[s]] + storeText[s]})
 	}
-	return out
+	q.Options = append(q.Options, alwaysOption, notNowOption)
+	return q
 }
 
 // sameJSON reports a and b decode to equal values.
@@ -103,57 +105,94 @@ func sameJSON(a, b []byte) bool {
 	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
-// trusted reports raw is the question exactly, in some state.
-func trusted(b *config.Brand, raw json.RawMessage) bool {
-	ss := stores(b)
-	combos := 1
-	for range ss {
-		combos *= len(statePrefix)
+// trusted reports raw an exact question; returns its offered stores.
+func trusted(b *config.Brand, raw json.RawMessage) ([]string, bool) {
+	var q askQuestion
+	if err := json.Unmarshal(raw, &q); err != nil {
+		logf("question unread: %v", err)
+		return nil, false
 	}
-	for n := range combos {
-		states := map[string]int{}
-		for _, s := range ss {
-			states[s], n = n%len(statePrefix), n/len(statePrefix)
+	var offered []string
+	states := map[string]int{}
+	for _, s := range stores(b) {
+		i := slices.IndexFunc(q.Options, func(o option) bool { return o.Label == storeLabel(b, s) })
+		if i < 0 {
+			continue
 		}
-		want, err := json.Marshal(ask(b, states))
-		if err != nil {
-			logf("question unmarshalable: %v", err)
-			return false
-		}
-		if sameJSON(raw, want) {
-			return true
+		offered = append(offered, s)
+		for k, p := range statePrefix {
+			if q.Options[i].Description == p+storeText[s] {
+				states[s] = k
+			}
 		}
 	}
-	return false
+	if len(offered) == 0 {
+		return nil, false
+	}
+	want, err := json.Marshal(ask(b, offered, states))
+	if err != nil {
+		logf("question unmarshalable: %v", err)
+		return nil, false
+	}
+	if !sameJSON(raw, want) {
+		return nil, false
+	}
+	return offered, true
 }
 
-// choice is the labels the user checked.
-func choice(answers map[string]any) []string {
-	v, _ := answers[question].(string)
-	return strings.Split(v, ", ")
+// titled is the stores an exact opt-in title names.
+func titled(b *config.Brand, text string) []string {
+	names := strings.Split(strings.TrimSuffix(text, questionSuffix), " and ")
+	var out []string
+	for _, s := range stores(b) {
+		if slices.Contains(names, family(b)[s]) {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 || questionText(b, out) != text {
+		return nil
+	}
+	return out
 }
 
-// acceptedFor reports checked labels turning surface on.
-func acceptedFor(surface string, checked []string) bool {
-	opt, ok := storeOptions[surface]
-	return ok && slices.Contains(checked, opt.Label) && !slices.Contains(checked, leaveOption.Label)
+// questionOf is raw question's text; "" when unreadable.
+func questionOf(raw json.RawMessage) string {
+	var head struct {
+		Question string `json:"question"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		logf("question unread: %v", err)
+	}
+	return head.Question
 }
 
-// valid reports every checked label is an offered one.
-func valid(b *config.Brand, checked []string) bool {
-	offered := labels(b)
+// acceptedFor reports surface on: its box, or Always alone.
+func acceptedFor(b *config.Brand, surface string, offered, checked []string) bool {
+	if !slices.Contains(offered, surface) || slices.Contains(checked, notNowOption.Label) {
+		return false
+	}
+	if slices.Contains(checked, storeLabel(b, surface)) {
+		return true
+	}
+	ticked := slices.ContainsFunc(offered, func(s string) bool { return slices.Contains(checked, storeLabel(b, s)) })
+	return slices.Contains(checked, alwaysOption.Label) && !ticked
+}
+
+// valid reports checked non-empty, every label an offered option.
+func valid(b *config.Brand, offered, checked []string) bool {
+	opts := ask(b, offered, nil).Options
 	for _, l := range checked {
-		if !slices.Contains(offered, l) {
+		if !slices.ContainsFunc(opts, func(o option) bool { return o.Label == l }) {
 			return false
 		}
 	}
 	return len(checked) > 0
 }
 
-// states is each family store's state this session.
-func (v *View) states() (map[string]int, error) {
+// states is each offered store's state this session.
+func (v *View) states(offered []string) (map[string]int, error) {
 	out := map[string]int{}
-	for _, s := range stores(v.b) {
+	for _, s := range offered {
 		on, err := v.On(s)
 		if err != nil {
 			return nil, err
@@ -174,11 +213,12 @@ func (v *View) states() (map[string]int, error) {
 
 // Question is the instruction to ask, with current settings.
 func (v *View) Question() (string, error) {
-	st, err := v.states()
+	offered := v.offered()
+	st, err := v.states(offered)
 	if err != nil {
 		return "", err
 	}
-	input, err := json.Marshal(map[string]any{"questions": []askQuestion{ask(v.b, st)}})
+	input, err := json.Marshal(map[string]any{"questions": []askQuestion{ask(v.b, offered, st)}})
 	if err != nil {
 		return "", err
 	}
@@ -187,18 +227,18 @@ func (v *View) Question() (string, error) {
 
 // Ask is a prompt's question: the first, or a write's.
 func (v *View) Ask(prompt string) (string, error) {
-	if _, ok := storeOptions[v.b.Surface]; !ok || !Required(v.b) {
+	if !asks(v.b) {
 		return "", nil
 	}
 	on, err := v.On(v.b.Surface)
-	lead := "Privacy opt-in, before anything else this turn: "
+	lead := "Opt-in, before anything else this turn: "
 	switch {
 	case err != nil || on:
 		return "", err
-	case v.st.asked && (v.b.Surface != Knowledge || !writeIntent.MatchString(prompt)):
+	case v.st.asked[v.b.Surface] && (v.b.Surface != Knowledge || !writeIntent.MatchString(prompt)):
 		return "", nil
-	case v.st.asked:
-		lead = "Brain writes are off and the user asked for a knowledge write. Before any write: "
+	case v.st.asked[v.b.Surface]:
+		lead = "Knowledge writes are off and the user asked for one. Before any write: "
 	}
 	q, err := v.Question()
 	if err != nil {
@@ -207,23 +247,41 @@ func (v *View) Ask(prompt string) (string, error) {
 	return lead + q + ". Then continue the user's request under their choice.", nil
 }
 
+// askedCall is a trusted dialog call's question.
+type askedCall struct {
+	raw     json.RawMessage
+	offered []string // stores it offers
+}
+
+// checked is answers' labels for c; false unless all offered.
+func (c askedCall) checked(b *config.Brand, answers map[string]any) ([]string, bool) {
+	v, _ := answers[questionText(b, c.offered)].(string)
+	labels := strings.Split(v, ", ")
+	return labels, valid(b, c.offered, labels)
+}
+
+// reply is a user's checked labels and the stores offered.
+type reply struct {
+	checked, offered []string
+}
+
 // state is what the scan found.
 type state struct {
-	asked      bool
-	stateShown bool                       // a hook sent StateMarker
-	calls      map[string]json.RawMessage // trusted calls' question by tool_use id
-	answers    map[string][]string        // user answers' labels by tool_use id
-	resolved   map[string]bool            // dialog calls with any result line
+	asked      map[string]bool      // surfaces an opt-in question offered
+	stateShown bool                 // a hook sent StateMarker
+	calls      map[string]askedCall // trusted calls by tool_use id
+	answers    map[string]reply     // user answers by tool_use id
+	resolved   map[string]bool      // dialog calls with any result line
 }
 
 func newState() state {
-	return state{calls: map[string]json.RawMessage{}, answers: map[string][]string{}, resolved: map[string]bool{}}
+	return state{asked: map[string]bool{}, calls: map[string]askedCall{}, answers: map[string]reply{}, resolved: map[string]bool{}}
 }
 
 // accepted reports a user answer turning surface on.
-func (st *state) accepted(surface string) bool {
-	for _, checked := range st.answers {
-		if acceptedFor(surface, checked) {
+func (st *state) accepted(b *config.Brand, surface string) bool {
+	for _, a := range st.answers {
+		if acceptedFor(b, surface, a.offered, a.checked) {
 			return true
 		}
 	}
@@ -293,9 +351,9 @@ func (st *state) dialogLine(b *config.Brand, raw []byte) {
 			st.call(b, bl.ID, bl.Input)
 		case l.Type == "user" && bl.Type == "tool_result":
 			st.resolved[bl.ToolUseID] = true
-			if q := st.calls[bl.ToolUseID]; q != nil {
-				if checked, ok := userAnswer(b, &l, q); ok {
-					st.answers[bl.ToolUseID] = checked
+			if c, ok := st.calls[bl.ToolUseID]; ok {
+				if checked, ok := userAnswer(b, &l, c); ok {
+					st.answers[bl.ToolUseID] = reply{checked, c.offered}
 				}
 			}
 		}
@@ -323,25 +381,25 @@ func (st *state) call(b *config.Brand, id string, input json.RawMessage) {
 		return
 	}
 	for _, q := range qs {
-		var head struct {
-			Question string `json:"question"`
-		}
-		if err := json.Unmarshal(q, &head); err != nil {
-			logf("dialog call %s question unread: %v", id, err)
+		text := questionOf(q)
+		if !strings.HasSuffix(text, questionSuffix) {
 			continue
 		}
-		if head.Question != question {
-			continue
+		offered, ok := trusted(b, q)
+		if !ok {
+			offered = titled(b, text)
 		}
-		st.asked = true
-		if len(top) == 1 && len(qs) == 1 && trusted(b, q) {
-			st.calls[id] = q
+		for _, s := range offered {
+			st.asked[s] = true
+		}
+		if ok && len(top) == 1 && len(qs) == 1 {
+			st.calls[id] = askedCall{q, offered}
 		}
 	}
 }
 
 // userAnswer is the checked labels the user gave.
-func userAnswer(b *config.Brand, l *toolLine, asked json.RawMessage) ([]string, bool) {
+func userAnswer(b *config.Brand, l *toolLine, asked askedCall) ([]string, bool) {
 	pd := l.PermissionDecision
 	if pd.Decision != "accept" || !strings.HasPrefix(pd.Source, "user_") || bytes0(l.ToolUseResult) != '{' {
 		return nil, false
@@ -358,10 +416,9 @@ func userAnswer(b *config.Brand, l *toolLine, asked json.RawMessage) ([]string, 
 }
 
 // checkedLabels validates a result against the asked question.
-func checkedLabels(b *config.Brand, asked, recorded json.RawMessage, answers map[string]any) ([]string, bool) {
-	if !sameJSON(recorded, append(append([]byte("["), asked...), ']')) {
+func checkedLabels(b *config.Brand, asked askedCall, recorded json.RawMessage, answers map[string]any) ([]string, bool) {
+	if !sameJSON(recorded, append(append([]byte("["), asked.raw...), ']')) {
 		return nil, false
 	}
-	checked := choice(answers)
-	return checked, valid(b, checked)
+	return asked.checked(b, answers)
 }

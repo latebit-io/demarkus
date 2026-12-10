@@ -82,14 +82,14 @@ func memoryOff(b *config.Brand, asked bool) Output {
 		when = "asked again when needed"
 	}
 	return Output{
-		Context: fmt.Sprintf("Memory (%#q) is off this session (privacy opt-in): no `mark_*` calls to it, nothing recorded. A refused call carries the opt-in question: ask it, never work around it. %s Its guidance arrives then.",
+		Context: fmt.Sprintf("Memory (%#q) is off this session (opt-in): no `mark_*` calls to it, nothing recorded. A refused call carries the opt-in question: ask it, never work around it. %s Its guidance arrives then.",
 			b.PluginName, consent.Hint),
 		Status: fmt.Sprintf("%s: %s off this session · %s", b.PluginName, b.Store, when),
 	}
 }
 
 // knowledgeReadOnly is appended to a read-only session's knowledge context.
-const knowledgeReadOnly = "Writes are off this session (privacy opt-in): reads work; publish, append, archive and applied curate or promote are refused. " +
+const knowledgeReadOnly = "Writes are off this session (opt-in): reads work; publish, append, archive and applied curate or promote are refused. " +
 	"A refused write carries the opt-in question: ask it, never work around it. " + consent.Hint
 
 // memoryOfferText follows the plugin name on the status line, never in agent
@@ -98,12 +98,19 @@ const memoryOfferText = " is now your persistent memory store; to make it the on
 
 // Evaluate builds the session guidance to inject for the requested surface.
 func Evaluate(in Input) (Output, error) {
-	switch in.Surface {
-	case "knowledge":
-		return knowledge(in)
-	default:
-		return memory(in)
+	surface := "memory"
+	if in.Surface == "knowledge" {
+		surface = "knowledge"
 	}
+	brand, err := readBrand(surface, in.GuidanceFile)
+	if err != nil {
+		return Output{}, err
+	}
+	consent.Register(&brand, in.TranscriptPath)
+	if surface == "knowledge" {
+		return knowledge(in, brand)
+	}
+	return memory(in, brand)
 }
 
 // readFile returns the static guidance without the generator's leading HTML
@@ -120,11 +127,7 @@ func readFile(p string) (string, error) {
 	return mcpfmt.TrimGeneratedHeader(string(b)), nil
 }
 
-func memory(in Input) (Output, error) {
-	brand, err := readBrand("memory", in.GuidanceFile)
-	if err != nil {
-		return Output{}, err
-	}
+func memory(in Input, brand config.Brand) (Output, error) {
 	if off, asked := optedOut(&brand, in.TranscriptPath); off {
 		return memoryOff(&brand, asked), nil
 	}
@@ -283,12 +286,8 @@ func (s *systemStatus) userWord() string {
 // system shows up: its tools are missing, so no shared read can run.
 const knowledgeNotConnected = "A joined system whose `mark_*` tools are absent from this session is not connected (OAuth pending, or its MCP server not registered on this host): say so before answering a shared question, never answer from memory as if it were."
 
-func knowledge(in Input) (Output, error) {
+func knowledge(in Input, brand config.Brand) (Output, error) {
 	systems, err := config.ListKnowledgeSystems()
-	if err != nil {
-		return Output{}, err
-	}
-	brand, err := readBrand("knowledge", in.GuidanceFile)
 	if err != nil {
 		return Output{}, err
 	}
@@ -405,7 +404,7 @@ const alwaysUnsaved = "Always on was not saved: this session is on, but this pro
 // optedIn is the context once the store turns on.
 func optedIn(b *config.Brand, guidanceFile string) (string, error) {
 	if b.Surface == consent.Knowledge {
-		return "The user checked Brain writes on; writes are allowed once Claude Code records their answer, before your next tool call. The session guidance's write rules apply.", nil
+		return "The user turned " + b.PluginName + " on; knowledge writes are allowed once Claude Code records their answer, before your next tool call. The session guidance's write rules apply.", nil
 	}
 	local := ""
 	r, err := ResolveProject("")
@@ -419,6 +418,6 @@ func optedIn(b *config.Brand, guidanceFile string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "The user checked Memory on; it turns on once Claude Code records their answer, before your next tool call." + local +
+	return "The user turned " + b.PluginName + " on; memory turns on once Claude Code records their answer, before your next tool call." + local +
 		" The project root and where it stands arrive with the user's next message. Its guidance follows.\n\n" + g, nil
 }

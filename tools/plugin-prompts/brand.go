@@ -664,7 +664,7 @@ func consentReadme(b *brand, base *target) string {
 		state, knob = "the knowledge system is read-only", "KNOWLEDGE"
 	}
 	return fmt.Sprintf(`
-Privacy opt-in: every session starts with %s. On the first
+Opt-in: at the start of every session %s. On the first
 message the agent asks what to turn on, in Claude Code's question
 dialog; Always on keeps it on in that project's later sessions.
 DEMARKUS_%s_CONSENT=on, or "on" in ~/.demarkus/plugin-%s.consent,
