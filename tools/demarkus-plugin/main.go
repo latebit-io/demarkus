@@ -313,18 +313,20 @@ func cmdGuidance() {
 	printJSON(out)
 }
 
-// cmdGate prints stdin's gate decision; internal errors allow.
+// cmdGate prints stdin's gate decision; see runGate on errors.
 func cmdGate() {
 	runGate(os.Args[2:], os.Stdin)
 }
 
-// runGate prints the decision in --format's shape; errors allow.
+// runGate prints the decision; on errors, only json prints allow.
 func runGate(args []string, stdin io.Reader) {
 	fs := flag.NewFlagSet("gate", flag.ExitOnError)
 	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny/ask) | claude-post (warn) | cursor (permission; warn = allow + agent_message)")
 	fail := func(msg string) {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: "+msg+"; deferring")
-		emitDecision(gate.Decision{Decision: "allow"}, *format, &gate.Input{})
+		if *format == "json" {
+			fmt.Println(`{"decision":"allow"}`)
+		}
 	}
 	if err := fs.Parse(args); err != nil {
 		fail("parse flags: " + err.Error())

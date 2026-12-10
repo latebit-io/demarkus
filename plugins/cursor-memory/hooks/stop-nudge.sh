@@ -23,7 +23,7 @@ changed=false; [[ -e "${dir}/changed" ]] && changed=true
 journal_write=false; [[ -e "${dir}/journal-write" ]] && journal_write=true
 
 status=0
-# The chat id lets a consent brand read its answer.
+# Sends {"conversation_id": cid} so nudge reads chat consent.
 out="$(printf '{"conversation_id":"%s"}' "${cid}" | "${BIN}" nudge --event session-end --changed-files="${changed}" --journal-write="${journal_write}" --format cursor)" || status=$?
 if [[ "${status}" -ne 0 ]]; then
   echo "[demarkus] session-end nudge failed (exit ${status}); skipping" >&2

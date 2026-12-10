@@ -91,14 +91,15 @@ func memoryOff(b *config.Brand, asked bool) Output {
 }
 
 // memoryChatOff is a Cursor chat's start before its answer.
-func memoryChatOff(b *config.Brand, guidanceFile string) (Output, error) {
+func memoryChatOff(b *config.Brand, guidanceFile, dir string) (Output, error) {
 	g, err := readFile(guidanceFile)
 	if err != nil {
 		return Output{}, err
 	}
-	text := fmt.Sprintf("Memory (%#q) is opt-in per chat and off now. %s Once they reply yes or always, follow its guidance.",
+	text := fmt.Sprintf("Memory (%#q) is opt-in per chat and off now. %s Once they reply yes or always, follow its guidance. "+
+		"No project header follows: before recall, run `\"$HOME/.demarkus/bin/demarkus-plugin\" registry project --dir <project dir>` and act on its `verdict=` line.",
 		b.PluginName, consent.ChatHint)
-	return Output{Context: text + localLine() + "\n\n" + g}, nil
+	return Output{Context: text + localLine(dir) + "\n\n" + g}, nil
 }
 
 // knowledgeOff is a read-only knowledge context's note.
@@ -152,7 +153,7 @@ func memory(in Input, brand config.Brand) (Output, error) {
 	off, asked := optedOut(&brand, in.TranscriptPath, in.Chat)
 	switch {
 	case off && in.Chat != "":
-		return memoryChatOff(&brand, in.GuidanceFile)
+		return memoryChatOff(&brand, in.GuidanceFile, in.ProjectDir)
 	case off:
 		return memoryOff(&brand, asked), nil
 	}
@@ -431,7 +432,7 @@ func optedIn(b *config.Brand, guidanceFile string) (string, error) {
 	if b.Surface == consent.Knowledge {
 		return "The user turned " + b.PluginName + " on; knowledge writes are allowed once Claude Code records their answer, before your next tool call. The session guidance's write rules apply.", nil
 	}
-	local := localLine()
+	local := localLine("")
 	g, err := readFile(guidanceFile)
 	if err != nil {
 		return "", err
@@ -440,9 +441,9 @@ func optedIn(b *config.Brand, guidanceFile string) (string, error) {
 		" The project root and where it stands arrive with the user's next message. Its guidance follows.\n\n" + g, nil
 }
 
-// localLine names the project and bound store, reading no memory.
-func localLine() string {
-	r, err := ResolveProject("")
+// localLine names dir's project and store; "" uses the harness's.
+func localLine(dir string) string {
+	r, err := ResolveProject(dir)
 	switch {
 	case err == nil:
 		return " Project slug: `" + r.Slug + "`. " + storeLine(r)

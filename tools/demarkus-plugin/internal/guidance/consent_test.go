@@ -200,7 +200,16 @@ func TestCursorChatConsent(t *testing.T) {
 	gfile := optInBrand(t, "acme-brain", "memory")
 	const chat = "c1"
 
+	other := filepath.Join(t.TempDir(), "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CURSOR_PROJECT_DIR", other)
 	start := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, NoStatus: true, Chat: chat})
+	t.Setenv("CURSOR_PROJECT_DIR", project)
+	if !strings.Contains(start.Context, "Project slug: `app`") || !strings.Contains(start.Context, "registry project --dir <project dir>` and act on its `verdict=` line") {
+		t.Errorf("chat start names the env's project or no registry fallback:\n%s", start.Context)
+	}
 	if *probed || !strings.Contains(start.Context, "opt-in per chat") || !strings.Contains(start.Context, "The first refused call carries the question to ask") || !strings.Contains(start.Context, "standing guidance") || strings.Contains(start.Context, "off this session") {
 		t.Errorf("chat start (probed %v):\n%s", *probed, start.Context)
 	}

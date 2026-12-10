@@ -300,7 +300,7 @@ var stateMarker = []byte(StateMarker)
 // Open reads chat's consent, else transcript's.
 func Open(b *config.Brand, transcript, chat string) (*View, error) {
 	if chat != "" {
-		return readChat(b, chat)
+		return readChat(b, chat, transcript)
 	}
 	return Read(b, transcript)
 }

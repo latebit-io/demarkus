@@ -158,6 +158,18 @@ func TestChatReplyNeedsTheQuestionLastTurn(t *testing.T) {
 	if !isOff(t, &b, chat1) {
 		t.Error("yes after a later tool-only turn answered the earlier question")
 	}
+	log.turn("ok", memoryQ)
+	log.said("user", "what is that?")
+	log.reply(chat1, "yes", &b)
+	if !isOff(t, &b, chat1) {
+		t.Error("yes after an unanswered later prompt answered the earlier question")
+	}
+	log.turn("ok", memoryQ)
+	appendLine(t, log.path, `{"role":"assistant","message":{"content":[{"type":"te`)
+	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "yes"}); err == nil || !isOff(t, &b, chat1) {
+		t.Errorf("yes after a cut-short final line: err %v; want an error, memory off", err)
+	}
+	log = newChatLog(t)
 	log.turn("ok", "\n "+strings.ReplaceAll(memoryQ, `"`, "“")+"\n")
 	log.said("user", "yes")
 	log.reply(chat1, "yes", &b)
@@ -234,7 +246,7 @@ func TestChatRefusalAsksOnce(t *testing.T) {
 	brain, know := siblings()
 	refusal := func(b *config.Brand, chat, gen string) string {
 		t.Helper()
-		v, err := readChat(b, chat)
+		v, err := readChat(b, chat, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -286,7 +298,7 @@ func TestChatPromptErrors(t *testing.T) {
 		if err := Prompt(&b, &ChatPrompt{id, log.path, "yes"}); err == nil {
 			t.Errorf("chat id %q accepted", id)
 		}
-		if _, err := readChat(&b, id); err == nil {
+		if _, err := readChat(&b, id, ""); err == nil {
 			t.Errorf("readChat(%q) accepted", id)
 		}
 	}
@@ -322,12 +334,63 @@ func TestChatLongTranscript(t *testing.T) {
 
 func TestChatAlwaysUnsaved(t *testing.T) {
 	isolate(t)
+	t.Setenv("CURSOR_PROJECT_DIR", "")
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	b := memoryBrand
 	log := newChatLog(t)
 	log.turn("hi", memoryQ)
-	log.reply(chat1, "always", &b)
+	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); err == nil || !strings.Contains(err.Error(), "this chat only") {
+		t.Errorf("unsaved always: err %v; want this chat only", err)
+	}
 	if isOff(t, &b, chat1) {
 		t.Error("unsaved always left this chat off")
+	}
+	unsaved := func() string {
+		t.Helper()
+		v, err := readChat(&b, chat1, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.UnsavedAlways()
+	}
+	if got := unsaved(); !strings.Contains(got, "covers this chat only") {
+		t.Errorf("notice while unsaved = %q", got)
+	}
+	slug := cursorProject(t)
+	if got := unsaved(); got != "" {
+		t.Errorf("notice once saved = %q", got)
+	}
+	if v, err := config.Knob("", settingFile(Memory, slug)); err != nil || v != settingAlways {
+		t.Errorf("retried setting = %q, %v; want always", v, err)
+	}
+	if rec, err := loadChat(chat1); err != nil || len(rec.Pending) != 0 {
+		t.Errorf("pending after save = %v, %v", rec.Pending, err)
+	}
+}
+
+func TestChatQuestionDelivered(t *testing.T) {
+	isolate(t)
+	cursorProject(t)
+	b := memoryBrand
+	log := newChatLog(t)
+	log.turn("what is in the soul", "Memory is off for this chat.")
+	refusal := func(gen string) string {
+		t.Helper()
+		v, err := readChat(&b, chat1, log.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.chatAdvice(gen)
+	}
+	if got := refusal("g1"); got == askedOnce {
+		t.Fatal("first refusal did not ask")
+	}
+	if got := refusal("g2"); got == askedOnce {
+		t.Error("a question never shown was not asked again")
+	}
+	log.turn("what is in the soul", memoryQ)
+	if got := refusal("g3"); got != askedOnce {
+		t.Errorf("after the question was shown = %q, want no re-ask", got)
 	}
 }
 

@@ -33,8 +33,9 @@ const (
 
 // chatRecord is one chat's consent, shared by sibling plugins.
 type chatRecord struct {
-	States map[string]string `json:"states,omitempty"` // on or off
-	Asked  map[string]string `json:"asked,omitempty"`  // generation whose refusal asked
+	States  map[string]string `json:"states,omitempty"`  // on or off
+	Asked   map[string]string `json:"asked,omitempty"`   // generation whose refusal asked
+	Pending map[string]bool   `json:"pending,omitempty"` // always answers not yet saved
 }
 
 // chatPath is chat id's record under ~/.demarkus.
@@ -89,8 +90,8 @@ func withChat(id string, fn func(*chatRecord) (bool, error)) error {
 	return err
 }
 
-// readChat is chat id's consent.
-func readChat(b *config.Brand, id string) (*View, error) {
+// readChat is chat id's consent; transcript checks question delivery.
+func readChat(b *config.Brand, id, transcript string) (*View, error) {
 	if err := validChat(id); err != nil {
 		return nil, err
 	}
@@ -98,7 +99,7 @@ func readChat(b *config.Brand, id string) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &View{b: b, chat: id, rec: &rec, st: newState()}, nil
+	return &View{b: b, transcript: transcript, chat: id, rec: &rec, st: newState()}, nil
 }
 
 // ChatPrompt is a Cursor prompt hook's payload.
@@ -124,20 +125,26 @@ func Prompt(b *config.Brand, p *ChatPrompt) error {
 	if !slices.ContainsFunc(stores(b), func(s string) bool { return rec.States[s] == "" }) {
 		return nil
 	}
-	s, err := askedLast(b, p.Transcript)
+	s, err := askedLast(b, p.Transcript, p.Text)
 	if err != nil || s == "" || rec.States[s] != "" {
 		return err
 	}
 	if on, err := always(s); err != nil || on {
 		return err
 	}
-	return withChat(p.Chat, func(r *chatRecord) (bool, error) {
+	recorded := false
+	err = withChat(p.Chat, func(r *chatRecord) (bool, error) {
 		if r.States[s] != "" {
 			return false, nil
 		}
 		r.answer(s, word)
+		recorded = true
 		return true, nil
 	})
+	if err != nil || !recorded {
+		return err
+	}
+	return saveAnswer(p.Chat, s, word)
 }
 
 // replyWord is prompt's reply word, quotes trimmed, or "".
@@ -150,16 +157,51 @@ func replyWord(prompt string) string {
 	return ""
 }
 
-// answer records word for store s and the project.
+// answer records word for store s; an always awaits saving.
 func (r *chatRecord) answer(s, word string) {
-	on := word != replyNo
 	r.States[s] = chatOff
-	if on {
+	if word != replyNo {
 		r.States[s] = chatOn
 	}
-	if err := saveSetting(s, on, word == replyAlways); err != nil {
-		logf("%s project setting not saved: %v", s, err)
+	if word == replyAlways {
+		if r.Pending == nil {
+			r.Pending = map[string]bool{}
+		}
+		r.Pending[s] = true
 	}
+}
+
+// saveAnswer saves word's project setting; an unsaved always stays pending.
+func saveAnswer(chat, s, word string) error {
+	err := saveSetting(s, word != replyNo, word == replyAlways)
+	switch {
+	case word != replyAlways:
+		if err != nil {
+			logf("%s project setting not saved: %v", s, err)
+		}
+		return nil
+	case err != nil:
+		return fmt.Errorf("consent: %s always is on for this chat only, saved later: %w", s, err)
+	}
+	return withChat(chat, func(r *chatRecord) (bool, error) {
+		changed := r.Pending[s]
+		delete(r.Pending, s)
+		return changed, nil
+	})
+}
+
+// UnsavedAlways retries a pending always; its notice when still unsaved.
+func (v *View) UnsavedAlways() string {
+	s := v.b.Surface
+	if v.rec == nil || !v.rec.Pending[s] {
+		return ""
+	}
+	err := saveAnswer(v.chat, s, replyAlways)
+	if err == nil {
+		return ""
+	}
+	logf("%v", err)
+	return "The user's always is not saved yet: it covers this chat only, and this project's next chats ask again. Tell the user once."
 }
 
 // transcriptTail bounds how much transcript a prompt reads.
@@ -169,12 +211,12 @@ const transcriptTail = 512 << 10
 var questionMark = []byte(" opt-in: may ")
 
 // askedLast is the store whose question is the last message.
-func askedLast(b *config.Brand, transcript string) (string, error) {
+func askedLast(b *config.Brand, transcript, prompt string) (string, error) {
 	raw, err := readTail(transcript)
 	if err != nil || !bytes.Contains(raw, questionMark) {
 		return "", err
 	}
-	text, err := lastAgentText(raw)
+	text, err := lastAgentText(raw, prompt)
 	if err != nil || text == "" {
 		return "", err
 	}
@@ -228,22 +270,19 @@ type transcriptLine struct {
 	} `json:"message"`
 }
 
-// lastAgentText is the agent's last message before the newest prompt.
-func lastAgentText(raw []byte) (string, error) {
+// lastAgentText is the agent's message before prompt; bad lines error.
+func lastAgentText(raw []byte, prompt string) (string, error) {
 	lines := bytes.Split(bytes.TrimRight(raw, "\n"), []byte("\n"))
-	var text, prior string
+	var text, prior, said string
 	prompted, ended := false, false
-	for i, line := range lines {
+	for _, line := range lines {
 		var l transcriptLine
 		if err := json.Unmarshal(line, &l); err != nil {
-			if i == len(lines)-1 {
-				break // the last line, still being written
-			}
 			return "", fmt.Errorf("consent: transcript line unreadable: %w", err)
 		}
 		switch {
 		case l.Role == "user":
-			prior, text = text, ""
+			prior, text, said = text, "", userQuery(&l)
 			prompted, ended = true, false
 		case l.Role == "assistant":
 			if ended {
@@ -259,10 +298,28 @@ func lastAgentText(raw []byte) (string, error) {
 			ended = true
 		}
 	}
-	if prompted {
+	switch {
+	case !prompted:
+		return text, nil
+	case said == strings.TrimSpace(prompt):
 		return prior, nil
 	}
-	return text, nil
+	return "", nil
+}
+
+// userQuery is a user line's typed text, Cursor's tags removed.
+func userQuery(l *transcriptLine) string {
+	var b strings.Builder
+	for _, c := range l.Message.Content {
+		if c.Type == "text" {
+			b.WriteString(c.Text)
+		}
+	}
+	text := b.String()
+	if _, rest, ok := strings.Cut(text, "<user_query>"); ok {
+		text, _, _ = strings.Cut(rest, "</user_query>")
+	}
+	return strings.TrimSpace(text)
 }
 
 // curlyQuotes maps curly double quotes to straight ones.
@@ -301,14 +358,14 @@ func (v *View) firstAsk(generation string) bool {
 	if v.rec.States[s] == chatOff {
 		return false
 	}
-	if g, ok := v.rec.Asked[s]; ok {
+	if g, ok := v.rec.Asked[s]; ok && (g == generation || v.delivered()) {
 		return g == generation
 	}
 	ask := true
 	err := withChat(v.chat, func(r *chatRecord) (bool, error) {
 		g, ok := r.Asked[s]
-		ask = r.States[s] != chatOff && (!ok || g == generation)
-		if ok || !ask {
+		ask = r.States[s] != chatOff && (!ok || g == generation || g == v.rec.Asked[s])
+		if !ask || g == generation {
 			return false, nil
 		}
 		if r.Asked == nil {
@@ -323,10 +380,34 @@ func (v *View) firstAsk(generation string) bool {
 	return ask
 }
 
+// delivered reports the question shown; true without a transcript.
+func (v *View) delivered() bool {
+	raw, err := readTail(v.transcript)
+	if err != nil {
+		if v.transcript != "" {
+			logf("question delivery unchecked: %v", err)
+		}
+		return true
+	}
+	q := normalize(ChatQuestion(v.b, v.b.Surface))
+	for line := range bytes.SplitSeq(raw, []byte("\n")) {
+		var l transcriptLine
+		if !bytes.Contains(line, questionMark) || json.Unmarshal(line, &l) != nil || l.Role != "assistant" {
+			continue
+		}
+		for _, c := range l.Message.Content {
+			if c.Type == "text" && normalize(c.Text) == q {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // askedOnce follows a refusal once the chat was asked.
 const askedOnce = "The user was already asked in this chat: continue without it and tell them a new chat asks again; never ask again, offer a reply or work around it."
 
-// saveSetting stores the project's setting, as the dialog does.
+// saveSetting saves name's project setting; no project: nil unless always.
 func saveSetting(name string, on, always bool) error {
 	slug, err := projectSlug()
 	if errors.Is(err, project.ErrNoDir) && !always {

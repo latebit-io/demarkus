@@ -23,7 +23,7 @@ func TestRunGate(t *testing.T) {
 		name, format, stdin, want string
 	}{
 		{"cursor text tool_input is read", "cursor", string(call), `{"agent_message":"demarkus append to /p/notes.md carries a secret`},
-		{"cursor bad input allows", "cursor", `{`, `{"permission":"allow"}`},
+		{"cursor bad input prints nothing", "cursor", `{`, ``},
 		{"json bad input allows", "json", `{`, `{"decision":"allow"}`},
 		{"claude-pre bad input is silent", "claude-pre", `{`, ""},
 	} {

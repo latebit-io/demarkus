@@ -34,6 +34,9 @@ func Consent(in *Input) Decision {
 		return unchecked(tool, err)
 	}
 	if !off {
+		if notice := v.UnsavedAlways(); notice != "" {
+			return Decision{Decision: "warn", Reason: notice}
+		}
 		return allow()
 	}
 	advice, err := v.Advice(in.GenerationID)
