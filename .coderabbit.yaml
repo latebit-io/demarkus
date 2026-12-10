@@ -20,6 +20,7 @@ reviews:
   labeling_instructions: []
   path_filters:
     - "!**/bin/**"
+    - "!**/README.md"
     # Generated from plugins/prompt-source; review the templates instead.
     - "!plugins/*/commands/**"
     - "!plugins/*/context/**"

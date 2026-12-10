@@ -14,6 +14,8 @@ import (
 var (
 	memoryBrand    = config.Brand{PluginName: "acme-brain", ConsentMode: OptIn, Surface: Memory}
 	knowledgeBrand = config.Brand{PluginName: "acme-knowledge", ConsentMode: OptIn, Surface: Knowledge}
+	familyBrand    = config.Brand{PluginName: "acme-knowledge", ConsentMode: OptIn, Surface: Knowledge,
+		ConsentPlugins: map[string]string{Memory: "acme-brain", Knowledge: "acme-knowledge"}}
 )
 
 // isolate empties ~/.demarkus and the consent env knobs.
@@ -87,7 +89,7 @@ func TestGivenSubagentsIgnored(t *testing.T) {
 	if err := os.MkdirAll(subs, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	answered := askLine(t, "a1", exact()) + answerLine(t, "a1", "user_temporary", exact(), map[string]any{question: "Memory on"})
+	answered := askLine(t, "a1", exact()) + answerLine(t, "a1", "user_temporary", exact(), map[string]any{question: "acme-brain on"})
 	if err := os.WriteFile(filepath.Join(subs, "agent-a.jsonl"), []byte(answered), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +140,7 @@ func TestGivenUnreadable(t *testing.T) {
 }
 
 func TestFamilyServer(t *testing.T) {
-	b := knowledgeBrand
-	b.ConsentPlugins = map[string]string{Memory: "acme-brain", Knowledge: "acme-knowledge"}
+	b := familyBrand
 	for server, want := range map[string]bool{
 		"plugin_acme-brain_memory":           true,
 		"plugin_acme-brain_demarkus-memory":  true,
@@ -167,7 +168,7 @@ func TestOff(t *testing.T) {
 	if off, err := Off(&memoryBrand, ""); err != nil || !off {
 		t.Errorf("not asked: Off = %v, %v; want true", off, err)
 	}
-	path := transcript(t, askLine(t, "a1", exact()), answerLine(t, "a1", "user_temporary", exact(), map[string]any{question: "Memory on"}))
+	path := transcript(t, askLine(t, "a1", exact()), answerLine(t, "a1", "user_temporary", exact(), map[string]any{question: "acme-brain on"}))
 	if off, err := Off(&memoryBrand, path); err != nil || off {
 		t.Errorf("dialog opt-in: Off = %v, %v; want false", off, err)
 	}

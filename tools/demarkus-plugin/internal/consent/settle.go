@@ -135,9 +135,9 @@ func settleOne(v *View, r *queuedAnswer) {
 			return
 		}
 	}
-	checked, answered := st.answers[id]
+	a, answered := st.answers[id]
 	switch {
-	case answered && slices.Equal(checked, p.Checked):
+	case answered && slices.Equal(a.checked, p.Checked):
 		if err := remember(v.b, id, p); err != nil {
 			logf("queued answer %s not saved: %v", id, err)
 		}

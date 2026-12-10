@@ -33,6 +33,12 @@ const (
 // Required reports a brand whose store waits for consent.
 func Required(b *config.Brand) bool { return b.ConsentMode == OptIn }
 
+// asks reports b's store is opt-in and asked about.
+func asks(b *config.Brand) bool {
+	_, ok := storeText[b.Surface]
+	return ok && Required(b)
+}
+
 // surface is a store's always-on env and file knobs.
 type surface struct{ env, file string }
 
@@ -231,7 +237,7 @@ func (v *View) On(surface string) (bool, error) {
 	if err != nil || on {
 		return on, err
 	}
-	return v.st.accepted(surface), nil
+	return v.st.accepted(v.b, surface), nil
 }
 
 // Off reports the brand's store not yet opted in.
@@ -247,7 +253,7 @@ func (v *View) Off() (bool, error) {
 func (v *View) Asked() bool { return v.st.asked }
 
 // OptedIn reports a recorded user answer turned the store on.
-func (v *View) OptedIn() bool { return v.st.accepted(v.b.Surface) }
+func (v *View) OptedIn() bool { return v.st.accepted(v.b, v.b.Surface) }
 
 // StateShown reports the post-opt-in project state was sent.
 func (v *View) StateShown() bool { return v.st.stateShown }

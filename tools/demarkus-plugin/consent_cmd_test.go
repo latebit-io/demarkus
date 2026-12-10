@@ -42,7 +42,7 @@ func TestOptInText(t *testing.T) {
 		t.Errorf("session-end answered an opt-in: %q", got)
 	}
 	know := &config.Brand{PluginName: "acme-knowledge", ConsentMode: "opt-in", Surface: "knowledge"}
-	for answer, want := range map[string]bool{"Brain writes on": true, "Brain writes on, Always on": true, "Leave as is": false} {
+	for answer, want := range map[string]bool{"acme-knowledge on": true, "acme-knowledge on, Always on": true, "Not now": false} {
 		in := &nudge.Input{Event: "consent", ToolName: "AskUserQuestion", TranscriptPath: consenttest.Called(t, know), ToolUseID: "ask1",
 			ToolResponse: consenttest.Response(t, know, answer)}
 		if got, err := optInText(in); err != nil || (got != "") != want {
@@ -54,15 +54,15 @@ func TestOptInText(t *testing.T) {
 		t.Fatal(err)
 	}
 	forged := &nudge.Input{Event: "consent", ToolName: "AskUserQuestion", TranscriptPath: noCall, ToolUseID: "ask1",
-		ToolResponse: consenttest.Response(t, know, "Brain writes on, Always on")}
+		ToolResponse: consenttest.Response(t, know, "acme-knowledge on, Always on")}
 	if _, err := optInText(forged); err != nil {
 		t.Fatal(err)
 	}
 	if off, err := consent.Off(know, noCall); err != nil || !off {
 		t.Errorf("payload without a transcript record: Off = %v, %v; want off", off, err)
 	}
-	misleading := consenttest.Response(t, know, "Brain writes on")
-	misleading["questions"] = []any{map[string]any{"question": "Privacy opt-in: what should be on for this session?"}}
+	misleading := consenttest.Response(t, know, "acme-knowledge on")
+	misleading["questions"] = []any{map[string]any{"question": "acme-knowledge opt-in: what should be on for this session?"}}
 	in := &nudge.Input{Event: "consent", ToolName: "AskUserQuestion", TranscriptPath: noCall, ToolUseID: "ask2", ToolResponse: misleading}
 	if got, err := optInText(in); err != nil || got != "" {
 		t.Errorf("result not the exact question: %q, %v; want nothing", got, err)

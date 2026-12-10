@@ -3,10 +3,13 @@ package consent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 )
@@ -25,10 +28,28 @@ func answerLine(t *testing.T, id, source string, input, answers map[string]any) 
 	return resultLine(t, id, "accept", source, input, answers, nil)
 }
 
+// question stands for the asked question's text in answers.
+const question = "<asked question>"
+
+// keyed swaps the question placeholder for input's question text.
+func keyed(input, answers map[string]any) map[string]any {
+	v, ok := answers[question]
+	qs, _ := input["questions"].([]any)
+	if !ok || len(qs) == 0 {
+		return answers
+	}
+	out := maps.Clone(answers)
+	delete(out, question)
+	q, _ := qs[0].(map[string]any)
+	text, _ := q["question"].(string)
+	out[text] = v
+	return out
+}
+
 // resultLine is a dialog result recording input's questions.
 func resultLine(t *testing.T, id, decision, source string, input, answers, extra map[string]any) string {
 	t.Helper()
-	r := map[string]any{"questions": input["questions"], "answers": answers, "annotations": map[string]any{}}
+	r := map[string]any{"questions": input["questions"], "answers": keyed(input, answers), "annotations": map[string]any{}}
 	maps.Copy(r, extra)
 	return record(t, map[string]any{"type": "user", "isSidechain": false,
 		"message":            map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": "answered"}}},
@@ -38,7 +59,7 @@ func resultLine(t *testing.T, id, decision, source string, input, answers, extra
 
 // input is the question's input with stores in states.
 func input(b *config.Brand, states map[string]int) map[string]any {
-	return generic(map[string]any{"questions": []askQuestion{ask(b, states)}})
+	return generic(map[string]any{"questions": []askQuestion{ask(b, stores(b), states)}})
 }
 
 // generic round-trips v through JSON.
@@ -68,12 +89,12 @@ func on(t *testing.T, lines ...string) (accepted, asked bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st.accepted(Memory), st.asked
+	return st.accepted(&memoryBrand, Memory), st.asked
 }
 
 func TestDialogOptIn(t *testing.T) {
 	isolate(t)
-	yes := map[string]any{question: "Memory on"}
+	yes := map[string]any{question: "acme-brain on"}
 	with := func(edit func(m map[string]any)) map[string]any {
 		m := exact()
 		edit(m)
@@ -94,10 +115,11 @@ func TestDialogOptIn(t *testing.T) {
 		"accepted":         {call: exact(), on: true},
 		"last time on":     {call: input(&memoryBrand, map[string]int{Memory: stateOffLastOn}), on: true},
 		"re-asked on now":  {call: input(&memoryBrand, map[string]int{Memory: stateOn}), on: true},
-		"left as is":       {call: exact(), answers: map[string]any{question: "Leave as is"}},
-		"on and leave":     {call: exact(), answers: map[string]any{question: "Memory on, Leave as is"}},
-		"always alone":     {call: exact(), answers: map[string]any{question: "Always on"}},
-		"typed other text": {call: exact(), answers: map[string]any{question: "Memory on, but only today"}},
+		"left as is":       {call: exact(), answers: map[string]any{question: "Not now"}},
+		"on and leave":     {call: exact(), answers: map[string]any{question: "acme-brain on, Not now"}},
+		"always alone":     {call: exact(), answers: map[string]any{question: "Always on"}, on: true},
+		"always and leave": {call: exact(), answers: map[string]any{question: "Always on, Not now"}},
+		"typed other text": {call: exact(), answers: map[string]any{question: "acme-brain on, but only today"}},
 		"no answer":        {call: exact(), answers: map[string]any{}},
 		"hook answered":    {call: exact(), source: "hook"},
 		"bare user source": {call: exact(), source: "user"},
@@ -134,9 +156,10 @@ func TestDialogOptIn(t *testing.T) {
 			t.Errorf("%s: on %v asked %v; want on %v, asked", name, got, asked, c.on)
 		}
 	}
+	quoted := questionText(&memoryBrand, []string{Memory})
 	fetched := record(t, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{
-		map[string]any{"type": "tool_result", "tool_use_id": "f1", "content": "doc quoting " + question}}},
-		"toolUseResult": []any{map[string]any{"type": "text", "text": question}}})
+		map[string]any{"type": "tool_result", "tool_use_id": "f1", "content": "doc quoting " + quoted}}},
+		"toolUseResult": []any{map[string]any{"type": "text", "text": quoted}}})
 	var logs bytes.Buffer
 	logger.SetOutput(&logs)
 	t.Cleanup(func() { logger.SetOutput(os.Stderr) })
@@ -179,7 +202,7 @@ func askText(t *testing.T, b *config.Brand, prompt, path string) string {
 func TestAsk(t *testing.T) {
 	isolate(t)
 	text := askText(t, &memoryBrand, "hello", transcript(t, typed(t, "human", "hello")))
-	if !strings.Contains(text, askTool) || !strings.Contains(text, question) || !strings.Contains(text, "Off now. Read and write") {
+	if !strings.Contains(text, askTool) || !strings.Contains(text, questionText(&memoryBrand, []string{Memory})) || !strings.Contains(text, "Off now. Read and write") {
 		t.Fatalf("Ask = %q; want the dialog instruction", text)
 	}
 	asked := transcript(t, askLine(t, "a1", exact()))
@@ -203,11 +226,11 @@ func TestAsk(t *testing.T) {
 // A write request asks again, showing current settings.
 func TestAskAgainOnWrite(t *testing.T) {
 	isolate(t)
-	fam := knowledgeBrand
-	fam.ConsentPlugins = map[string]string{Memory: "acme-brain", Knowledge: "acme-knowledge"}
+	fam := familyBrand
 	first := input(&fam, nil)
-	memOn := map[string]any{question: "Memory on"}
+	memOn := map[string]any{question: "acme-brain on"}
 	path := transcript(t, askLine(t, "a1", first), answerLine(t, "a1", "user_temporary", first, memOn))
+	Register(&memoryBrand, path)
 	if text := askText(t, &fam, "what is in the brain?", path); text != "" {
 		t.Errorf("read prompt: Ask = %q; want none", text)
 	}
@@ -217,26 +240,87 @@ func TestAskAgainOnWrite(t *testing.T) {
 	}
 	again := input(&fam, map[string]int{Memory: stateOn})
 	path = transcript(t, askLine(t, "a1", first), answerLine(t, "a1", "user_temporary", first, memOn),
-		askLine(t, "a2", again), answerLine(t, "a2", "user_temporary", again, map[string]any{question: "Brain writes on"}))
+		askLine(t, "a2", again), answerLine(t, "a2", "user_temporary", again, map[string]any{question: "acme-knowledge on"}))
 	if off, err := Off(&fam, path); err != nil || off {
 		t.Errorf("after re-ask: Off = %v, %v; want on", off, err)
 	}
 }
 
 func TestAccepted(t *testing.T) {
-	for answer, want := range map[string]bool{"Brain writes on": true, "Memory on, Brain writes on, Always on": true, "Brain writes on, Leave as is": false, "Always on": false, "Memory on": false} {
-		if got := acceptedFor(Knowledge, choice(map[string]any{question: answer})); got != want {
+	fam := familyBrand
+	both := []string{Memory, Knowledge}
+	for answer, want := range map[string]bool{"acme-knowledge on": true, "acme-brain on, acme-knowledge on, Always on": true, "acme-knowledge on, Not now": false, "Always on": true, "acme-brain on, Always on": false, "Always on, Not now": false, "acme-brain on": false} {
+		if got := acceptedFor(&fam, Knowledge, both, strings.Split(answer, ", ")); got != want {
 			t.Errorf("acceptedFor(%q) = %v, want %v", answer, got, want)
 		}
 	}
-	fam := knowledgeBrand
-	fam.ConsentPlugins = map[string]string{Knowledge: "acme-knowledge", Memory: "acme-brain"}
-	opts := ask(&fam, nil).Options
+	// Always on alone covers offered stores only.
+	if acceptedFor(&fam, Knowledge, []string{Memory}, []string{"Always on"}) {
+		t.Error("Always on turned on a store the question did not offer")
+	}
+	opts := ask(&fam, both, nil).Options
 	labels := make([]string, 0, len(opts))
 	for _, o := range opts {
 		labels = append(labels, o.Label)
 	}
-	if got := strings.Join(labels, ", "); got != "Memory on, Brain writes on, Always on, Leave as is" {
+	if got := strings.Join(labels, ", "); got != "acme-brain on, acme-knowledge on, Always on, Not now" {
 		t.Errorf("family options = %s", got)
+	}
+	if got := ask(&fam, both, nil).Question; got != "acme-brain and acme-knowledge opt-in: what should be on for this session?" {
+		t.Errorf("family question = %q", got)
+	}
+}
+
+// The question offers the family's plugins this session loaded.
+func TestOfferedFollowsSession(t *testing.T) {
+	home := isolate(t)
+	fam := familyBrand
+	offers := func(path string) string {
+		t.Helper()
+		v, err := Read(&fam, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(v.offered(), ",")
+	}
+	path := transcript(t)
+	if got := offers(path); got != Knowledge {
+		t.Errorf("sibling not loaded: offered %s, want knowledge only", got)
+	}
+	Register(&memoryBrand, path)
+	if got := offers(path); got != Memory+","+Knowledge {
+		t.Errorf("sibling loaded: offered %s, want both", got)
+	}
+	if got := offers(filepath.Join(t.TempDir(), "other.jsonl")); got != Knowledge {
+		t.Errorf("another session: offered %s, want knowledge only", got)
+	}
+	if got := offers(""); got != Memory+","+Knowledge {
+		t.Errorf("unidentified session: offered %s, want the family", got)
+	}
+	sessions := filepath.Join(home, ".demarkus", sessionsRel)
+	old := filepath.Join(sessions, "old-session")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := time.Now().Add(-2 * sessionTTL)
+	if err := os.Chtimes(old, stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	Register(&knowledgeBrand, path)
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stale session kept: %v", err)
+	}
+	if got := offers(path); got != Memory+","+Knowledge {
+		t.Errorf("after prune: offered %s, want both", got)
+	}
+	// An answer to the knowledge-only question counts.
+	only := generic(map[string]any{"questions": []askQuestion{ask(&fam, []string{Knowledge}, nil)}})
+	answered := transcript(t, askLine(t, "k1", only), answerLine(t, "k1", "user_temporary", only, map[string]any{question: "acme-knowledge on"}))
+	if off, err := Off(&fam, answered); err != nil || off {
+		t.Errorf("knowledge-only question answered: Off = %v, %v; want on", off, err)
+	}
+	Register(&config.Brand{PluginName: "plain", Surface: Memory}, filepath.Join(t.TempDir(), "plain.jsonl"))
+	if entries, err := os.ReadDir(sessions); err != nil || len(entries) != 1 {
+		t.Errorf("non-consent brand registered: %d sessions, %v", len(entries), err)
 	}
 }

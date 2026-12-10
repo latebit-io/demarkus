@@ -94,28 +94,9 @@ func claim(dir string, ttl time.Duration, name string) bool {
 	return true
 }
 
-// sweepClaims removes claims last touched before cutoff. A failure is logged:
-// a leftover claim is an empty file the next sweep retries.
+// sweepClaims removes claims touched before cutoff; logs failures.
 func sweepClaims(dir string, cutoff time.Time) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err := config.Sweep(dir, cutoff); err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: sweep claims: "+err.Error())
-		return
-	}
-	for _, e := range entries {
-		info, err := e.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // another hook swept it
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: sweep claims: "+err.Error())
-			continue
-		}
-		if !info.ModTime().Before(cutoff) {
-			continue
-		}
-		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: sweep claims: "+err.Error())
-		}
 	}
 }

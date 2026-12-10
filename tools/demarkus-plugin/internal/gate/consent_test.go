@@ -42,7 +42,7 @@ func TestConsentMemory(t *testing.T) {
 	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
 	b := consentBrand(t, "acme-brain", "memory")
 	off := typedTranscript(t, "memory on")
-	on := consenttest.Answered(t, &b, "Memory on")
+	on := consenttest.Answered(t, &b, "acme-brain on")
 
 	for _, verb := range []string{"fetch", "lookup", "publish", "append"} {
 		d := Consent(&Input{ToolName: "mcp__demarkus-memory__mark_" + verb, ToolInput: consentPublish, TranscriptPath: off})
@@ -89,7 +89,7 @@ func TestConsentKnowledge(t *testing.T) {
 			t.Errorf("read-only %s blocked: %s", name, d.Reason)
 		}
 	}
-	on := consenttest.Answered(t, &b, "Brain writes on")
+	on := consenttest.Answered(t, &b, "acme-knowledge on")
 	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_append", ToolInput: map[string]any{"url": "mark://w/x.md", "body": "x"}, TranscriptPath: on}); d.Decision == "block" {
 		t.Errorf("writes on, append blocked: %s", d.Reason)
 	}

@@ -28,7 +28,7 @@ func TestMemoryNudgesWaitForConsent(t *testing.T) {
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	off := transcript("memory on")
-	on := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "Memory on")
+	on := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "acme-brain on")
 	recall := func(path string) *Input {
 		return &Input{Event: "recall", Surface: "memory", Prompt: "did we decide on the cache format?", TranscriptPath: path}
 	}
