@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent/consenttest"
 )
 
@@ -182,5 +183,36 @@ func TestConsentUnknownServer(t *testing.T) {
 		if d := Consent(in); d.Decision == "block" {
 			t.Errorf("%s blocked: %s", name, d.Reason)
 		}
+	}
+}
+
+func TestConsentCursorChat(t *testing.T) {
+	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
+	b := consentBrand(t, "acme-brain", "memory")
+	t.Setenv("CURSOR_PROJECT_DIR", t.TempDir())
+	const chat = "8a07d1d8-0996-42cc-aa91-1e688e8c58fa"
+	call := func(server, tool string) Decision {
+		return Consent(&Input{ToolName: tool, McpServerName: server, ToolInput: consentPublish, ConversationID: chat, GenerationID: "g1"})
+	}
+	for _, server := range []string{"demarkus-memory", "plugin-acme-brain-memory"} {
+		d := call(server, "mark_fetch")
+		if d.Decision != "block" || !strings.Contains(d.Reason, "acme-brain memory is off for this chat") || !strings.Contains(d.Reason, "Ask the user exactly this, alone in your message, then stop and wait: acme-brain opt-in:") {
+			t.Errorf("%s before opt-in = %q (%s); want block with the question, all this turn", server, d.Decision, d.Reason)
+		}
+	}
+	later := Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: chat, GenerationID: "g2"})
+	if later.Decision != "block" || !strings.Contains(later.Reason, "already asked in this chat") || strings.Contains(later.Reason, "acme-brain opt-in:") {
+		t.Errorf("a later turn's refusal = %q (%s); want block, no re-ask", later.Decision, later.Reason)
+	}
+	if err := consent.Prompt(&b, &consent.ChatPrompt{Chat: chat, Transcript: consenttest.CursorAsked(t, &b), Text: "yes"}); err != nil {
+		t.Fatalf("yes: %v", err)
+	}
+	for _, tool := range []string{"mark_fetch", "mark_publish"} {
+		if d := call("demarkus-memory", tool); d.Decision == "block" {
+			t.Errorf("%s after yes blocked: %s", tool, d.Reason)
+		}
+	}
+	if d := Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: "../x"}); d.Decision != "block" || !strings.Contains(d.Reason, "consent unchecked") {
+		t.Errorf("bad chat id = %q (%s); want unchecked block", d.Decision, d.Reason)
 	}
 }

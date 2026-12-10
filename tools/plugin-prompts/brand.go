@@ -166,7 +166,7 @@ func validateBrands(spec *manifest) error {
 		if !slices.Contains(taintLevels, b.TaintStrictness) {
 			return fmt.Errorf("brand %q: taint_strictness %q must be ask, warn, quiet or off", b.Name, b.TaintStrictness)
 		}
-		if err := validateConsent(b, base); err != nil {
+		if err := validateConsent(b); err != nil {
 			return err
 		}
 		if err := validateBrandIdentity(b); err != nil {
@@ -222,15 +222,10 @@ func validateSiblings(brands []brand, targets map[string]*target, byPlugin map[s
 	return nil
 }
 
-// validateConsent checks consent_mode's value and base harness.
-func validateConsent(b *brand, base *target) error {
-	switch {
-	case b.ConsentMode == "":
-		return nil
-	case b.ConsentMode != consentOptIn:
+// validateConsent checks consent_mode's value.
+func validateConsent(b *brand) error {
+	if b.ConsentMode != "" && b.ConsentMode != consentOptIn {
 		return fmt.Errorf("brand %q: consent_mode %q must be %q or unset", b.Name, b.ConsentMode, consentOptIn)
-	case base.Harness != "claude":
-		return fmt.Errorf("brand %q: consent_mode needs a claude base (base %q is %s)", b.Name, b.Base, base.Harness)
 	}
 	return nil
 }
@@ -351,7 +346,11 @@ func brandArtifacts(root string, b *brand, base, t *target) ([]artifact, error) 
 	if b.ConsentMode != "" {
 		names.ConsentMode, names.Surface, names.MCPServerKey = b.ConsentMode, base.Surface, b.MCPServerKey
 		names.ConsentPlugins = consentFamily(b, base)
-		if pluginJSON, err = addConsentHook(pluginJSON, base.Surface); err != nil {
+		if base.Harness == "cursor" {
+			if err := addCursorConsentHooks(out, filepath.Join(outDir, cursorHooksFile), base.Surface); err != nil {
+				return nil, fmt.Errorf("brand %s: %s: %w", b.Name, cursorHooksFile, err)
+			}
+		} else if pluginJSON, err = addConsentHook(pluginJSON, base.Surface); err != nil {
 			return nil, fmt.Errorf("brand %s: %s: %w", b.Name, layout.Manifest, err)
 		}
 	}
@@ -426,6 +425,60 @@ func addConsentHook(raw []byte, surface string) ([]byte, error) {
 		return nil, fmt.Errorf("consent hooks: %w", err)
 	}
 	return []byte(text), nil
+}
+
+// cursorHooksFile is a Cursor plugin's hook manifest.
+var cursorHooksFile = filepath.Join("hooks", "hooks.json")
+
+// cursorReadMatcher is every memory tool, reads included.
+const cursorReadMatcher = "mark_"
+
+// addCursorConsentHooks adds the prompt question and the call check.
+func addCursorConsentHooks(out []artifact, path, surface string) error {
+	i := slices.IndexFunc(out, func(a artifact) bool { return a.Path == path })
+	if i < 0 {
+		return errors.New("not copied from the base")
+	}
+	var doc struct {
+		Hooks struct {
+			BeforeMCPExecution []struct {
+				Matcher string `json:"matcher"`
+			} `json:"beforeMCPExecution"`
+		} `json:"hooks"`
+	}
+	text := string(out[i].Content)
+	if err := json.Unmarshal(out[i].Content, &doc); err != nil {
+		return err
+	}
+	if len(doc.Hooks.BeforeMCPExecution) == 0 {
+		return errors.New("want a beforeMCPExecution list holding the gate")
+	}
+	matcher := doc.Hooks.BeforeMCPExecution[0].Matcher
+	if surface == "memory" {
+		matcher = cursorReadMatcher
+	}
+	quoted, err := json.Marshal(matcher)
+	if err != nil {
+		return err
+	}
+	for _, h := range []struct{ open, entry string }{
+		{`"beforeMCPExecution": [`, `
+      { "command": "./hooks/consent.sh", "matcher": ` + string(quoted) + `, "timeout": 20, "failClosed": true },`},
+		{`"hooks": {`, `
+    "beforeSubmitPrompt": [
+      { "command": "./hooks/consent-prompt.sh", "timeout": 20 }
+    ],`},
+	} {
+		if strings.Count(text, h.open) != 1 {
+			return fmt.Errorf("want one %s", h.open)
+		}
+		text = strings.Replace(text, h.open, h.open+h.entry, 1)
+	}
+	if err := json.Unmarshal([]byte(text), &doc); err != nil {
+		return fmt.Errorf("consent hooks: %w", err)
+	}
+	out[i].Content = []byte(text)
+	return nil
 }
 
 // brandNamesFile sits beside the static guidance; the binary reads it for
@@ -662,6 +715,15 @@ func consentReadme(b *brand, base *target) string {
 	state, knob := "memory is off (no reads, no writes)", "MEMORY"
 	if base.Surface == "knowledge" {
 		state, knob = "the knowledge system is read-only", "KNOWLEDGE"
+	}
+	if base.Harness == "cursor" {
+		return fmt.Sprintf(`
+Opt-in: in every chat %s until the user turns it on. The first
+refused call asks; the user replies yes (this chat), always (this
+project's later chats too) or no. A no holds for the chat.
+DEMARKUS_%s_CONSENT=on, or "on" in ~/.demarkus/plugin-%s.consent,
+turns it on for every chat.
+`, state, knob, strings.ToLower(knob))
 	}
 	return fmt.Sprintf(`
 Opt-in: at the start of every session %s. On the first

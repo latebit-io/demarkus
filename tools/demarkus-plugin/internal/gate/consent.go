@@ -25,7 +25,7 @@ func Consent(in *Input) Decision {
 	if !gated {
 		return allow()
 	}
-	v, err := consent.Read(&b, in.TranscriptPath)
+	v, err := consent.Open(&b, in.TranscriptPath, in.ConversationID)
 	if err != nil {
 		return unchecked(tool, err)
 	}
@@ -36,20 +36,23 @@ func Consent(in *Input) Decision {
 	if !off {
 		return allow()
 	}
-	ask, err := v.Question()
+	advice, err := v.Advice(in.GenerationID)
 	if err != nil {
 		return unchecked(tool, err)
 	}
-	note := ""
-	if kind == storeUnknown {
-		note = " (its server is not a known store, so it counts as one)"
-	}
-	tail := "Ask the user now: " + ask + ". Retry only if their answer turns it on; never work around it."
 	if b.Surface == consent.Memory {
-		return refused("%s memory is off for this session (opt-in), so %s was refused%s. %s", b.PluginName, tool, note, tail)
+		return refused("%s memory is off for this %s (opt-in), so %s was refused%s. %s", b.PluginName, v.Scope(), tool, note(kind), advice)
 	}
-	return refused("%s is read-only for this session (opt-in), so %s to %s was refused%s. %s",
-		b.PluginName, tool, urlOr(args, "the knowledge system"), note, tail)
+	return refused("%s is read-only for this %s (opt-in), so %s to %s was refused%s. %s",
+		b.PluginName, v.Scope(), tool, urlOr(args, "the knowledge system"), note(kind), advice)
+}
+
+// note explains a call counted as a store though unknown.
+func note(kind int) string {
+	if kind == storeUnknown {
+		return " (its server is not a known store, so it counts as one)"
+	}
+	return ""
 }
 
 func refused(format string, a ...any) Decision {

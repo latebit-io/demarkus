@@ -241,7 +241,7 @@ func TestAskAgainOnWrite(t *testing.T) {
 	again := input(&fam, map[string]int{Memory: stateOn})
 	path = transcript(t, askLine(t, "a1", first), answerLine(t, "a1", "user_temporary", first, memOn),
 		askLine(t, "a2", again), answerLine(t, "a2", "user_temporary", again, map[string]any{question: "acme-knowledge on"}))
-	if off, err := Off(&fam, path); err != nil || off {
+	if off, err := Off(&fam, path, ""); err != nil || off {
 		t.Errorf("after re-ask: Off = %v, %v; want on", off, err)
 	}
 }
@@ -316,7 +316,7 @@ func TestOfferedFollowsSession(t *testing.T) {
 	// An answer to the knowledge-only question counts.
 	only := generic(map[string]any{"questions": []askQuestion{ask(&fam, []string{Knowledge}, nil)}})
 	answered := transcript(t, askLine(t, "k1", only), answerLine(t, "k1", "user_temporary", only, map[string]any{question: "acme-knowledge on"}))
-	if off, err := Off(&fam, answered); err != nil || off {
+	if off, err := Off(&fam, answered, ""); err != nil || off {
 		t.Errorf("knowledge-only question answered: Off = %v, %v; want on", off, err)
 	}
 	// A store the asked question left out is still asked.

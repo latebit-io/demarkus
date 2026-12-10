@@ -160,3 +160,30 @@ func TestProjectDir(t *testing.T) {
 		t.Errorf("ProjectDir() = %q, want Cursor's first", got)
 	}
 }
+
+func TestArgs(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, url string
+		ok             bool
+	}{
+		{"object", `{"url":"/a.md"}`, "/a.md", true},
+		{"JSON text", `"{\"url\":\"/a.md\"}"`, "/a.md", true},
+		{"null", `null`, "", true},
+		{"empty text", `""`, "", true},
+		{"text not an object", `"oops"`, "", false},
+		{"array", `[1]`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var in struct {
+				A Args `json:"a"`
+			}
+			err := json.Unmarshal([]byte(`{"a":`+tc.raw+`}`), &in)
+			if (err == nil) != tc.ok {
+				t.Fatalf("err = %v, want ok %v", err, tc.ok)
+			}
+			if got, _ := in.A["url"].(string); got != tc.url {
+				t.Errorf("url = %q, want %q", got, tc.url)
+			}
+		})
+	}
+}

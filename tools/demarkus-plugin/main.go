@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/gate"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/guidance"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
@@ -264,15 +265,16 @@ func optInText(in *nudge.Input) (string, error) {
 	return "", nil
 }
 
-// hookTranscript is the transcript path the hook payload names.
-func hookTranscript(r io.Reader) string {
+// hookSession is the payload's transcript path and Cursor chat id.
+func hookSession(r io.Reader) (transcript, chat string) {
 	var payload struct {
 		TranscriptPath string `json:"transcript_path"`
+		ConversationID string `json:"conversation_id"`
 	}
 	if err := json.NewDecoder(r).Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: hook payload: "+err.Error())
 	}
-	return payload.TranscriptPath
+	return payload.TranscriptPath, payload.ConversationID
 }
 
 // cmdGuidance emits the session-start context for a surface. --format json
@@ -290,13 +292,13 @@ func cmdGuidance() {
 		return
 	}
 
-	var transcript string
+	var transcript, chat string
 	if *consentBrand {
-		transcript = hookTranscript(os.Stdin)
+		transcript, chat = hookSession(os.Stdin)
 	}
 	h, hooked := host.ForHook(*format)
 	out, err := guidance.Evaluate(guidance.Input{Surface: *surface, GuidanceFile: *guidanceFile, ProjectDir: *projectDir,
-		NoStatus: hooked && !h.ShowsStatus(), TranscriptPath: transcript})
+		NoStatus: hooked && !h.ShowsStatus(), TranscriptPath: transcript, Chat: chat})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: "+err.Error())
 		return
@@ -311,24 +313,25 @@ func cmdGuidance() {
 	printJSON(out)
 }
 
-// cmdGate reads a tool call (native {tool,input,cwd}, Claude, or Cursor hook
-// payload) from stdin and writes the decision in the adapter's --format shape.
-// FAILS OPEN on any internal error so a transient fault never blocks a write.
+// cmdGate prints stdin's gate decision; internal errors allow.
 func cmdGate() {
+	runGate(os.Args[2:], os.Stdin)
+}
+
+// runGate prints the decision in --format's shape; errors allow.
+func runGate(args []string, stdin io.Reader) {
 	fs := flag.NewFlagSet("gate", flag.ExitOnError)
 	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny/ask) | claude-post (warn) | cursor (permission; warn = allow + agent_message)")
 	fail := func(msg string) {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: "+msg+"; deferring")
-		if *format == "json" {
-			fmt.Println(`{"decision":"allow"}`)
-		}
+		emitDecision(gate.Decision{Decision: "allow"}, *format, &gate.Input{})
 	}
-	if err := fs.Parse(os.Args[2:]); err != nil {
+	if err := fs.Parse(args); err != nil {
 		fail("parse flags: " + err.Error())
 		return
 	}
 
-	raw, err := io.ReadAll(os.Stdin)
+	raw, err := io.ReadAll(stdin)
 	if err != nil {
 		fail(fmt.Sprintf("read stdin: %v", err))
 		return
@@ -358,15 +361,36 @@ func cmdConsent() {
 // runConsent prints stdin's consent decision; errors mean bad input.
 func runConsent(args []string, stdin io.Reader) error {
 	fs := flag.NewFlagSet("consent", flag.ContinueOnError)
-	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny)")
+	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny) | cursor (permission)")
+	event := fs.String("event", "tool", "tool: a tool call | prompt: a Cursor prompt (continue)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *event == "prompt" {
+		return consentPrompt(stdin)
 	}
 	var in gate.Input
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		return fmt.Errorf("parse input: %w", err)
 	}
 	emitDecision(gate.Consent(&in), *format, &in)
+	return nil
+}
+
+// consentPrompt records a Cursor prompt's reply; prompts always continue.
+func consentPrompt(stdin io.Reader) error {
+	var in consent.ChatPrompt
+	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
+		return fmt.Errorf("parse input: %w", err)
+	}
+	b, err := config.HookBrand()
+	if err == nil {
+		err = consent.Prompt(&b, &in)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] consent: reply not recorded: "+err.Error())
+	}
+	printJSON(map[string]any{"continue": true})
 	return nil
 }
 

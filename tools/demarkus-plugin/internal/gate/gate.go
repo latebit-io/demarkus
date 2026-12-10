@@ -33,14 +33,18 @@ type Input struct {
 	Input map[string]any `json:"input"`
 	Cwd   string         `json:"cwd"`
 	// Claude and Cursor hook payload fields (used when Tool/Input are absent).
-	ToolName  string         `json:"tool_name"`
-	ToolInput map[string]any `json:"tool_input"`
+	ToolName  string    `json:"tool_name"`
+	ToolInput host.Args `json:"tool_input"`
 	// Cursor reports the server apart from the tool and the project as
 	// workspace_roots instead of cwd.
 	McpServerName  string   `json:"mcp_server_name"`
 	WorkspaceRoots []string `json:"workspace_roots"`
 	// TranscriptPath is Claude's session JSONL, scanned for untrusted reads.
 	TranscriptPath string `json:"transcript_path"`
+	// ConversationID is Cursor's chat, the consent key there.
+	ConversationID string `json:"conversation_id"`
+	// GenerationID is the Cursor prompt this call serves.
+	GenerationID string `json:"generation_id"`
 	// ToolUseID is Claude's id of the call, the same for every hook on it.
 	ToolUseID string `json:"tool_use_id"`
 	// SessionID is Claude's session, the scope of a warning shown once.

@@ -38,14 +38,16 @@ type Input struct {
 	// Claude hook payload fields (used when Tool/Input are absent) so an adapter
 	// can pipe the raw Claude payload verbatim. UserPromptSubmit carries `prompt`
 	// (already mapped above); PostToolUse carries tool_name/tool_input.
-	ToolName  string         `json:"tool_name"`
-	ToolInput map[string]any `json:"tool_input"`
+	ToolName  string    `json:"tool_name"`
+	ToolInput host.Args `json:"tool_input"`
 	// ToolResponse is Claude's PostToolUse result, read for dialog answers.
 	ToolResponse Response `json:"tool_response"`
 	// ToolUseID names the answered call; may be empty.
 	ToolUseID string `json:"tool_use_id"`
 	// Cursor reports the MCP server apart from the tool name.
 	McpServerName string `json:"mcp_server_name"`
+	// ConversationID is Cursor's chat, the consent key there.
+	ConversationID string `json:"conversation_id"`
 	// Claude Stop payload, piped raw by the Stop adapter.
 	SessionID      string `json:"session_id"`
 	TranscriptPath string `json:"transcript_path"`
@@ -150,7 +152,7 @@ func memoryOff(in *Input) bool {
 	if b.Surface != consent.Memory {
 		return false
 	}
-	off, err := consent.Off(&b, in.TranscriptPath)
+	off, err := consent.Off(&b, in.TranscriptPath, in.ConversationID)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: consent: "+err.Error())
 	}
