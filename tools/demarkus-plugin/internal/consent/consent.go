@@ -4,6 +4,8 @@ package consent
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -80,22 +82,75 @@ func setting(name string) (string, error) {
 	return config.Knob("", settingFile(name, slug))
 }
 
-// remember claims queued answer id, then saves its setting.
-func remember(b *config.Brand, id string, p *pending) error {
+// lockSetting runs fn holding a project setting's lock.
+func lockSetting(name, slug string, fn func() error) error {
 	h, err := config.Home()
 	if err != nil {
 		return err
 	}
-	file := settingFile(b.Surface, p.Project)
-	path := filepath.Join(h, pendingRel(b), id+".json")
-	return lockdir.WithLock(filepath.Join(h, file+".lock"), 100, 20*time.Millisecond, func() error {
+	return lockdir.WithLock(filepath.Join(h, settingFile(name, slug)+".lock"), 100, 20*time.Millisecond, fn)
+}
+
+// stateFile holds the epoch of ~/.demarkus/consent/<name>/<slug>.
+func stateFile(name, slug string) string { return filepath.Join("consent", "state", name, slug) }
+
+// settingState is a setting as this package left it.
+type settingState struct {
+	Epoch string `json:"epoch"` // renewed when the setting changes elsewhere
+	Value string `json:"value"` // setting value last seen or saved
+}
+
+// current returns setting state, renewing epoch; caller holds lock.
+func current(name, slug string) (settingState, error) {
+	cur, err := config.Knob("", settingFile(name, slug))
+	if err != nil {
+		return settingState{}, err
+	}
+	raw, err := config.Knob("", stateFile(name, slug))
+	if err != nil {
+		return settingState{}, err
+	}
+	var st settingState
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			logf("setting state unread, renewed: %v", err)
+			st = settingState{}
+		}
+	}
+	if st.Epoch != "" && st.Value == cur {
+		return st, nil
+	}
+	if st.Epoch != "" {
+		logf("%s setting changed elsewhere: earlier queued answers dropped", name)
+	}
+	st = settingState{Epoch: rand.Text(), Value: cur}
+	return st, writeState(name, slug, st)
+}
+
+// writeState saves the setting's state.
+func writeState(name, slug string, st settingState) error {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	return config.SetKnob(stateFile(name, slug), string(raw))
+}
+
+// remember claims queued answer id, then saves its setting.
+func remember(b *config.Brand, id string, p *pending) error {
+	dir, err := pendingDir(b)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, id+".json")
+	return lockSetting(b.Surface, p.Project, func() error {
 		if err := os.Remove(path); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil // settled or dropped already
 			}
 			return err
 		}
-		err := save(file, p)
+		err := save(b.Surface, p)
 		if err == nil {
 			return nil
 		}
@@ -106,25 +161,33 @@ func remember(b *config.Brand, id string, p *pending) error {
 	})
 }
 
-// save writes the setting p leaves at file.
-func save(file string, p *pending) error {
-	cur, err := config.Knob("", file)
+// save writes p's setting within its epoch; caller holds lock.
+func save(name string, p *pending) error {
+	st, err := current(name, p.Project)
 	if err != nil {
 		return err
 	}
+	if st.Epoch != p.Epoch {
+		logf("queued answer dropped: its setting changed or was deleted since")
+		return nil
+	}
 	v := settingOff
 	switch {
-	case p.Prior != "" && cur == "", p.Prior == settingAlways && cur != settingAlways:
-		logf("queued answer dropped: its setting was deleted since")
-		return nil
 	case p.Always:
 		v = settingAlways
-	case cur == settingAlways:
+	case st.Value == settingAlways:
 		return nil
 	case p.On:
 		v = settingOn
 	}
-	return config.SetKnob(file, v)
+	if err := config.SetKnob(settingFile(name, p.Project), v); err != nil {
+		return err
+	}
+	st.Value = v
+	if err := writeState(name, p.Project, st); err != nil {
+		logf("setting saved, its state not: %v", err)
+	}
+	return nil
 }
 
 // logger writes consent logs to stderr; tests redirect it.

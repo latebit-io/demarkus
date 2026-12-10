@@ -13,14 +13,14 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 )
 
-// pendingTTL drops a queued answer never recorded or saved.
+// pendingTTL drops a queued answer not saved in time.
 const pendingTTL = 24 * time.Hour
 
 // pending is a dialog answer awaiting the transcript's user record.
 type pending struct {
 	Transcript string   `json:"transcript"`
 	Project    string   `json:"project"`
-	Prior      string   `json:"prior"` // setting when queued
+	Epoch      string   `json:"epoch"` // setting epoch when queued
 	Checked    []string `json:"checked"`
 	On         bool     `json:"on"`
 	Always     bool     `json:"always"`
@@ -39,17 +39,21 @@ func pendingDir(b *config.Brand) (string, error) {
 	return filepath.Join(h, pendingRel(b)), nil
 }
 
-// queue stores p until the transcript confirms it.
+// queue stores p, stamped with its setting's epoch, until confirmed.
 func queue(b *config.Brand, id string, p *pending) error {
 	slug, err := projectSlug()
 	if err != nil {
 		return err
 	}
 	p.Project = slug
-	if p.Prior, err = config.Knob("", settingFile(b.Surface, slug)); err != nil {
-		return err
-	}
-	return store(b, id, p)
+	return lockSetting(b.Surface, slug, func() error {
+		st, err := current(b.Surface, slug)
+		if err != nil {
+			return err
+		}
+		p.Epoch = st.Epoch
+		return store(b, id, p)
+	})
 }
 
 // store writes p as queued answer id.
@@ -119,33 +123,26 @@ func load(id, path string) (queuedAnswer, bool) {
 // settleOne applies or drops one queued answer.
 func settleOne(v *View, r *queuedAnswer) {
 	st, id, p := v.st, r.id, &r.p
+	if expired(p) {
+		logf("queued answer %s dropped: not saved within a day", id)
+		drop(r.path)
+		return
+	}
 	if p.Transcript != v.transcript {
 		var err error
 		if st, err = scan(v.b, p.Transcript); err != nil {
 			logf("queued answer %s: transcript unread: %v", id, err)
-			if expired(p) {
-				drop(r.path)
-			}
 			return
 		}
 	}
 	checked, answered := st.answers[id]
 	switch {
 	case answered && slices.Equal(checked, p.Checked):
-		err := remember(v.b, id, p)
-		switch {
-		case err == nil:
-		case expired(p):
-			logf("queued answer %s dropped: not saved: %v", id, err)
-			drop(r.path)
-		default:
+		if err := remember(v.b, id, p); err != nil {
 			logf("queued answer %s not saved: %v", id, err)
 		}
 	case answered || st.resolved[id]:
 		logf("queued answer %s dropped: not the user's recorded answer", id)
-		drop(r.path)
-	case expired(p):
-		logf("queued answer %s dropped: never recorded", id)
 		drop(r.path)
 	}
 }

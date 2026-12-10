@@ -303,6 +303,84 @@ func TestAlwaysOnWithdrawn(t *testing.T) {
 	}
 }
 
+// pendingAnswer queues a user's answer whose record is still unwritten.
+func pendingAnswer(t *testing.T, id, labels string) (record func()) {
+	t.Helper()
+	in := exact()
+	path := transcript(t, askLine(t, id, in))
+	if _, _, err := Apply(&memoryBrand, path, id, respond(in, labels)); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		appendLine(t, path, answerLine(t, id, "user_temporary", in, map[string]any{question: labels}))
+		settleNow(t, &memoryBrand, path)
+	}
+}
+
+// Withdrawal drops grants queued before it, whatever the setting holds.
+func TestWithdrawalDropsEarlierGrants(t *testing.T) {
+	home := isolate(t)
+	file := inProject(t, home, "acme-app")
+	recordA := pendingAnswer(t, "a1", "Memory on, Always on")
+	answer(t, &memoryBrand, "b1", "Memory on, Always on")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	recordA()
+	if got := readSetting(t, file); got != "" {
+		t.Errorf("grant queued before withdrawal saved %q", got)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 0 {
+		t.Errorf("withdrawn grant still queued %v", q)
+	}
+	if off, err := Off(&memoryBrand, transcript(t)); err != nil || !off {
+		t.Errorf("next session: Off = %v, %v; want off", off, err)
+	}
+	// Without a withdrawal, a later save keeps the earlier grant.
+	recordA = pendingAnswer(t, "a2", "Memory on, Always on")
+	answer(t, &memoryBrand, "b2", "Leave as is")
+	if got := readSetting(t, file); got != settingOff {
+		t.Fatalf("setting = %q, want off", got)
+	}
+	recordA()
+	if got := readSetting(t, file); got != settingAlways {
+		t.Errorf("earlier grant, no withdrawal: %q, want always", got)
+	}
+	// Lost setting state drops queued grants.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	recordA = pendingAnswer(t, "a3", "Memory on, Always on")
+	if err := os.RemoveAll(filepath.Join(home, ".demarkus", "consent", "state")); err != nil {
+		t.Fatal(err)
+	}
+	recordA()
+	if got := readSetting(t, file); got != "" {
+		t.Errorf("grant queued before state loss saved %q", got)
+	}
+}
+
+// A recorded answer older than a day is dropped unsaved.
+func TestSettleDropsExpiredAnswer(t *testing.T) {
+	home := isolate(t)
+	file := inProject(t, home, "acme-app")
+	in := exact()
+	labels := "Memory on, Always on"
+	path := transcript(t, askLine(t, "a1", in))
+	if _, _, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil {
+		t.Fatal(err)
+	}
+	age(t, &memoryBrand, "a1")
+	appendLine(t, path, answerLine(t, "a1", "user_temporary", in, map[string]any{question: labels}))
+	settleNow(t, &memoryBrand, path)
+	if got := readSetting(t, file); got != "" {
+		t.Errorf("day-old answer saved %q", got)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 0 {
+		t.Errorf("day-old answer still queued %v", q)
+	}
+}
+
 // Apply queues only Claude Code's result for the exact question.
 func TestApplyNeedsTrustedResponse(t *testing.T) {
 	home := isolate(t)
@@ -400,8 +478,8 @@ func TestRememberLocked(t *testing.T) {
 		errs := make(chan error, 8)
 		for i := range 8 {
 			id := "r" + strconv.Itoa(i)
-			p := pending{Project: "acme-app", On: i%2 == 0, Always: i == 3}
-			if err := store(&memoryBrand, id, &p); err != nil {
+			p := pending{On: i%2 == 0, Always: i == 3}
+			if err := queue(&memoryBrand, id, &p); err != nil {
 				t.Fatal(err)
 			}
 			wg.Go(func() { errs <- remember(&memoryBrand, id, &p) })
