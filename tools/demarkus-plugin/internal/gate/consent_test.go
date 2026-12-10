@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,5 +215,25 @@ func TestConsentCursorChat(t *testing.T) {
 	}
 	if d := Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: "../x"}); d.Decision != "block" || !strings.Contains(d.Reason, "consent unchecked") {
 		t.Errorf("bad chat id = %q (%s); want unchecked block", d.Decision, d.Reason)
+	}
+}
+
+func TestConsentCursorUnsavedAlways(t *testing.T) {
+	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
+	b := consentBrand(t, "acme-brain", "memory")
+	t.Setenv("CURSOR_PROJECT_DIR", "")
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	const chat = "8a07d1d8-0996-42cc-aa91-1e688e8c58fb"
+	if err := consent.Prompt(&b, &consent.ChatPrompt{Chat: chat, Transcript: consenttest.CursorAsked(t, &b), Text: "always"}); !errors.Is(err, consent.ErrChatOnly) {
+		t.Fatalf("always without a project: %v; want ErrChatOnly", err)
+	}
+	call := func() Decision {
+		return Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: chat, GenerationID: "g1"})
+	}
+	if d := call(); d.Decision != "warn" || !strings.Contains(d.Reason, "covers this chat only") {
+		t.Errorf("first call = %q (%s); want warn with the notice", d.Decision, d.Reason)
+	}
+	if d := call(); d.Decision != "allow" {
+		t.Errorf("second call = %q (%s); want allow", d.Decision, d.Reason)
 	}
 }

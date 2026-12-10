@@ -35,7 +35,7 @@ const (
 type chatRecord struct {
 	States  map[string]string `json:"states,omitempty"`  // on or off
 	Asked   map[string]string `json:"asked,omitempty"`   // generation whose refusal asked
-	Pending map[string]bool   `json:"pending,omitempty"` // always answers not yet saved
+	Unsaved map[string]bool   `json:"unsaved,omitempty"` // always answers whose project save failed
 }
 
 // chatPath is chat id's record under ~/.demarkus.
@@ -157,52 +157,65 @@ func replyWord(prompt string) string {
 	return ""
 }
 
-// answer records word for store s; an always awaits saving.
+// answer records word for store s.
 func (r *chatRecord) answer(s, word string) {
 	r.States[s] = chatOff
 	if word != replyNo {
 		r.States[s] = chatOn
 	}
-	if word == replyAlways {
-		if r.Pending == nil {
-			r.Pending = map[string]bool{}
-		}
-		r.Pending[s] = true
-	}
 }
 
-// saveAnswer saves word's project setting; an unsaved always stays pending.
+// saveAnswer saves word's project setting; flags an unsaved always.
 func saveAnswer(chat, s, word string) error {
 	err := saveSetting(s, word != replyNo, word == replyAlways)
 	switch {
-	case word != replyAlways:
-		if err != nil {
-			logf("%s project setting not saved: %v", s, err)
-		}
+	case err == nil:
 		return nil
-	case err != nil:
-		return fmt.Errorf("consent: %s always is on for this chat only, saved later: %w", s, err)
+	case word != replyAlways:
+		logf("%s project setting not saved: %v", s, err)
+		return nil
 	}
-	return withChat(chat, func(r *chatRecord) (bool, error) {
-		changed := r.Pending[s]
-		delete(r.Pending, s)
-		return changed, nil
+	ferr := withChat(chat, func(r *chatRecord) (bool, error) {
+		if r.Unsaved == nil {
+			r.Unsaved = map[string]bool{}
+		}
+		r.Unsaved[s] = true
+		return true, nil
 	})
+	return errors.Join(fmt.Errorf("consent: %s %w: %w", s, ErrChatOnly, err), ferr)
 }
 
-// UnsavedAlways retries a pending always; its notice when still unsaved.
+// ErrChatOnly marks an always saved for its chat only.
+var ErrChatOnly = errors.New("always is on for this chat only")
+
+// UnsavedAlways returns an unsaved always's notice once, unless otherwise on.
 func (v *View) UnsavedAlways() string {
 	s := v.b.Surface
-	if v.rec == nil || !v.rec.Pending[s] {
+	if v.rec == nil || !v.rec.Unsaved[s] {
 		return ""
 	}
-	err := saveAnswer(v.chat, s, replyAlways)
-	if err == nil {
+	on, err := always(s)
+	if err != nil {
+		logf("%s always unchecked: %v", s, err)
+	}
+	told := false
+	err = withChat(v.chat, func(r *chatRecord) (bool, error) {
+		told = r.Unsaved[s]
+		delete(r.Unsaved, s)
+		return told, nil
+	})
+	if err != nil {
+		logf("unsaved always notice not cleared: %v", err)
+		told = true
+	}
+	if !told || on {
 		return ""
 	}
-	logf("%v", err)
-	return "The user's always is not saved yet: it covers this chat only, and this project's next chats ask again. Tell the user once."
+	return unsavedAlways
 }
+
+// unsavedAlways tells the agent an always covers this chat only.
+const unsavedAlways = "The user's always was not saved for this project: it covers this chat only, and a new chat asks again. Tell the user."
 
 // transcriptTail bounds how much transcript a prompt reads.
 const transcriptTail = 512 << 10

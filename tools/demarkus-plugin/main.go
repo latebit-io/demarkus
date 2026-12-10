@@ -389,7 +389,10 @@ func consentPrompt(stdin io.Reader) error {
 	if err == nil {
 		err = consent.Prompt(&b, &in)
 	}
-	if err != nil {
+	switch {
+	case errors.Is(err, consent.ErrChatOnly):
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] "+err.Error())
+	case err != nil:
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] consent: reply not recorded: "+err.Error())
 	}
 	printJSON(map[string]any{"continue": true})

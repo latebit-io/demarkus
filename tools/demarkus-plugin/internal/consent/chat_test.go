@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -339,9 +340,10 @@ func TestChatAlwaysUnsaved(t *testing.T) {
 	b := memoryBrand
 	log := newChatLog(t)
 	log.turn("hi", memoryQ)
-	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); err == nil || !strings.Contains(err.Error(), "this chat only") {
-		t.Errorf("unsaved always: err %v; want this chat only", err)
+	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); !errors.Is(err, ErrChatOnly) {
+		t.Errorf("unsaved always: err %v; want ErrChatOnly", err)
 	}
+	slug := cursorProject(t)
 	if isOff(t, &b, chat1) {
 		t.Error("unsaved always left this chat off")
 	}
@@ -353,18 +355,79 @@ func TestChatAlwaysUnsaved(t *testing.T) {
 		}
 		return v.UnsavedAlways()
 	}
-	if got := unsaved(); !strings.Contains(got, "covers this chat only") {
-		t.Errorf("notice while unsaved = %q", got)
+	if err := saveSetting(Memory, false, false); err != nil {
+		t.Fatal(err)
 	}
-	slug := cursorProject(t)
+	if got := unsaved(); got != unsavedAlways {
+		t.Errorf("first notice = %q", got)
+	}
 	if got := unsaved(); got != "" {
-		t.Errorf("notice once saved = %q", got)
+		t.Errorf("second notice = %q, want none", got)
 	}
-	if v, err := config.Knob("", settingFile(Memory, slug)); err != nil || v != settingAlways {
-		t.Errorf("retried setting = %q, %v; want always", v, err)
+	if v, err := config.Knob("", settingFile(Memory, slug)); err != nil || v != settingOff {
+		t.Errorf("setting changed after the answer = %q, %v; want off kept", v, err)
 	}
-	if rec, err := loadChat(chat1); err != nil || len(rec.Pending) != 0 {
-		t.Errorf("pending after save = %v, %v", rec.Pending, err)
+	if isOff(t, &b, chat1) {
+		t.Error("unsaved always turned this chat off")
+	}
+}
+
+// flagUnsaved marks store s's always unsaved in chat.
+func flagUnsaved(t *testing.T, chat, s string) {
+	t.Helper()
+	err := withChat(chat, func(r *chatRecord) (bool, error) {
+		r.States[s] = chatOn
+		r.Unsaved = map[string]bool{s: true}
+		return true, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChatUnsavedAlwaysOnce(t *testing.T) {
+	isolate(t)
+	cursorProject(t)
+	brain, know := siblings()
+	flagUnsaved(t, chat1, Knowledge)
+	view := func(b *config.Brand, chat string) *View {
+		t.Helper()
+		v, err := readChat(b, chat, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := view(&brain, chat1).UnsavedAlways(); got != "" {
+		t.Errorf("memory got knowledge's notice: %q", got)
+	}
+	views := make([]*View, 8)
+	for i := range views {
+		views[i] = view(&know, chat1)
+	}
+	var told atomic.Int32
+	var wg sync.WaitGroup
+	for _, v := range views {
+		wg.Go(func() {
+			if v.UnsavedAlways() == unsavedAlways {
+				told.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := told.Load(); n != 1 {
+		t.Errorf("concurrent calls told %d times, want 1", n)
+	}
+
+	flagUnsaved(t, chat2, Memory)
+	if err := saveSetting(Memory, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := view(&brain, chat2).UnsavedAlways(); got != "" {
+		t.Errorf("notice after always saved elsewhere = %q", got)
+	}
+	if rec, err := loadChat(chat2); err != nil || len(rec.Unsaved) != 0 {
+		t.Errorf("flag kept after always saved elsewhere: %v, %v", rec.Unsaved, err)
 	}
 }
 
