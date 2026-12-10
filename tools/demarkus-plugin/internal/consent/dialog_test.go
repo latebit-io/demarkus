@@ -329,6 +329,13 @@ func TestOfferedFollowsSession(t *testing.T) {
 	if text := askText(t, &fam, "hello", declined); text != "" {
 		t.Errorf("knowledge already offered: Ask = %q; want none", text)
 	}
+	// A foreign title with the suffix asks nothing.
+	foreign := map[string]any{"questions": []any{map[string]any{"question": "acme-brain and Beta" + questionSuffix, "header": "Beta", "multiSelect": false,
+		"options": []any{map[string]any{"label": "Yes", "description": "y"}, map[string]any{"label": "No", "description": "n"}}}}}
+	other := transcript(t, askLine(t, "f1", foreign), answerLine(t, "f1", "user_temporary", foreign, map[string]any{question: "No"}))
+	if text := askText(t, &mem, "hello", other); !strings.Contains(text, "acme-brain on") {
+		t.Errorf("after a foreign question: Ask = %q; want the question", text)
+	}
 	for b, want := range map[*config.Brand]bool{&mem: false, &fam: true} {
 		if v, err := Read(b, declined); err != nil || v.Asked() != want {
 			t.Errorf("%s Asked = %v, %v; want %v", b.Surface, v.Asked(), err, want)

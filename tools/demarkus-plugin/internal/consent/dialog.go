@@ -140,6 +140,21 @@ func trusted(b *config.Brand, raw json.RawMessage) ([]string, bool) {
 	return offered, true
 }
 
+// titled is the stores an exact opt-in title names.
+func titled(b *config.Brand, text string) []string {
+	names := strings.Split(strings.TrimSuffix(text, questionSuffix), " and ")
+	var out []string
+	for _, s := range stores(b) {
+		if slices.Contains(names, family(b)[s]) {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 || questionText(b, out) != text {
+		return nil
+	}
+	return out
+}
+
 // questionOf is raw question's text; "" when unreadable.
 func questionOf(raw json.RawMessage) string {
 	var head struct {
@@ -366,12 +381,13 @@ func (st *state) call(b *config.Brand, id string, input json.RawMessage) {
 		return
 	}
 	for _, q := range qs {
-		if !strings.HasSuffix(questionOf(q), questionSuffix) {
+		text := questionOf(q)
+		if !strings.HasSuffix(text, questionSuffix) {
 			continue
 		}
 		offered, ok := trusted(b, q)
 		if !ok {
-			offered = stores(b) // untrusted: every store counts as asked
+			offered = titled(b, text)
 		}
 		for _, s := range offered {
 			st.asked[s] = true
