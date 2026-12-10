@@ -138,6 +138,14 @@ func TestChatReplyNeedsTheQuestionLastTurn(t *testing.T) {
 	if !isOff(t, &b, chat1) {
 		t.Error("yes to a message holding more than the question turned memory on")
 	}
+	log.said("user", "ok")
+	log.line(map[string]any{"role": "assistant", "message": map[string]any{"content": []map[string]any{
+		{"type": "text", "text": "Delete the 40 stale cache files? Reply yes."}, {"type": "text", "text": memoryQ}}}})
+	log.line(map[string]any{"type": "turn_ended", "status": "success"})
+	log.reply(chat1, "yes", &b)
+	if !isOff(t, &b, chat1) {
+		t.Error("yes to a two-part message ending in the question turned memory on")
+	}
 	log.turn("ok", memoryQ)
 	log.said("user", "what is that?")
 	log.said("assistant", "Delete the stale cache? (yes/no)")
@@ -330,6 +338,20 @@ func TestChatLongTranscript(t *testing.T) {
 	log.reply(chat1, "yes", &b)
 	if isOff(t, &b, chat1) {
 		t.Error("question after a long line not found")
+	}
+}
+
+func TestChatAlwaysSavedClearsUnsaved(t *testing.T) {
+	isolate(t)
+	cursorProject(t)
+	b := memoryBrand
+	log := newChatLog(t)
+	log.turn("hi", memoryQ)
+	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := loadChat(chat1); err != nil || rec.States[Memory] != chatOn || len(rec.Unsaved) != 0 {
+		t.Errorf("saved always: record %+v, %v; want on, nothing unsaved", rec, err)
 	}
 }
 

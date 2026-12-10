@@ -157,32 +157,39 @@ func replyWord(prompt string) string {
 	return ""
 }
 
-// answer records word for store s.
+// answer records word for s; marks an always unsaved.
 func (r *chatRecord) answer(s, word string) {
 	r.States[s] = chatOff
 	if word != replyNo {
 		r.States[s] = chatOn
 	}
-}
-
-// saveAnswer saves word's project setting; flags an unsaved always.
-func saveAnswer(chat, s, word string) error {
-	err := saveSetting(s, word != replyNo, word == replyAlways)
-	switch {
-	case err == nil:
-		return nil
-	case word != replyAlways:
-		logf("%s project setting not saved: %v", s, err)
-		return nil
-	}
-	ferr := withChat(chat, func(r *chatRecord) (bool, error) {
+	if word == replyAlways {
 		if r.Unsaved == nil {
 			r.Unsaved = map[string]bool{}
 		}
 		r.Unsaved[s] = true
+	}
+}
+
+// saveAnswer saves word's project setting; a saved always clears unsaved.
+func saveAnswer(chat, s, word string) error {
+	err := saveSetting(s, word != replyNo, word == replyAlways)
+	switch {
+	case err != nil && word == replyAlways:
+		return fmt.Errorf("consent: %s %w: %w", s, ErrChatOnly, err)
+	case err != nil:
+		logf("%s project setting not saved: %v", s, err)
+		return nil
+	case word != replyAlways:
+		return nil
+	}
+	if err := withChat(chat, func(r *chatRecord) (bool, error) {
+		delete(r.Unsaved, s)
 		return true, nil
-	})
-	return errors.Join(fmt.Errorf("consent: %s %w: %w", s, ErrChatOnly, err), ferr)
+	}); err != nil {
+		logf("%s unsaved mark not cleared: %v", s, err)
+	}
+	return nil
 }
 
 // ErrChatOnly marks an always saved for its chat only.
@@ -302,10 +309,8 @@ func lastAgentText(raw []byte, prompt string) (string, error) {
 				text, ended = "", false
 			}
 			prompted = false
-			for _, c := range l.Message.Content {
-				if c.Type == "text" {
-					text = c.Text
-				}
+			if t, ok := messageText(&l); ok {
+				text = t
 			}
 		case l.Type == "turn_ended":
 			ended = true
@@ -318,6 +323,17 @@ func lastAgentText(raw []byte, prompt string) (string, error) {
 		return prior, nil
 	}
 	return "", nil
+}
+
+// messageText joins a line's text parts; false without any.
+func messageText(l *transcriptLine) (string, bool) {
+	var parts []string
+	for _, c := range l.Message.Content {
+		if c.Type == "text" {
+			parts = append(parts, c.Text)
+		}
+	}
+	return strings.Join(parts, "\n"), len(parts) > 0
 }
 
 // userQuery is a user line's typed text, Cursor's tags removed.
