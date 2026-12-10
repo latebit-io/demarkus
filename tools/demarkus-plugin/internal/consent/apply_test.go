@@ -360,6 +360,78 @@ func TestWithdrawalDropsEarlierGrants(t *testing.T) {
 	}
 }
 
+// failWrite fails setKnob calls bad matches, until restored.
+func failWrite(t *testing.T, bad func(file, value string) bool) (restore func()) {
+	t.Helper()
+	orig := setKnob
+	restore = func() { setKnob = orig }
+	t.Cleanup(restore)
+	setKnob = func(file, value string) error {
+		if bad(file, value) {
+			return errors.New("injected write failure")
+		}
+		return orig(file, value)
+	}
+	return restore
+}
+
+// A failed setting or state write never splits them.
+func TestSaveSurvivesFailedWrites(t *testing.T) {
+	home := isolate(t)
+	file := inProject(t, home, "acme-app")
+	stateRel := stateFile(Memory, "acme-app")
+	settingRel := settingFile(Memory, "acme-app")
+	// A failed state write saves nothing and keeps the answer.
+	recordA := pendingAnswer(t, "a1", "Memory on, Always on")
+	restore := failWrite(t, func(f, _ string) bool { return f == stateRel })
+	pendingAnswer(t, "b1", "Leave as is")()
+	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != "" || len(q) != 2 {
+		t.Fatalf("failed state write: setting %q, queued %v; want none, both kept", got, q)
+	}
+	restore()
+	recordA()
+	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != settingAlways || len(q) != 0 {
+		t.Errorf("after recovery: setting %q, queued %v; want always, none", got, q)
+	}
+	// A failed setting write rolls the state back.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	recordA = pendingAnswer(t, "a2", "Memory on, Always on")
+	restore = failWrite(t, func(f, _ string) bool { return f == settingRel })
+	recordB := pendingAnswer(t, "b2", "Memory on, Always on")
+	recordB()
+	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != "" || len(q) != 2 {
+		t.Fatalf("failed setting write: setting %q, queued %v; want none, both kept", got, q)
+	}
+	restore()
+	settleNow(t, &memoryBrand, transcript(t))
+	if got := readSetting(t, file); got != settingAlways {
+		t.Fatalf("retried save = %q, want always", got)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	recordA()
+	if got := readSetting(t, file); got != "" {
+		t.Errorf("grant queued before withdrawal saved %q", got)
+	}
+	// A failed rollback drops the queue instead of granting.
+	recordB = pendingAnswer(t, "b3", "Memory on, Always on")
+	restore = failWrite(t, func(f, v string) bool {
+		return f == settingRel || f == stateRel && strings.Contains(v, `"value":""`)
+	})
+	recordB()
+	restore()
+	settleNow(t, &memoryBrand, transcript(t))
+	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != "" || len(q) != 0 {
+		t.Errorf("failed rollback: setting %q, queued %v; want none, dropped", got, q)
+	}
+	if off, err := Off(&memoryBrand, transcript(t)); err != nil || !off {
+		t.Errorf("next session: Off = %v, %v; want off", off, err)
+	}
+}
+
 // A recorded answer older than a day is dropped unsaved.
 func TestSettleDropsExpiredAnswer(t *testing.T) {
 	home := isolate(t)

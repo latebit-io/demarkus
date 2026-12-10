@@ -133,8 +133,11 @@ func writeState(name, slug string, st settingState) error {
 	if err != nil {
 		return err
 	}
-	return config.SetKnob(stateFile(name, slug), string(raw))
+	return setKnob(stateFile(name, slug), string(raw))
 }
+
+// setKnob writes a consent setting or state; tests replace it.
+var setKnob = config.SetKnob
 
 // remember claims queued answer id, then saves its setting.
 func remember(b *config.Brand, id string, p *pending) error {
@@ -161,7 +164,7 @@ func remember(b *config.Brand, id string, p *pending) error {
 	})
 }
 
-// save writes p's setting within its epoch; caller holds lock.
+// save writes state then setting in p's epoch; caller locks.
 func save(name string, p *pending) error {
 	st, err := current(name, p.Project)
 	if err != nil {
@@ -180,12 +183,16 @@ func save(name string, p *pending) error {
 	case p.On:
 		v = settingOn
 	}
-	if err := config.SetKnob(settingFile(name, p.Project), v); err != nil {
+	next := st
+	next.Value = v
+	if err := writeState(name, p.Project, next); err != nil {
 		return err
 	}
-	st.Value = v
-	if err := writeState(name, p.Project, st); err != nil {
-		logf("setting saved, its state not: %v", err)
+	if err := setKnob(settingFile(name, p.Project), v); err != nil {
+		if rerr := writeState(name, p.Project, st); rerr != nil {
+			return fmt.Errorf("state not rolled back, queue drops: %w", errors.Join(err, rerr))
+		}
+		return err
 	}
 	return nil
 }
