@@ -6,7 +6,14 @@
 set -uo pipefail
 BIN="${HOME}/.demarkus/bin/demarkus-plugin"
 [ -x "${BIN}" ] || exit 0
-"${BIN}" nudge --event session-end --format claude || {
+# A consent brand's brand.json sits beside its guidance.
+DEMARKUS_BRAND_FILE="$(dirname "$0")/../context/brand.json"
+export DEMARKUS_BRAND_FILE
+NUDGE_ARGS=(--format claude)
+if grep -q '"consent_mode": "opt-in"' "${DEMARKUS_BRAND_FILE}" 2>/dev/null; then
+  NUDGE_ARGS+=(--consent-brand)
+fi
+"${BIN}" nudge --event session-end "${NUDGE_ARGS[@]}" || {
   echo "[demarkus] session-end nudge failed (exit $?); skipping" >&2
 }
 exit 0

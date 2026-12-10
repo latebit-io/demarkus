@@ -172,7 +172,7 @@ func claudeNudge(event, text string) any {
 	switch event {
 	case "session-end":
 		return map[string]any{"decision": "block", "reason": text}
-	case "promote":
+	case "promote", "consent":
 		return hookOutput("PostToolUse", map[string]any{"additionalContext": text})
 	default: // recall
 		return hookOutput("UserPromptSubmit", map[string]any{"additionalContext": text})

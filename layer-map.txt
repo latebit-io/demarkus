@@ -94,6 +94,8 @@ knowledge/internal/broker                       surface    # composition root of
 knowledge/internal/broker/gateway               surface
 server/cmd/...                                  surface
 tools/demarkus-plugin                           surface
+tools/demarkus-plugin/internal/consent          surface
+tools/demarkus-plugin/internal/consent/consenttest  surface
 tools/demarkus-plugin/internal/facts            surface
 tools/demarkus-plugin/internal/gate             surface
 tools/demarkus-plugin/internal/guidance         surface

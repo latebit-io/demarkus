@@ -24,6 +24,8 @@ pairs=(
   "plugins/claude-code/scripts/bootstrap.sh|plugins/pi-knowledge/scripts/bootstrap.sh"
   "plugins/claude-code/hooks/gate-post.sh|plugins/claude-code-knowledge/hooks/gate-post.sh"
   "plugins/claude-code/hooks/gate-pre.sh|plugins/claude-code-knowledge/hooks/gate-pre.sh"
+  "plugins/claude-code/hooks/consent-pre.sh|plugins/claude-code-knowledge/hooks/consent-pre.sh"
+  "plugins/claude-code/hooks/consent-post.sh|plugins/claude-code-knowledge/hooks/consent-post.sh"
   "plugins/cursor-memory/hooks/gate.sh|plugins/cursor-knowledge/hooks/gate.sh"
 )
 

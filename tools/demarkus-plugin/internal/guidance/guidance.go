@@ -4,6 +4,7 @@
 package guidance
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/project"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/broker"
@@ -29,6 +31,8 @@ type Input struct {
 	// NoStatus: the host shows the user no status line, so a one-time notice
 	// waits for a session on a host that does.
 	NoStatus bool `json:"noStatus,omitempty"`
+	// TranscriptPath is the session transcript consent is read from.
+	TranscriptPath string `json:"transcriptPath,omitempty"`
 }
 
 // Output carries the guidance text to inject for a session.
@@ -46,12 +50,47 @@ var baseBrand = map[string]config.Brand{
 
 func readBrand(surface, guidanceFile string) (config.Brand, error) {
 	b := baseBrand[surface]
+	b.Surface = surface
 	if guidanceFile == "" {
 		return b, nil
 	}
 	err := config.ReadBrand(filepath.Join(filepath.Dir(guidanceFile), "brand.json"), &b)
 	return b, err
 }
+
+// optedOut reports store off and question asked; errors mean off.
+func optedOut(b *config.Brand, transcript string) (off, asked bool) {
+	if !consent.Required(b) {
+		return false, false
+	}
+	v, err := consent.Read(b, transcript)
+	if err == nil {
+		off, err = v.Off()
+		asked = v.Asked()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: consent: "+err.Error())
+		return true, asked
+	}
+	return off, asked
+}
+
+// memoryOff is session start while memory is off.
+func memoryOff(b *config.Brand, asked bool) Output {
+	when := "asked on your first message"
+	if asked {
+		when = "asked again when needed"
+	}
+	return Output{
+		Context: fmt.Sprintf("Memory (%#q) is off this session (privacy opt-in): no `mark_*` calls to it, nothing recorded. A refused call carries the opt-in question: ask it, never work around it. %s Its guidance arrives then.",
+			b.PluginName, consent.Hint),
+		Status: fmt.Sprintf("%s: %s off this session · %s", b.PluginName, b.Store, when),
+	}
+}
+
+// knowledgeReadOnly is appended to a read-only session's knowledge context.
+const knowledgeReadOnly = "Writes are off this session (privacy opt-in): reads work; publish, append, archive and applied curate or promote are refused. " +
+	"A refused write carries the opt-in question: ask it, never work around it. " + consent.Hint
 
 // memoryOfferText follows the plugin name on the status line, never in agent
 // context: raised by the agent, it landed inside unrelated replies.
@@ -82,6 +121,18 @@ func readFile(p string) (string, error) {
 }
 
 func memory(in Input) (Output, error) {
+	brand, err := readBrand("memory", in.GuidanceFile)
+	if err != nil {
+		return Output{}, err
+	}
+	if off, asked := optedOut(&brand, in.TranscriptPath); off {
+		return memoryOff(&brand, asked), nil
+	}
+	return memoryOn(in, brand)
+}
+
+// memoryOn is the guidance for a memory store in use.
+func memoryOn(in Input, brand config.Brand) (Output, error) {
 	var parts []string
 	warn, err := serverHealthWarning()
 	if err != nil {
@@ -89,10 +140,6 @@ func memory(in Input) (Output, error) {
 	}
 	if warn != "" {
 		parts = append(parts, "⚠️ "+warn)
-	}
-	brand, err := readBrand("memory", in.GuidanceFile)
-	if err != nil {
-		return Output{}, err
 	}
 	header, status, err := projectHeader(in.ProjectDir, warn, brand)
 	if err != nil {
@@ -274,6 +321,9 @@ func knowledge(in Input) (Output, error) {
 	}
 	b.WriteString("\n\n" + knowledgeNotConnected)
 	status := brand.PluginName + ": " + strings.Join(words, " · ")
+	if off, _ := optedOut(&brand, in.TranscriptPath); off {
+		b.WriteString("\n\n" + knowledgeReadOnly)
+	}
 	parts := []string{b.String()}
 	g, err := readFile(in.GuidanceFile)
 	if err != nil {
@@ -297,4 +347,71 @@ func knowledge(in Input) (Output, error) {
 func LocalConfigured() (bool, error) {
 	cfg, err := config.LoadConfig()
 	return cfg != nil, err
+}
+
+// OnPrompt is the prompt's opt-in question, if one is due.
+func OnPrompt(surface, guidanceFile, prompt, transcript string) (string, error) {
+	b, err := readBrand(surface, guidanceFile)
+	if err != nil {
+		return "", err
+	}
+	v, err := consent.Read(&b, transcript)
+	if err != nil {
+		return "", err
+	}
+	if b.Surface == consent.Memory && v.OptedIn() && !v.StateShown() {
+		return memoryState(&b)
+	}
+	return v.Ask(prompt)
+}
+
+// memoryState is the project state, read once memory is on.
+func memoryState(b *config.Brand) (string, error) {
+	warn, err := serverHealthWarning()
+	if err != nil {
+		return "", err
+	}
+	header, _, err := projectHeader("", warn, *b)
+	if err != nil {
+		return "", err
+	}
+	text := consent.StateMarker + " " + cmp.Or(header, "no project.")
+	if warn != "" {
+		text += "\n\n⚠️ " + warn
+	}
+	return text, nil
+}
+
+// OnAnswer applies a recorded answer; context if it turned on.
+func OnAnswer(guidanceFile, transcript, id string, response map[string]any) (string, error) {
+	b, err := readBrand("", guidanceFile)
+	if err != nil {
+		return "", err
+	}
+	on, err := consent.Apply(&b, transcript, id, response)
+	if err != nil || !on {
+		return "", err
+	}
+	return optedIn(&b, guidanceFile)
+}
+
+// optedIn is the context once the store turns on.
+func optedIn(b *config.Brand, guidanceFile string) (string, error) {
+	if b.Surface == consent.Knowledge {
+		return "The user checked Brain writes on; writes are allowed once Claude Code records their answer, before your next tool call. The session guidance's write rules apply.", nil
+	}
+	local := ""
+	r, err := ResolveProject("")
+	switch {
+	case err == nil:
+		local = " Project slug: `" + r.Slug + "`. " + storeLine(r)
+	case !errors.Is(err, project.ErrNoDir):
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: project: "+err.Error())
+	}
+	g, err := readFile(guidanceFile)
+	if err != nil {
+		return "", err
+	}
+	return "The user checked Memory on; it turns on once Claude Code records their answer, before your next tool call." + local +
+		" The project root and where it stands arrive with the user's next message. Its guidance follows.\n\n" + g, nil
 }
