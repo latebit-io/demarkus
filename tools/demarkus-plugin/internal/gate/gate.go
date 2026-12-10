@@ -269,17 +269,19 @@ func stamped(pt toolname.Parsed, input map[string]any, sources []string) map[str
 	return out
 }
 
-// Evaluate applies the right gate(s) for the tool's target and returns the
-// decision. Memory (memory) and knowledge surfaces are mutually exclusive by scope.
-func Evaluate(in *Input) (Decision, error) {
-	// Accept the Claude hook shape (tool_name/tool_input) when the native fields
-	// are absent.
+// call is the payload's qualified tool and normalized arguments.
+func (in *Input) call() (tool string, args map[string]any) {
 	if in.Tool == "" && in.ToolName != "" {
 		in.Tool = in.ToolName
 		in.Input = in.ToolInput
 	}
 	in.Tool = toolname.Qualify(in.Tool, in.McpServerName)
-	tool, args := host.NormalizeCall(in.Tool, in.Input)
+	return host.NormalizeCall(in.Tool, in.Input)
+}
+
+// Evaluate applies the target's gates and returns the decision.
+func Evaluate(in *Input) (Decision, error) {
+	tool, args := in.call()
 	pt, ok := toolname.Parse(tool)
 	if !ok {
 		return allow(), nil

@@ -100,12 +100,49 @@ func Knob(env, file string) (string, error) {
 	return readTrimmed(p)
 }
 
+// SetKnob writes a setting's state file atomically under ~/.demarkus.
+func SetKnob(file, value string) error {
+	h, err := Home()
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(h, file)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, werr := f.WriteString(value + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(f.Name(), dst)
+	}
+	if werr != nil {
+		if rerr := os.Remove(f.Name()); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			werr = errors.Join(werr, rerr)
+		}
+	}
+	return werr
+}
+
 // Brand is a branded plugin's context/brand.json, as the generator writes it
 // (tools/plugin-prompts brandNames): the status line's words, gate defaults.
 type Brand struct {
 	PluginName      string `json:"plugin_name"`
 	Store           string `json:"store_noun"`
 	TaintStrictness string `json:"taint_strictness"`
+	// ConsentMode "opt-in": the surface starts off each session.
+	ConsentMode string `json:"consent_mode"`
+	// Surface is the brand's base surface: memory or knowledge.
+	Surface string `json:"surface"`
+	// ConsentPlugins names the family's opt-in plugins by surface.
+	ConsentPlugins map[string]string `json:"consent_plugins"`
+	// MCPServerKey is a consent memory brand's MCP server key.
+	MCPServerKey string `json:"mcp_server_key"`
 }
 
 // BrandFileEnv names the brand.json a plugin's gate hooks point at.
@@ -142,6 +179,15 @@ func HookBrand() (b Brand, err error) {
 func IsOff(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "0", "off", "false", "no":
+		return true
+	}
+	return false
+}
+
+// IsOn reports a knob value that turns its feature on.
+func IsOn(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "on", "true", "yes", "always":
 		return true
 	}
 	return false

@@ -83,6 +83,19 @@ func locate(dir string) (abs string, co checkout, err error) {
 	return abs, co, err
 }
 
+// RootSlug is the slug of dir's checkout, else of dir.
+func RootSlug(dir string) (string, error) {
+	dir, co, err := locate(dir)
+	if err != nil {
+		return "", err
+	}
+	if co.top != "" {
+		dir = co.top
+	}
+	slug, _, err := identify(dir, co)
+	return slug, err
+}
+
 // SlugError reports a directory name that cannot be a store path segment.
 type SlugError struct{ Name string }
 

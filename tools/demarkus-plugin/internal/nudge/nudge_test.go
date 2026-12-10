@@ -1,6 +1,7 @@
 package nudge
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,6 +77,16 @@ func TestPromote(t *testing.T) {
 	}
 	if eval(t, base("/proj/adr/0001-x.md", "promoted: mark://k/x@v1")) != "" {
 		t.Error("already-promoted ADR should not re-nudge")
+	}
+	for _, resp := range []string{`[{"type":"text","text":"published"}]`, `"published"`, `null`, `{"ok":true}`} {
+		var in Input
+		payload := `{"event":"promote","tool_name":"demarkus_memory_mark_publish","tool_input":{"url":"/proj/adr/0001-x.md","body":"d"},"tool_response":` + resp + `}`
+		if err := json.Unmarshal([]byte(payload), &in); err != nil {
+			t.Fatalf("tool_response %s: %v", resp, err)
+		}
+		if eval(t, &in) == "" {
+			t.Errorf("tool_response %s: no promote nudge", resp)
+		}
 	}
 }
 

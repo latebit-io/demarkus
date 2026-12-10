@@ -22,6 +22,25 @@ One gate default can differ: `taint_strictness` sets the level the taint guard (
 
 It is a default, not a lock: a user's `DEMARKUS_TAINT_STRICTNESS` or `~/.demarkus/plugin.taint-strictness` wins. `quiet` differs from `warn` on Claude Code alone; Cursor shows the user no warn. Set the same level on the memory and the knowledge brand: both hook every write, so the generator refuses sibling brands (linked by `memory_plugin_name` or `knowledge_plugin_name`) whose levels differ. The generated README states a level you set, since `off` removes a guard your users would otherwise have. Needs a `demarkus-plugin` release that reads it; an older binary ignores the field and warns.
 
+`consent_mode: "opt-in"` is for teams bound by a privacy law that needs opt-in consent, such as Quebec's Law 25. Each session starts with the brand's store off, and only the user turns it on:
+
+| Brand base | Session starts |
+| --- | --- |
+| memory | memory off: memory calls are refused, reads included; session start and the nudges read nothing |
+| knowledge | read-only: reads work, writes are refused |
+
+On the user's first message the agent asks, in Claude Code's question dialog: "Privacy opt-in: what should be on for this session?". Its checkboxes are `Memory on`, `Brain writes on` (sibling brands share one question), `Always on` and `Leave as is`. A checked store turns on for the session, including a resumed one. The question comes back when a memory call or a knowledge write is refused, or when a prompt asks to promote or publish while brain writes are off. Only the user's own answer counts, as Claude Code records it in the session transcript; typed text, subagents and tool output never turn a store on.
+
+Each answer saves the project's setting in `~/.demarkus/consent/<surface>/<project>`: `on` or `off`, shown in the next session's question as "on last time", or `always` when `Always on` was checked, so later sessions in that project start on. Delete the file to withdraw `always`. `<project>` is the `demarkus.project` git config, else the origin's repository name, else the main checkout's directory name (a linked worktree's too); outside a checkout, the directory's name.
+
+To accept every session in every project, set `DEMARKUS_MEMORY_CONSENT=on` or `DEMARKUS_KNOWLEDGE_CONSENT=on`, or write `on` into `~/.demarkus/plugin-memory.consent` or `~/.demarkus/plugin-knowledge.consent`; headless runs (`claude -p`), which cannot answer the question, rely on this or a project's `always`. The variable set to anything else overrides both files and every `always`.
+
+Limits:
+
+- Claude Code bases only; sibling brands must share the mode and be in the same brands file.
+- It fails closed: a missing `demarkus-plugin` binary, or one without consent support, blocks every call the consent hook checks. In Cowork, which cannot see the host's binary, the store stays off. Pin `upstream.ref` at a pin bump that ships consent support.
+- It guards the agent's tool calls, not the machine: shell commands, Write or Edit outside the project, or an `env` entry in Claude Code settings can change the settings files or variables. Restrict those with Claude Code permissions where that matters.
+
 The memory MCP server key defaults to `demarkus-memory`, which is what tool names and the `plugin:<name>:demarkus-memory` label show. `mcp_server_key` on a memory brand renames it (`plugin:<name>:memory`, tools `mcp__plugin_<name>_memory__mark_*`, prompts under `/memory/`): the generator rewrites `.mcp.json` (Claude Code) or `mcp.json` (Cursor) and adds `mcp-serve --name <key>`, which records the key under `~/.demarkus` so the destination gate and nudges still recognize the local memory. The key is reserved like `demarkus-memory`: no joined store may use it as a slug. Needs a `demarkus-plugin` release with `mcp-serve --name`; pin `upstream.ref` at a pin bump after that change.
 
 Because the state is shared, a brand replaces the upstream plugin on a machine. Installing both doubles every hook and both fight over one managed server. Tell your users to uninstall `demarkus-memory` and `demarkus-knowledge` before installing the brand.
@@ -75,7 +94,7 @@ One entry per plugin you want generated; delete the entries you do not need. Thi
 }
 ```
 
-Fields: `name` and `output` are unique per entry; `output` must live under `plugins/brands/` of the demarkus checkout; `plugin_name` is lowercase letters, digits, and hyphens, becomes the `/<plugin_name>:` command prefix, and may repeat across harnesses since each harness has its own marketplace; `memory_plugin_name` and `knowledge_plugin_name` name the sibling plugin on the same harness when you brand both surfaces; `store_noun` and `store_noun_plural` replace the word "soul" in the prompts; `mcp_server_key` (memory bases only) renames the MCP server as described above; `taint_strictness` (`ask`, `warn`, `quiet` or `off`) is the taint guard default described above; `author` (`name` required, `url` optional), `homepage` and `repository` replace the manifest's identity fields, which otherwise keep the demarkus values (URLs must be absolute http(s)). Unknown fields are rejected.
+Fields: `name` and `output` are unique per entry; `output` must live under `plugins/brands/` of the demarkus checkout; `plugin_name` is lowercase letters, digits, and hyphens, becomes the `/<plugin_name>:` command prefix, and may repeat across harnesses since each harness has its own marketplace; `memory_plugin_name` and `knowledge_plugin_name` name the sibling plugin on the same harness when you brand both surfaces; `store_noun` and `store_noun_plural` replace the word "soul" in the prompts; `mcp_server_key` (memory bases only) renames the MCP server as described above; `taint_strictness` (`ask`, `warn`, `quiet` or `off`) is the taint guard default described above; `consent_mode` (`opt-in`, Claude Code bases only) starts the store off each session, as described above; `author` (`name` required, `url` optional), `homepage` and `repository` replace the manifest's identity fields, which otherwise keep the demarkus values (URLs must be absolute http(s)). Unknown fields are rejected.
 
 Rendering:
 

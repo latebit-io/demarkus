@@ -14,6 +14,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/gate"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/guidance"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
@@ -45,6 +47,8 @@ func main() {
 	switch os.Args[1] {
 	case "gate":
 		cmdGate()
+	case "consent":
+		cmdConsent()
 	case "nudge":
 		cmdNudge()
 	case "journal-write":
@@ -75,6 +79,7 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "usage: demarkus-plugin <command>\n\n")
 	fmt.Fprintf(os.Stderr, "Commands:\n")
 	fmt.Fprintf(os.Stderr, "  gate      Decide whether a mark_publish/mark_append should proceed (reads JSON on stdin)\n")
+	fmt.Fprintf(os.Stderr, "  consent   Refuse a consent brand's call the session has not opted into (reads JSON on stdin)\n")
 	fmt.Fprintf(os.Stderr, "  nudge     Decide a recall/promote/session-end nudge (reads JSON on stdin)\n")
 	fmt.Fprintf(os.Stderr, "  journal-write  Exit 0 if the tool hook payload on stdin is a journal write, 1 if not, 2 on error\n")
 	fmt.Fprintf(os.Stderr, "  guidance  Emit the session-start context for a surface (memory|knowledge)\n")
@@ -109,11 +114,12 @@ func readNudgeInput(r io.Reader) (nudge.Input, error) {
 func cmdNudge() {
 	fs := flag.NewFlagSet("nudge", flag.ExitOnError)
 	format := fs.String("format", "json", "output format: json | claude | cursor")
-	event := fs.String("event", "", "override event: recall | promote | session-end")
+	event := fs.String("event", "", "override event: recall | promote | session-end | consent")
 	surface := fs.String("surface", "", "override surface: memory | knowledge")
 	changed := fs.Bool("changed-files", false, "session-end: the session changed files")
 	journalWrite := fs.Bool("journal-write", false, "session-end: a journal entry was written")
 	memoryWrite := fs.Bool("memory-write", false, "session-end: any memory write happened (adapters older than --journal-write)")
+	fs.Bool(consentBrandFlag, false, consentBrandUsage)
 	if err := fs.Parse(os.Args[2:]); err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: "+err.Error())
 		return
@@ -146,6 +152,12 @@ func cmdNudge() {
 	}
 
 	h, hosted := host.ForHook(*format)
+	if text, err := optInText(&in); err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: opt-in: "+err.Error())
+	} else if text != "" {
+		emitNudge(h, hosted, in.Event, nudge.Output{Nudge: text})
+		return
+	}
 	// A once-per-session nudge is a sentinel keyed on session_id in the temp dir.
 	var sentinel string
 	if hosted && h.NudgeOnce && in.Event == "session-end" && in.SessionID != "" {
@@ -175,8 +187,13 @@ func cmdNudge() {
 			fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: sentinel close: "+err.Error())
 		}
 	}
+	emitNudge(h, hosted, in.Event, out)
+}
+
+// emitNudge prints a nudge in the hook's shape.
+func emitNudge(h host.Host, hosted bool, event string, out nudge.Output) {
 	if hosted {
-		printJSON(h.Nudge(in.Event, out.Nudge))
+		printJSON(h.Nudge(event, out.Nudge))
 		return
 	}
 	printJSON(out)
@@ -225,6 +242,39 @@ func cmdUpdateCheck() {
 	printJSON(out)
 }
 
+// consentBrandFlag marks a hook called by a consent brand.
+const (
+	consentBrandFlag  = "consent-brand"
+	consentBrandUsage = "the calling hook's brand requires consent"
+)
+
+// optInText is a consent brand's opt-in context or question.
+func optInText(in *nudge.Input) (string, error) {
+	brandFile := os.Getenv(config.BrandFileEnv)
+	if brandFile == "" {
+		return "", nil
+	}
+	guidanceFile := filepath.Join(filepath.Dir(brandFile), "session-guidance.md")
+	switch in.Event {
+	case "recall":
+		return guidance.OnPrompt(in.Surface, guidanceFile, in.Prompt, in.TranscriptPath)
+	case "consent":
+		return guidance.OnAnswer(guidanceFile, in.TranscriptPath, in.ToolUseID, in.ToolResponse)
+	}
+	return "", nil
+}
+
+// hookTranscript is the transcript path the hook payload names.
+func hookTranscript(r io.Reader) string {
+	var payload struct {
+		TranscriptPath string `json:"transcript_path"`
+	}
+	if err := json.NewDecoder(r).Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: hook payload: "+err.Error())
+	}
+	return payload.TranscriptPath
+}
+
 // cmdGuidance emits the session-start context for a surface. --format json
 // (default) → {"context":...,"status":...}; claude → SessionStart additionalContext
 // plus systemMessage; cursor → sessionStart additional_context. Nothing to say → no output.
@@ -234,13 +284,19 @@ func cmdGuidance() {
 	guidanceFile := fs.String("guidance-file", "", "path to the plugin's static guidance markdown")
 	projectDir := fs.String("project-dir", "", "project directory for the slug and binding header (default: harness environment)")
 	format := fs.String("format", "json", "output format: json | claude | cursor")
+	consentBrand := fs.Bool(consentBrandFlag, false, consentBrandUsage+"; reads the hook payload on stdin")
 	if err := fs.Parse(os.Args[2:]); err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: "+err.Error())
 		return
 	}
 
+	var transcript string
+	if *consentBrand {
+		transcript = hookTranscript(os.Stdin)
+	}
 	h, hooked := host.ForHook(*format)
-	out, err := guidance.Evaluate(guidance.Input{Surface: *surface, GuidanceFile: *guidanceFile, ProjectDir: *projectDir, NoStatus: hooked && !h.ShowsStatus()})
+	out, err := guidance.Evaluate(guidance.Input{Surface: *surface, GuidanceFile: *guidanceFile, ProjectDir: *projectDir,
+		NoStatus: hooked && !h.ShowsStatus(), TranscriptPath: transcript})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: "+err.Error())
 		return
@@ -289,6 +345,29 @@ func cmdGate() {
 		return
 	}
 	emitDecision(d, *format, &in)
+}
+
+// cmdConsent answers a PreToolUse payload; bad input exits 1.
+func cmdConsent() {
+	if err := runConsent(os.Args[2:], os.Stdin); err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] consent: "+err.Error())
+		os.Exit(1)
+	}
+}
+
+// runConsent prints stdin's consent decision; errors mean bad input.
+func runConsent(args []string, stdin io.Reader) error {
+	fs := flag.NewFlagSet("consent", flag.ContinueOnError)
+	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	var in gate.Input
+	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
+		return fmt.Errorf("parse input: %w", err)
+	}
+	emitDecision(gate.Consent(&in), *format, &in)
+	return nil
 }
 
 func emitDecision(d gate.Decision, format string, in *gate.Input) {

@@ -98,3 +98,30 @@ func TestIsJournalWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestServer(t *testing.T) {
+	for _, c := range []struct {
+		tool   string
+		args   map[string]any
+		server string
+		ok     bool
+	}{
+		{"mcp__plugin_acme_memory__mark_fetch", nil, "plugin_acme_memory", true},
+		{"mcp__soul__mark_some_future_verb", nil, "soul", true},
+		{"mcp__soul__other_tool", nil, "soul", false},
+		{"mcp__archive__team__mark_fetch", nil, "archive__team", true},
+		{"mcp__mark_soul__mark_publish", nil, "mark_soul", true},
+		{"mcp__archive__team__other_tool", nil, "archive", false},
+		{"mcp__x__mark_y__other", nil, "x", false},
+		{"mcp__x__mark_y__mark_fetch", nil, "x__mark_y", true},
+		{"soul_mark_publish", nil, "soul", true},
+		{"Bash", nil, "", false},
+		{ReadResources, map[string]any{"server": "plugin:acme:demarkus-memory"}, "plugin_acme_demarkus-memory", true},
+		{ListResources, map[string]any{}, "", true},
+	} {
+		server, ok := Server(c.tool, c.args)
+		if server != c.server || ok != c.ok {
+			t.Errorf("Server(%q) = %q, %v; want %q, %v", c.tool, server, ok, c.server, c.ok)
+		}
+	}
+}

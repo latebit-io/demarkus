@@ -34,6 +34,31 @@ func Parse(tool string) (Parsed, bool) {
 	return Parsed{Server: server, Verb: strings.TrimPrefix(name, toolvocab.Prefix)}, true
 }
 
+// Host tools listing or reading MCP resources.
+const (
+	ListResources = "ListMcpResourcesTool"
+	ReadResources = "ReadMcpResourceTool"
+)
+
+// Server is the MCP server reached; "" means all.
+func Server(tool string, args map[string]any) (server string, ok bool) {
+	if tool == ListResources || tool == ReadResources {
+		server, _ = args["server"].(string)
+		return strings.ReplaceAll(server, ":", "_"), true
+	}
+	if rest, ok := strings.CutPrefix(tool, "mcp__"); ok {
+		// The server ends at the last "__" before the verb.
+		server, verb, ok := strings.CutLast(rest, "__"+toolvocab.Prefix)
+		if ok && !strings.Contains(verb, "__") {
+			return server, true
+		}
+		server, _, _ = strings.Cut(rest, "__")
+		return server, false
+	}
+	pt, ok := Parse(tool)
+	return pt.Server, ok
+}
+
 // Qualify prefixes a bare tool name with its MCP server when the harness
 // reports them separately (Cursor: tool_name + mcp_server_name), so Parse
 // can resolve the target server. Already-qualified names pass through.
@@ -75,7 +100,12 @@ func MemoryTargetID(tool string) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	local, err := serverIsLocalMemory(pt.Server)
+	return MemoryServerID(pt.Server)
+}
+
+// MemoryServerID is the memory id a server routes to.
+func MemoryServerID(server string) (string, error) {
+	local, err := serverIsLocalMemory(server)
 	if err != nil {
 		return "", err
 	}
@@ -86,7 +116,7 @@ func MemoryTargetID(tool string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return named(remotes, pt.Server), nil
+	return named(remotes, server), nil
 }
 
 // KnowledgeScope is the registered knowledge-system slug a tool targets, or
@@ -96,7 +126,12 @@ func KnowledgeScope(tool string) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	local, err := serverIsLocalMemory(pt.Server)
+	return KnowledgeSystem(pt.Server)
+}
+
+// KnowledgeSystem is the registered knowledge-system slug server names, or "".
+func KnowledgeSystem(server string) (string, error) {
+	local, err := serverIsLocalMemory(server)
 	if err != nil || local {
 		return "", err
 	}
@@ -104,7 +139,7 @@ func KnowledgeScope(tool string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return named(systems, pt.Server), nil
+	return named(systems, server), nil
 }
 
 // named is the slug server names, or "".

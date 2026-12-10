@@ -407,3 +407,22 @@ func TestIdentifySeparateGitDir(t *testing.T) {
 		t.Fatalf("separate git dir: %+v", id)
 	}
 }
+
+// RootSlug names a checkout's subdirectory by its repository.
+func TestRootSlug(t *testing.T) {
+	root := t.TempDir()
+	main := filepath.Join(root, "app")
+	projecttest.Repo(t, main, projecttest.Origin("git@github.com:org/app.git"))
+	sub := filepath.Join(main, "packages", "web")
+	plain := filepath.Join(root, "notes")
+	for _, d := range []string{sub, plain} {
+		if err := os.MkdirAll(d, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dir, want := range map[string]string{main: "app", sub: "app", plain: "notes"} {
+		if got, err := RootSlug(dir); err != nil || got != want {
+			t.Errorf("RootSlug(%s) = %q, %v; want %q", dir, got, err, want)
+		}
+	}
+}

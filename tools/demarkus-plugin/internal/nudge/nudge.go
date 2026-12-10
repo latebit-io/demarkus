@@ -8,6 +8,7 @@ package nudge
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	soulpromote "github.com/latebit-io/demarkus/client/memory/promote"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/facts"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"
@@ -38,6 +40,10 @@ type Input struct {
 	// (already mapped above); PostToolUse carries tool_name/tool_input.
 	ToolName  string         `json:"tool_name"`
 	ToolInput map[string]any `json:"tool_input"`
+	// ToolResponse is Claude's PostToolUse result, read for dialog answers.
+	ToolResponse Response `json:"tool_response"`
+	// ToolUseID names the answered call; may be empty.
+	ToolUseID string `json:"tool_use_id"`
 	// Cursor reports the MCP server apart from the tool name.
 	McpServerName string `json:"mcp_server_name"`
 	// Claude Stop payload, piped raw by the Stop adapter.
@@ -47,6 +53,18 @@ type Input struct {
 	// Cwd locates the repo for the session facts; "" falls back to the host's
 	// project dir, then the process cwd.
 	Cwd string `json:"cwd"`
+}
+
+// Response is a tool result object; other JSON decodes nil.
+type Response map[string]any
+
+// UnmarshalJSON decodes an object; arrays, strings and null leave nil.
+func (r *Response) UnmarshalJSON(raw []byte) error {
+	if len(raw) == 0 || raw[0] != '{' {
+		*r = nil
+		return nil
+	}
+	return json.Unmarshal(raw, (*map[string]any)(r))
 }
 
 // Output carries the nudge text, empty when nothing should be surfaced.
@@ -116,10 +134,27 @@ func recall(in *Input) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
-	if present && memoryRecallRe.MatchString(lc) {
-		return Output{Nudge: memoryRecallNudge}, nil
+	if !present || !memoryRecallRe.MatchString(lc) || memoryOff(in) {
+		return Output{}, nil
 	}
-	return Output{}, nil
+	return Output{Nudge: memoryRecallNudge}, nil
+}
+
+// memoryOff reports a consent brand's memory still off this session.
+func memoryOff(in *Input) bool {
+	b, err := config.HookBrand()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: brand: "+err.Error())
+		return true
+	}
+	if b.Surface != consent.Memory {
+		return false
+	}
+	off, err := consent.Off(&b, in.TranscriptPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: consent: "+err.Error())
+	}
+	return off
 }
 
 func promote(in *Input) (Output, error) {
@@ -174,7 +209,7 @@ func sessionEnd(in *Input) (Output, error) {
 		session.Checks = sig.Checks
 		lastEdit = sig.LastEdit
 	}
-	if !in.ChangedFiles || in.JournalWrite || in.MemoryWrite || in.PendingBackground {
+	if !in.ChangedFiles || in.JournalWrite || in.MemoryWrite || in.PendingBackground || memoryOff(in) {
 		return Output{}, nil
 	}
 	if g, err := readSessionGit(cmp.Or(in.Cwd, host.ProjectDir()), lastEdit); err != nil {

@@ -34,6 +34,8 @@ type brand struct {
 	// TaintStrictness is the taint guard level the brand's users start from
 	// (default warn); the user's own setting still wins.
 	TaintStrictness string `json:"taint_strictness"`
+	// ConsentMode "opt-in" starts the surface off each session.
+	ConsentMode string `json:"consent_mode"`
 	// Manifest identity; each replaces the base plugin.json field when set and
 	// keeps the base's when not.
 	Author     *brandAuthor `json:"author"`
@@ -93,6 +95,9 @@ func decodeBrandsFile(raw []byte) (brandsFile, error) {
 
 // taintLevels are the values taint_strictness takes; "" keeps the default.
 var taintLevels = []string{"", "ask", "warn", "quiet", "off"}
+
+// consentOptIn is the consent_mode whose surface starts off per session.
+const consentOptIn = "opt-in"
 
 var pluginNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
@@ -161,6 +166,9 @@ func validateBrands(spec *manifest) error {
 		if !slices.Contains(taintLevels, b.TaintStrictness) {
 			return fmt.Errorf("brand %q: taint_strictness %q must be ask, warn, quiet or off", b.Name, b.TaintStrictness)
 		}
+		if err := validateConsent(b, base); err != nil {
+			return err
+		}
 		if err := validateBrandIdentity(b); err != nil {
 			return fmt.Errorf("brand %q: %w", b.Name, err)
 		}
@@ -181,21 +189,48 @@ func validateBrands(spec *manifest) error {
 		outputs[b.Output] = struct{}{}
 		pluginNames[pluginKey] = b
 	}
-	return validateSiblingTaint(spec.Brands, targets, pluginNames)
+	return validateSiblings(spec.Brands, targets, pluginNames)
 }
 
-// validateSiblingTaint: sibling plugins hook the same writes, so two levels
-// would answer at random; unset is the binary's warn. byPlugin is keyed
-// harness/plugin_name.
-func validateSiblingTaint(brands []brand, targets map[string]*target, byPlugin map[string]*brand) error {
+// validateSiblings refuses siblings differing in taint or consent; byPlugin: harness/plugin_name.
+func validateSiblings(brands []brand, targets map[string]*target, byPlugin map[string]*brand) error {
 	for i := range brands {
 		b := &brands[i]
 		for _, sibling := range []string{b.MemoryPluginName, b.KnowledgePluginName} {
 			other, ok := byPlugin[targets[b.Base].Harness+"/"+sibling]
-			if ok && cmp.Or(other.TaintStrictness, "warn") != cmp.Or(b.TaintStrictness, "warn") {
+			if !ok && b.ConsentMode != "" && sibling != "" {
+				return fmt.Errorf("brand %q: consent_mode needs sibling %q as a brand in this file", b.Name, sibling)
+			}
+			if !ok {
+				continue
+			}
+			if cmp.Or(other.TaintStrictness, "warn") != cmp.Or(b.TaintStrictness, "warn") {
 				return fmt.Errorf("brand %q: taint_strictness %q differs from sibling %q (%q)", b.Name, b.TaintStrictness, other.Name, other.TaintStrictness)
 			}
+			if other.ConsentMode != b.ConsentMode {
+				return fmt.Errorf("brand %q: consent_mode %q differs from sibling %q (%q)", b.Name, b.ConsentMode, other.Name, other.ConsentMode)
+			}
+			back := other.KnowledgePluginName
+			if targets[b.Base].Surface == "memory" {
+				back = other.MemoryPluginName
+			}
+			if b.ConsentMode != "" && back != b.PluginName {
+				return fmt.Errorf("brand %q: consent_mode needs sibling %q to name it back", b.Name, other.Name)
+			}
 		}
+	}
+	return nil
+}
+
+// validateConsent checks consent_mode's value and base harness.
+func validateConsent(b *brand, base *target) error {
+	switch {
+	case b.ConsentMode == "":
+		return nil
+	case b.ConsentMode != consentOptIn:
+		return fmt.Errorf("brand %q: consent_mode %q must be %q or unset", b.Name, b.ConsentMode, consentOptIn)
+	case base.Harness != "claude":
+		return fmt.Errorf("brand %q: consent_mode needs a claude base (base %q is %s)", b.Name, b.Base, base.Harness)
 	}
 	return nil
 }
@@ -312,16 +347,85 @@ func brandArtifacts(root string, b *brand, base, t *target) ([]artifact, error) 
 	if err != nil {
 		return nil, fmt.Errorf("brand %s: %w", b.Name, err)
 	}
-	names, err := prettyJSON(brandNames{PluginName: t.PluginName, Store: t.Store, TaintStrictness: b.TaintStrictness})
+	names := brandNames{PluginName: t.PluginName, Store: t.Store, TaintStrictness: b.TaintStrictness}
+	if b.ConsentMode != "" {
+		names.ConsentMode, names.Surface, names.MCPServerKey = b.ConsentMode, base.Surface, b.MCPServerKey
+		names.ConsentPlugins = consentFamily(b, base)
+		if pluginJSON, err = addConsentHook(pluginJSON, base.Surface); err != nil {
+			return nil, fmt.Errorf("brand %s: %s: %w", b.Name, layout.Manifest, err)
+		}
+	}
+	namesJSON, err := prettyJSON(names)
 	if err != nil {
 		return nil, fmt.Errorf("brand %s: %w", b.Name, err)
 	}
 	out = append(out,
 		artifact{Path: filepath.Join(outDir, manifest), Content: pluginJSON, Target: t, Copied: true},
 		artifact{Path: filepath.Join(outDir, "README.md"), Content: []byte(brandReadme(b, base, t)), Target: t, Copied: true},
-		artifact{Path: filepath.Join(outDir, brandNamesFile), Content: names, Target: t, Copied: true},
+		artifact{Path: filepath.Join(outDir, brandNamesFile), Content: namesJSON, Target: t, Copied: true},
 	)
 	return out, nil
+}
+
+// readMatcher is every memory read and write, resources included.
+const readMatcher = "mcp__.*__mark_.*|ListMcpResourcesTool|ReadMcpResourceTool"
+
+// consentHook is the PreToolUse entry running hooks/consent-pre.sh.
+type consentHook struct {
+	Matcher string `json:"matcher"`
+	Hooks   []struct {
+		Type    string `json:"type"`
+		Command string `json:"command"`
+		Timeout int    `json:"timeout,omitempty"`
+	} `json:"hooks"`
+}
+
+// addConsentHook adds the consent check and the dialog-answer hook.
+func addConsentHook(raw []byte, surface string) ([]byte, error) {
+	var doc struct {
+		Hooks struct {
+			PreToolUse []consentHook `json:"PreToolUse"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	text := string(raw)
+	if len(doc.Hooks.PreToolUse) == 0 {
+		return nil, errors.New("want a PreToolUse list holding the gate")
+	}
+	matcher := doc.Hooks.PreToolUse[0].Matcher
+	if surface == "memory" {
+		matcher = readMatcher
+	}
+	for _, h := range []struct{ event, matcher, script string }{
+		{"PreToolUse", matcher, "consent-pre.sh"},
+		{"PostToolUse", "AskUserQuestion", "consent-post.sh"},
+	} {
+		open := `"` + h.event + `": [`
+		if strings.Count(text, open) != 1 {
+			return nil, fmt.Errorf("want one %s list", h.event)
+		}
+		quoted, err := json.Marshal(h.matcher)
+		if err != nil {
+			return nil, err
+		}
+		text = strings.Replace(text, open, open+`
+      {
+        "matcher": `+string(quoted)+`,
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/`+h.script+`",
+            "timeout": 20
+          }
+        ]
+      },`, 1)
+	}
+	if err := json.Unmarshal([]byte(text), &doc); err != nil {
+		return nil, fmt.Errorf("consent hooks: %w", err)
+	}
+	return []byte(text), nil
 }
 
 // brandNamesFile sits beside the static guidance; the binary reads it for
@@ -335,6 +439,23 @@ type brandNames struct {
 	PluginName      string `json:"plugin_name"`
 	Store           string `json:"store_noun"`
 	TaintStrictness string `json:"taint_strictness,omitempty"`
+	ConsentMode     string `json:"consent_mode,omitempty"`
+	Surface         string `json:"surface,omitempty"`
+	MCPServerKey    string `json:"mcp_server_key,omitempty"`
+	// ConsentPlugins is the opt-in question's plugins by surface.
+	ConsentPlugins map[string]string `json:"consent_plugins,omitempty"`
+}
+
+// consentFamily is the brand's plugin, plus a named sibling's.
+func consentFamily(b *brand, base *target) map[string]string {
+	fam := map[string]string{base.Surface: b.PluginName}
+	switch {
+	case base.Surface == "memory" && b.KnowledgePluginName != "":
+		fam["knowledge"] = b.KnowledgePluginName
+	case base.Surface == "knowledge" && b.MemoryPluginName != "":
+		fam["memory"] = b.MemoryPluginName
+	}
+	return fam
 }
 
 // prettyJSON renders a generated JSON file: indented, trailing newline.
@@ -525,10 +646,28 @@ The taint guard (a write after the session read untrusted content) starts at
 This plugin is generated from the %s plugin in the demarkus repository
 (source: %s). Prompts, hooks, and scripts are identical apart from the plugin
 name; it shares %s, so install it instead of, not alongside, %s.
-%s
+%s%s
 Regenerate after editing the templates, the base plugin, or the brand entry,
 from the tools/ directory of a demarkus checkout:
 
     go run ./plugin-prompts write [--brands <file>]
-`, b.PluginName, b.Description, base.PluginName, base.Output, shared, base.PluginName, taint)
+`, b.PluginName, b.Description, base.PluginName, base.Output, shared, base.PluginName, taint, consentReadme(b, base))
+}
+
+// consentReadme is the README's opt-in paragraph; "" without consent_mode.
+func consentReadme(b *brand, base *target) string {
+	if b.ConsentMode == "" {
+		return ""
+	}
+	state, knob := "memory is off (no reads, no writes)", "MEMORY"
+	if base.Surface == "knowledge" {
+		state, knob = "the knowledge system is read-only", "KNOWLEDGE"
+	}
+	return fmt.Sprintf(`
+Privacy opt-in: every session starts with %s. On the first
+message the agent asks what to turn on, in Claude Code's question
+dialog; Always on keeps it on in that project's later sessions.
+DEMARKUS_%s_CONSENT=on, or "on" in ~/.demarkus/plugin-%s.consent,
+turns it on for every session.
+`, state, knob, strings.ToLower(knob))
 }

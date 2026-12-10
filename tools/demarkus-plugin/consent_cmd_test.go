@@ -1,0 +1,142 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent/consenttest"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/nudge"
+)
+
+func TestOptInText(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", filepath.Join(t.TempDir(), "app"))
+	dir := t.TempDir()
+	brand := filepath.Join(dir, "brand.json")
+	for path, body := range map[string]string{
+		brand: `{"plugin_name":"acme-knowledge","consent_mode":"opt-in","surface":"knowledge"}`,
+		filepath.Join(dir, "session-guidance.md"): "# guidance",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(config.BrandFileEnv, "")
+	if got, err := optInText(&nudge.Input{Event: "recall", Prompt: "write on"}); err != nil || got != "" {
+		t.Errorf("no brand file: %q, %v", got, err)
+	}
+	t.Setenv(config.BrandFileEnv, brand)
+	t.Setenv("DEMARKUS_KNOWLEDGE_CONSENT", "")
+	for _, prompt := range []string{"hello", "write on", "/acme-knowledge:on"} {
+		if got, err := optInText(&nudge.Input{Event: "recall", Surface: "knowledge", Prompt: prompt}); err != nil || !strings.Contains(got, "AskUserQuestion") {
+			t.Errorf("optInText(%q) = %q, %v; want the question", prompt, got, err)
+		}
+	}
+	if got, _ := optInText(&nudge.Input{Event: "session-end", Prompt: "write on"}); got != "" {
+		t.Errorf("session-end answered an opt-in: %q", got)
+	}
+	know := &config.Brand{PluginName: "acme-knowledge", ConsentMode: "opt-in", Surface: "knowledge"}
+	for answer, want := range map[string]bool{"Brain writes on": true, "Brain writes on, Always on": true, "Leave as is": false} {
+		in := &nudge.Input{Event: "consent", ToolName: "AskUserQuestion", TranscriptPath: consenttest.Called(t, know), ToolUseID: "ask1",
+			ToolResponse: consenttest.Response(t, know, answer)}
+		if got, err := optInText(in); err != nil || (got != "") != want {
+			t.Errorf("dialog answer %q: %q, %v; want text %v", answer, got, err, want)
+		}
+	}
+	noCall := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(noCall, []byte(`{"type":"user","message":{"role":"user","content":"hi"}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	forged := &nudge.Input{Event: "consent", ToolName: "AskUserQuestion", TranscriptPath: noCall, ToolUseID: "ask1",
+		ToolResponse: consenttest.Response(t, know, "Brain writes on, Always on")}
+	if _, err := optInText(forged); err != nil {
+		t.Fatal(err)
+	}
+	if off, err := consent.Off(know, noCall); err != nil || !off {
+		t.Errorf("payload without a transcript record: Off = %v, %v; want off", off, err)
+	}
+	misleading := consenttest.Response(t, know, "Brain writes on")
+	misleading["questions"] = []any{map[string]any{"question": "Privacy opt-in: what should be on for this session?"}}
+	in := &nudge.Input{Event: "consent", ToolName: "AskUserQuestion", TranscriptPath: noCall, ToolUseID: "ask2", ToolResponse: misleading}
+	if got, err := optInText(in); err != nil || got != "" {
+		t.Errorf("result not the exact question: %q, %v; want nothing", got, err)
+	}
+}
+
+func TestRunConsent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".demarkus"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".demarkus", "knowledge-systems"), []byte("knowledge\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	t.Setenv("DEMARKUS_KNOWLEDGE_CONSENT", "")
+	brand := filepath.Join(t.TempDir(), "brand.json")
+	if err := os.WriteFile(brand, []byte(`{"plugin_name":"acme-knowledge","consent_mode":"opt-in","surface":"knowledge"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(config.BrandFileEnv, brand)
+	if err := runConsent([]string{"--format", "claude-pre"}, strings.NewReader("not json")); err == nil {
+		t.Error("bad input: want an error (exit 1)")
+	}
+	call := `{"tool_name":"mcp__knowledge__mark_publish","tool_input":{"url":"mark://w/x.md","body":"# X\n","metadata":{"tags":"a"}},"transcript_path":""}`
+	out := captureStdout(t, func() {
+		if err := runConsent([]string{"--format", "claude-pre"}, strings.NewReader(call)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var resp struct {
+		HookSpecificOutput struct {
+			PermissionDecision       string `json:"permissionDecision"`
+			PermissionDecisionReason string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(out), &resp); err != nil {
+		t.Fatalf("claude-pre output %q: %v", out, err)
+	}
+	if h := resp.HookSpecificOutput; h.PermissionDecision != "deny" || !strings.Contains(h.PermissionDecisionReason, "AskUserQuestion") {
+		t.Errorf("read-only publish = %+v; want deny carrying the question", h)
+	}
+}
+
+// captureStdout returns what fn prints to stdout.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stdout
+	os.Stdout = w
+	fn()
+	os.Stdout = orig
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestHookTranscript(t *testing.T) {
+	for raw, want := range map[string]string{
+		"": "",
+		`{"session_id":"s","transcript_path":"/t/s.jsonl","source":"compact"}`: "/t/s.jsonl",
+		"{": "",
+	} {
+		if got := hookTranscript(strings.NewReader(raw)); got != want {
+			t.Errorf("hookTranscript(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

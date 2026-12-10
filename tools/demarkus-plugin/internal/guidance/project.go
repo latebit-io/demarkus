@@ -33,14 +33,18 @@ func Hint(r project.Resolution) string {
 // header renders the resolution as the session-start line; root is the
 // project's directory in the store.
 func header(r project.Resolution, root string) string {
-	store := "Bound store: `" + r.Store + "`."
+	return "Project slug: `" + r.Slug + "`. Project root: `" + root + "`. " + storeLine(r)
+}
+
+// storeLine names r's bound store and its binding state.
+func storeLine(r project.Resolution) string {
 	switch {
 	case r.State == project.StateLocal:
-		store = "Bound store: `" + r.Store + "` (local, no project binding)."
+		return "Bound store: `" + r.Store + "` (local, no project binding)."
 	case r.State == project.StateStale:
-		store = "Bound store: `" + r.Store + "` (stale: " + Hint(r) + ")."
+		return "Bound store: `" + r.Store + "` (stale: " + Hint(r) + ")."
 	case r.Inherited:
-		store = "Bound store: `" + r.Store + "` (the main checkout's binding)."
+		return "Bound store: `" + r.Store + "` (the main checkout's binding)."
 	}
-	return "Project slug: `" + r.Slug + "`. Project root: `" + root + "`. " + store
+	return "Bound store: `" + r.Store + "`."
 }
