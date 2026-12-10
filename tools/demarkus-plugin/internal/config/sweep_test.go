@@ -39,22 +39,27 @@ func TestSweep(t *testing.T) {
 	if err := Sweep(filepath.Join(dir, "missing"), time.Now()); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing dir: %v, want ErrNotExist", err)
 	}
-	locked := filepath.Join(dir, "locked")
-	if err := os.MkdirAll(filepath.Join(locked, "old"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(filepath.Join(locked, "old"), stale, stale); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(locked, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chmod(locked, 0o700); err != nil {
-			t.Error(err)
+	t.Run("unremovable entry", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores directory permissions")
+		}
+		locked := filepath.Join(t.TempDir(), "locked")
+		if err := os.MkdirAll(filepath.Join(locked, "old"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(locked, "old"), stale, stale); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(locked, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(locked, 0o700); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := Sweep(locked, time.Now().Add(-time.Hour)); err == nil {
+			t.Error("no error")
 		}
 	})
-	if err := Sweep(locked, time.Now().Add(-time.Hour)); err == nil {
-		t.Error("unremovable entry: no error")
-	}
 }

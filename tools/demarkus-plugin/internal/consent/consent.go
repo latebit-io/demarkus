@@ -249,8 +249,8 @@ func (v *View) Off() (bool, error) {
 	return !on, err
 }
 
-// Asked reports the opt-in question asked this session.
-func (v *View) Asked() bool { return v.st.asked }
+// Asked reports a question offered this store this session.
+func (v *View) Asked() bool { return v.st.asked[v.b.Surface] }
 
 // OptedIn reports a recorded user answer turned the store on.
 func (v *View) OptedIn() bool { return v.st.accepted(v.b, v.b.Surface) }

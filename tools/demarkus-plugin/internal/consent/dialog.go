@@ -220,9 +220,9 @@ func (v *View) Ask(prompt string) (string, error) {
 	switch {
 	case err != nil || on:
 		return "", err
-	case v.st.asked && (v.b.Surface != Knowledge || !writeIntent.MatchString(prompt)):
+	case v.st.asked[v.b.Surface] && (v.b.Surface != Knowledge || !writeIntent.MatchString(prompt)):
 		return "", nil
-	case v.st.asked:
+	case v.st.asked[v.b.Surface]:
 		lead = "Knowledge writes are off and the user asked for one. Before any write: "
 	}
 	q, err := v.Question()
@@ -252,7 +252,7 @@ type reply struct {
 
 // state is what the scan found.
 type state struct {
-	asked      bool
+	asked      map[string]bool      // surfaces an opt-in question offered
 	stateShown bool                 // a hook sent StateMarker
 	calls      map[string]askedCall // trusted calls by tool_use id
 	answers    map[string]reply     // user answers by tool_use id
@@ -260,7 +260,7 @@ type state struct {
 }
 
 func newState() state {
-	return state{calls: map[string]askedCall{}, answers: map[string]reply{}, resolved: map[string]bool{}}
+	return state{asked: map[string]bool{}, calls: map[string]askedCall{}, answers: map[string]reply{}, resolved: map[string]bool{}}
 }
 
 // accepted reports a user answer turning surface on.
@@ -369,11 +369,14 @@ func (st *state) call(b *config.Brand, id string, input json.RawMessage) {
 		if !strings.HasSuffix(questionOf(q), questionSuffix) {
 			continue
 		}
-		st.asked = true
-		if len(top) != 1 || len(qs) != 1 {
-			continue
+		offered, ok := trusted(b, q)
+		if !ok {
+			offered = stores(b) // untrusted: every store counts as asked
 		}
-		if offered, ok := trusted(b, q); ok {
+		for _, s := range offered {
+			st.asked[s] = true
+		}
+		if ok && len(top) == 1 && len(qs) == 1 {
 			st.calls[id] = askedCall{q, offered}
 		}
 	}

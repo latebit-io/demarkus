@@ -89,7 +89,7 @@ func on(t *testing.T, lines ...string) (accepted, asked bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st.accepted(&memoryBrand, Memory), st.asked
+	return st.accepted(&memoryBrand, Memory), st.asked[Memory]
 }
 
 func TestDialogOptIn(t *testing.T) {
@@ -318,6 +318,21 @@ func TestOfferedFollowsSession(t *testing.T) {
 	answered := transcript(t, askLine(t, "k1", only), answerLine(t, "k1", "user_temporary", only, map[string]any{question: "acme-knowledge on"}))
 	if off, err := Off(&fam, answered); err != nil || off {
 		t.Errorf("knowledge-only question answered: Off = %v, %v; want on", off, err)
+	}
+	// A store the asked question left out is still asked.
+	declined := transcript(t, askLine(t, "k2", only), answerLine(t, "k2", "user_temporary", only, map[string]any{question: "Not now"}))
+	mem := familyBrand
+	mem.PluginName, mem.Surface = "acme-brain", Memory
+	if text := askText(t, &mem, "hello", declined); !strings.Contains(text, "acme-brain on") {
+		t.Errorf("memory not offered yet: Ask = %q; want the question", text)
+	}
+	if text := askText(t, &fam, "hello", declined); text != "" {
+		t.Errorf("knowledge already offered: Ask = %q; want none", text)
+	}
+	for b, want := range map[*config.Brand]bool{&mem: false, &fam: true} {
+		if v, err := Read(b, declined); err != nil || v.Asked() != want {
+			t.Errorf("%s Asked = %v, %v; want %v", b.Surface, v.Asked(), err, want)
+		}
 	}
 	Register(&config.Brand{PluginName: "plain", Surface: Memory}, filepath.Join(t.TempDir(), "plain.jsonl"))
 	if entries, err := os.ReadDir(sessions); err != nil || len(entries) != 1 {
