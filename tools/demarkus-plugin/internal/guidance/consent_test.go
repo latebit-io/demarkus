@@ -142,6 +142,22 @@ func TestOnPrompt(t *testing.T) {
 	if got, err := OnPrompt("memory", gfile, "again", typedMarker); err != nil || !strings.HasPrefix(got, consent.StateMarker) {
 		t.Errorf("typed marker: OnPrompt = %q, %v; want the state", got, err)
 	}
+	blocker := filepath.Join(os.Getenv("HOME"), ".demarkus", "consent", "pending")
+	if err := os.RemoveAll(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil { // a file blocks the queue
+		t.Fatal(err)
+	}
+	for labels, warned := range map[string]bool{"Memory on, Always on": true, "Memory on": false} {
+		got, err := OnAnswer(gfile, consenttest.Called(t, mem), "ask1", consenttest.Response(t, mem, labels))
+		if err != nil || !strings.Contains(got, "standing guidance") || strings.Contains(got, "⚠️ Always on was not saved") != warned {
+			t.Errorf("OnAnswer(%s), queue blocked = %q, %v; want warning %v", labels, got, err, warned)
+		}
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := OnAnswer(gfile, consenttest.Called(t, mem), "ask1", consenttest.Response(t, mem, "Always on")); err != nil || got != "" {
 		t.Errorf("OnAnswer(Always on) = %q, %v; want nothing without Memory on", got, err)
 	}
@@ -156,6 +172,10 @@ func TestOnPrompt(t *testing.T) {
 	}
 	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), "memory on", ""); err != nil || got != "" {
 		t.Errorf("base plugin OnPrompt = %q, %v; want nothing", got, err)
+	}
+	// A directory transcript fails reads; base plugins read none.
+	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), "memory on", t.TempDir()); err != nil || got != "" {
+		t.Errorf("base plugin read the transcript: OnPrompt = %q, %v", got, err)
 	}
 }
 

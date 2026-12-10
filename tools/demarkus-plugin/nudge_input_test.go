@@ -20,6 +20,12 @@ func TestReadNudgeInput(t *testing.T) {
 			t.Errorf("in = %+v, err = %v", in, err)
 		}
 	})
+	t.Run("non-object tool_response decodes", func(t *testing.T) {
+		in, err := readNudgeInput(strings.NewReader(`{"event":"promote","tool_response": [{"type":"text","text":"ok"}]}`))
+		if err != nil || in.Event != "promote" || in.ToolResponse != nil {
+			t.Errorf("in = %+v, err = %v", in, err)
+		}
+	})
 	t.Run("read failure is reported", func(t *testing.T) {
 		boom := errors.New("pipe closed")
 		if _, err := readNudgeInput(iotest.ErrReader(boom)); !errors.Is(err, boom) {

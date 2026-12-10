@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,34 +80,57 @@ func setting(name string) (string, error) {
 	return config.Knob("", settingFile(name, slug))
 }
 
-// remember saves an answer's setting under a lock; always persists.
-func remember(name, slug string, on, alwaysOn bool) error {
+// remember claims queued answer id, then saves its setting.
+func remember(b *config.Brand, id string, p *pending) error {
 	h, err := config.Home()
 	if err != nil {
 		return err
 	}
-	file := settingFile(name, slug)
+	file := settingFile(b.Surface, p.Project)
+	path := filepath.Join(h, pendingRel(b), id+".json")
 	return lockdir.WithLock(filepath.Join(h, file+".lock"), 100, 20*time.Millisecond, func() error {
-		cur, err := config.Knob("", file)
-		if err != nil {
+		if err := os.Remove(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil // settled or dropped already
+			}
 			return err
 		}
-		v := settingOff
-		switch {
-		case alwaysOn:
-			v = settingAlways
-		case cur == settingAlways:
+		err := save(file, p)
+		if err == nil {
 			return nil
-		case on:
-			v = settingOn
 		}
-		return config.SetKnob(file, v)
+		if qerr := store(b, id, p); qerr != nil {
+			return fmt.Errorf("answer lost: %w", errors.Join(err, qerr))
+		}
+		return fmt.Errorf("kept: %w", err)
 	})
 }
 
-func logf(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "[demarkus-plugin] consent: "+format+"\n", a...)
+// save writes the setting p leaves at file.
+func save(file string, p *pending) error {
+	cur, err := config.Knob("", file)
+	if err != nil {
+		return err
+	}
+	v := settingOff
+	switch {
+	case p.Prior != "" && cur == "", p.Prior == settingAlways && cur != settingAlways:
+		logf("queued answer dropped: its setting was deleted since")
+		return nil
+	case p.Always:
+		v = settingAlways
+	case cur == settingAlways:
+		return nil
+	case p.On:
+		v = settingOn
+	}
+	return config.SetKnob(file, v)
 }
+
+// logger writes consent logs to stderr; tests redirect it.
+var logger = log.New(os.Stderr, "[demarkus-plugin] consent: ", 0)
+
+func logf(format string, a ...any) { logger.Printf(format, a...) }
 
 // View is one read of a session's consent.
 type View struct {

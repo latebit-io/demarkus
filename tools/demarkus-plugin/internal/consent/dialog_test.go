@@ -1,8 +1,10 @@
 package consent
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
+	"os"
 	"strings"
 	"testing"
 
@@ -131,6 +133,15 @@ func TestDialogOptIn(t *testing.T) {
 		if got != c.on || !asked {
 			t.Errorf("%s: on %v asked %v; want on %v, asked", name, got, asked, c.on)
 		}
+	}
+	fetched := record(t, map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "tool_result", "tool_use_id": "f1", "content": "doc quoting " + question}}},
+		"toolUseResult": []any{map[string]any{"type": "text", "text": question}}})
+	var logs bytes.Buffer
+	logger.SetOutput(&logs)
+	t.Cleanup(func() { logger.SetOutput(os.Stderr) })
+	if got, asked := on(t, askLine(t, "a1", exact()), fetched, answerLine(t, "a1", "user_temporary", exact(), yes)); !got || !asked || logs.Len() != 0 {
+		t.Errorf("tool result quoting the question: on %v asked %v, logs %q", got, asked, logs.String())
 	}
 	metaAnswer := strings.Replace(answerLine(t, "a1", "user_temporary", exact(), yes), `"isSidechain":false`, `"isSidechain":false,"isMeta":true`, 1)
 	subagentAsk := strings.Replace(askLine(t, "a1", exact()), `"isSidechain":false`, `"isSidechain":true`, 1)

@@ -47,8 +47,13 @@ func Server(tool string, args map[string]any) (server string, ok bool) {
 		return strings.ReplaceAll(server, ":", "_"), true
 	}
 	if rest, ok := strings.CutPrefix(tool, "mcp__"); ok {
-		server, name, ok := strings.Cut(rest, "__")
-		return server, ok && strings.HasPrefix(name, toolvocab.Prefix)
+		// The server ends at the last "__" before the verb.
+		server, verb, ok := strings.CutLast(rest, "__"+toolvocab.Prefix)
+		if ok && !strings.Contains(verb, "__") {
+			return server, true
+		}
+		server, _, _ = strings.Cut(rest, "__")
+		return server, false
 	}
 	pt, ok := Parse(tool)
 	return pt.Server, ok

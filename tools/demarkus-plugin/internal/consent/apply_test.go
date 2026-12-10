@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -69,7 +70,7 @@ func answer(t *testing.T, b *config.Brand, id, labels string) (on bool, path str
 	path = transcript(t)
 	in := input(b, nil)
 	appendLine(t, path, askLine(t, id, in))
-	on, err := Apply(b, path, id, respond(in, labels))
+	on, _, err := Apply(b, path, id, respond(in, labels))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +95,31 @@ func queued(t *testing.T, b *config.Brand) []string {
 		out = append(out, e.Name())
 	}
 	return out
+}
+
+// age backdates queued answer id past pendingTTL.
+func age(t *testing.T, b *config.Brand, id string) {
+	t.Helper()
+	dir, err := pendingDir(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, id+".json")
+	var p pending
+	raw, err := os.ReadFile(stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Created = time.Now().Add(-2 * pendingTTL).Unix()
+	if raw, err = json.Marshal(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Each user answer saves this project's last-used setting.
@@ -168,7 +194,7 @@ func TestApplyQueuesUntilUserRecord(t *testing.T) {
 		"other question": answerLine(t, "a1", "user_temporary", input(&memoryBrand, map[string]int{Memory: stateOn}), map[string]any{question: labels}),
 	} {
 		path := transcript(t, askLine(t, "a1", in))
-		if on, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil || !on {
+		if on, _, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil || !on {
 			t.Fatalf("%s: Apply = %v, %v", name, on, err)
 		}
 		if got := readSetting(t, file); got != "" {
@@ -187,33 +213,14 @@ func TestApplyQueuesUntilUserRecord(t *testing.T) {
 		}
 	}
 	path := transcript(t, askLine(t, "a1", in))
-	if _, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil {
+	if _, _, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil {
 		t.Fatal(err)
 	}
 	settleNow(t, &memoryBrand, path)
 	if q := queued(t, &memoryBrand); len(q) != 1 {
 		t.Fatalf("unrecorded answer: queued %v, want kept", q)
 	}
-	dir, err := pendingDir(&memoryBrand)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stale := filepath.Join(dir, "a1.json")
-	var p pending
-	raw, err := os.ReadFile(stale)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &p); err != nil {
-		t.Fatal(err)
-	}
-	p.Created = time.Now().Add(-2 * pendingTTL).Unix()
-	if raw, err = json.Marshal(p); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(stale, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	age(t, &memoryBrand, "a1")
 	settleNow(t, &memoryBrand, path)
 	if q := queued(t, &memoryBrand); len(q) != 0 || readSetting(t, file) != "" {
 		t.Errorf("stale answer: queued %v, setting %q; want dropped", q, readSetting(t, file))
@@ -226,7 +233,7 @@ func TestSettleFromOtherSession(t *testing.T) {
 	file := inProject(t, home, "acme-app")
 	in := exact()
 	a := transcript(t, askLine(t, "a1", in))
-	if _, err := Apply(&memoryBrand, a, "a1", respond(in, "Memory on")); err != nil {
+	if _, _, err := Apply(&memoryBrand, a, "a1", respond(in, "Memory on")); err != nil {
 		t.Fatal(err)
 	}
 	appendLine(t, a, answerLine(t, "a1", "user_temporary", in, map[string]any{question: "Memory on"}))
@@ -261,6 +268,39 @@ func TestAlwaysOnWithdrawn(t *testing.T) {
 	if got := readSetting(t, file); got != settingOn {
 		t.Errorf("answer after withdrawal saved %q, want on", got)
 	}
+	// An answer queued before the deletion stays unsaved.
+	labels := "Memory on, Always on"
+	in := exact()
+	queuedAt := transcript(t, askLine(t, "a3", in))
+	if _, _, err := Apply(&memoryBrand, queuedAt, "a3", respond(in, labels)); err != nil {
+		t.Fatal(err)
+	}
+	appendLine(t, queuedAt, answerLine(t, "a3", "user_temporary", in, map[string]any{question: labels}))
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	settleNow(t, &memoryBrand, transcript(t))
+	if got := readSetting(t, file); got != "" {
+		t.Errorf("answer queued before withdrawal saved %q", got)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 0 {
+		t.Errorf("withdrawn answer still queued %v", q)
+	}
+	// Withdrawn always stays withdrawn after a newer save.
+	answer(t, &memoryBrand, "a4", "Memory on, Always on")
+	queuedAt = transcript(t, askLine(t, "a5", in))
+	if _, _, err := Apply(&memoryBrand, queuedAt, "a5", respond(in, labels)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	answer(t, &memoryBrand, "a6", "Memory on")
+	appendLine(t, queuedAt, answerLine(t, "a5", "user_temporary", in, map[string]any{question: labels}))
+	settleNow(t, &memoryBrand, queuedAt)
+	if got := readSetting(t, file); got != settingOn {
+		t.Errorf("answer queued before withdrawal, then a newer save: %q, want on", got)
+	}
 }
 
 // Apply queues only Claude Code's result for the exact question.
@@ -291,7 +331,7 @@ func TestApplyNeedsTrustedResponse(t *testing.T) {
 		"no id":           {"", respond(in, labels)},
 		"path id":         {"../a1", respond(in, labels)},
 	} {
-		if on, err := Apply(&memoryBrand, path, c.id, c.response); err != nil || on {
+		if on, _, err := Apply(&memoryBrand, path, c.id, c.response); err != nil || on {
 			t.Errorf("%s: Apply = %v, %v; want off", name, on, err)
 		}
 		if q := queued(t, &memoryBrand); len(q) != 0 {
@@ -322,7 +362,7 @@ func TestSettleNeedsTrustedCall(t *testing.T) {
 		}),
 	} {
 		path := transcript(t, askLine(t, "a1", call))
-		if _, err := Apply(&memoryBrand, path, "a1", respond(exact(), labels)); err != nil {
+		if _, _, err := Apply(&memoryBrand, path, "a1", respond(exact(), labels)); err != nil {
 			t.Fatal(err)
 		}
 		appendLine(t, path, answerLine(t, "a1", "user_temporary", call, yes))
@@ -335,7 +375,7 @@ func TestSettleNeedsTrustedCall(t *testing.T) {
 		}
 	}
 	path := transcript(t, strings.Replace(askLine(t, "a1", exact()), `"isSidechain":false`, `"isSidechain":true`, 1))
-	if _, err := Apply(&memoryBrand, path, "a1", respond(exact(), labels)); err != nil {
+	if _, _, err := Apply(&memoryBrand, path, "a1", respond(exact(), labels)); err != nil {
 		t.Fatal(err)
 	}
 	appendLine(t, path, strings.Replace(answerLine(t, "a1", "user_temporary", exact(), yes), `"isSidechain":false`, `"isSidechain":true`, 1))
@@ -345,10 +385,13 @@ func TestSettleNeedsTrustedCall(t *testing.T) {
 	}
 }
 
-// Concurrent saves keep always-on.
+// Concurrent saves keep always-on; a settled record saves nothing again.
 func TestRememberLocked(t *testing.T) {
 	home := isolate(t)
 	file := inProject(t, home, "acme-app")
+	if err := remember(&memoryBrand, "gone", &pending{Project: "acme-app", On: true}); err != nil || readSetting(t, file) != "" {
+		t.Fatalf("missing record: err %v, saved %q", err, readSetting(t, file))
+	}
 	for range 20 {
 		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
 			t.Fatal(err)
@@ -356,7 +399,12 @@ func TestRememberLocked(t *testing.T) {
 		var wg sync.WaitGroup
 		errs := make(chan error, 8)
 		for i := range 8 {
-			wg.Go(func() { errs <- remember(Memory, "acme-app", i%2 == 0, i == 3) })
+			id := "r" + strconv.Itoa(i)
+			p := pending{Project: "acme-app", On: i%2 == 0, Always: i == 3}
+			if err := store(&memoryBrand, id, &p); err != nil {
+				t.Fatal(err)
+			}
+			wg.Go(func() { errs <- remember(&memoryBrand, id, &p) })
 		}
 		wg.Wait()
 		close(errs)
@@ -367,6 +415,166 @@ func TestRememberLocked(t *testing.T) {
 		}
 		if got := readSetting(t, file); got != settingAlways {
 			t.Fatalf("setting = %q, want always", got)
+		}
+		if q := queued(t, &memoryBrand); len(q) != 0 {
+			t.Fatalf("records left %v", q)
+		}
+	}
+}
+
+// A record that cannot be claimed saves nothing.
+func TestRememberNeedsClaim(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes every directory")
+	}
+	home := isolate(t)
+	file := inProject(t, home, "acme-app")
+	p := pending{Project: "acme-app", On: true, Always: true}
+	if err := store(&memoryBrand, "r1", &p); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := pendingDir(&memoryBrand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a test directory
+			t.Error(err)
+		}
+	})
+	if err := remember(&memoryBrand, "r1", &p); err == nil || readSetting(t, file) != "" {
+		t.Errorf("unclaimed record: err %v, saved %q; want an error, nothing saved", err, readSetting(t, file))
+	}
+}
+
+// setCreated rewrites queued answer id's creation time.
+func setCreated(t *testing.T, b *config.Brand, id string, at time.Time) {
+	t.Helper()
+	dir, err := pendingDir(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := load(id, filepath.Join(dir, id+".json"))
+	if !ok {
+		t.Fatalf("queued answer %s unread", id)
+	}
+	r.p.Created = at.Unix()
+	if err := store(b, id, &r.p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Queued answers save oldest first.
+func TestSettleOldestFirst(t *testing.T) {
+	home := isolate(t)
+	file := inProject(t, home, "acme-app")
+	in := exact()
+	answers := map[string]string{"z9": "Memory on", "a1": "Leave as is"}
+	paths := map[string]string{}
+	for _, id := range []string{"z9", "a1"} {
+		paths[id] = transcript(t, askLine(t, id, in))
+		if _, _, err := Apply(&memoryBrand, paths[id], id, respond(in, answers[id])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setCreated(t, &memoryBrand, "z9", time.Now().Add(-time.Minute))
+	for id, path := range paths {
+		appendLine(t, path, answerLine(t, id, "user_temporary", in, map[string]any{question: answers[id]}))
+	}
+	settleNow(t, &memoryBrand, transcript(t))
+	if got := readSetting(t, file); got != settingOff {
+		t.Errorf("setting = %q, want off from the newer answer", got)
+	}
+}
+
+// An unreadable transcript's answer drops after a day.
+func TestSettleDropsUnreadableTranscript(t *testing.T) {
+	home := isolate(t)
+	inProject(t, home, "acme-app")
+	p := pending{Transcript: t.TempDir(), Project: "acme-app", Checked: []string{"Memory on"}, On: true, Created: time.Now().Unix()}
+	if err := store(&memoryBrand, "a1", &p); err != nil { // a directory transcript fails the scan
+		t.Fatal(err)
+	}
+	settleNow(t, &memoryBrand, transcript(t))
+	if q := queued(t, &memoryBrand); len(q) != 1 {
+		t.Fatalf("fresh answer: queued %v, want kept", q)
+	}
+	age(t, &memoryBrand, "a1")
+	settleNow(t, &memoryBrand, transcript(t))
+	if q := queued(t, &memoryBrand); len(q) != 0 {
+		t.Errorf("day-old answer: queued %v, want dropped", q)
+	}
+}
+
+// A failed save keeps the answer for a later hook.
+func TestSettleKeepsFailedSave(t *testing.T) {
+	home := isolate(t)
+	file := inProject(t, home, "acme-app")
+	labels := "Memory on, Always on"
+	in := exact()
+	path := transcript(t, askLine(t, "a1", in))
+	if _, _, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil {
+		t.Fatal(err)
+	}
+	appendLine(t, path, answerLine(t, "a1", "user_temporary", in, map[string]any{question: labels}))
+	if err := os.MkdirAll(file, 0o700); err != nil { // a directory fails the save
+		t.Fatal(err)
+	}
+	settleNow(t, &memoryBrand, path)
+	if q := queued(t, &memoryBrand); len(q) != 1 {
+		t.Fatalf("failed save: queued %v, want kept", q)
+	}
+	age(t, &memoryBrand, "a1")
+	settleNow(t, &memoryBrand, path)
+	if q := queued(t, &memoryBrand); len(q) != 0 {
+		t.Fatalf("save failing past a day: queued %v, want dropped", q)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	path = transcript(t, askLine(t, "a2", in))
+	if _, _, err := Apply(&memoryBrand, path, "a2", respond(in, labels)); err != nil {
+		t.Fatal(err)
+	}
+	appendLine(t, path, answerLine(t, "a2", "user_temporary", in, map[string]any{question: labels}))
+	if err := os.MkdirAll(file, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settleNow(t, &memoryBrand, path)
+	if q := queued(t, &memoryBrand); len(q) != 1 {
+		t.Fatalf("failed save: queued %v, want kept", q)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	settleNow(t, &memoryBrand, path)
+	if got := readSetting(t, file); got != settingAlways {
+		t.Errorf("retried save = %q, want always", got)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 0 {
+		t.Errorf("saved answer still queued %v", q)
+	}
+}
+
+// Apply reports Always on it could not queue.
+func TestApplyReportsUnsavedAlways(t *testing.T) {
+	home := isolate(t)
+	inProject(t, home, "acme-app")
+	blocker := filepath.Join(home, ".demarkus", "consent", "pending")
+	if err := os.MkdirAll(filepath.Dir(blocker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil { // a file blocks the queue
+		t.Fatal(err)
+	}
+	in := exact()
+	for labels, want := range map[string]bool{"Memory on, Always on": true, "Memory on": false} {
+		on, unsaved, err := Apply(&memoryBrand, transcript(t), "a1", respond(in, labels))
+		if err != nil || !on || unsaved != want {
+			t.Errorf("%s: Apply = on %v, unsaved %v, %v; want on, unsaved %v", labels, on, unsaved, err, want)
 		}
 	}
 }

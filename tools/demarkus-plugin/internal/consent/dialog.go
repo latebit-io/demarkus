@@ -246,7 +246,7 @@ type toolLine struct {
 		Decision string `json:"decision"`
 		Source   string `json:"source"`
 	} `json:"permissionDecision"`
-	ToolUseResult result `json:"toolUseResult"`
+	ToolUseResult json.RawMessage `json:"toolUseResult"`
 }
 
 // result is the host's record of a dialog's outcome.
@@ -342,8 +342,16 @@ func (st *state) call(b *config.Brand, id string, input json.RawMessage) {
 
 // userAnswer is the checked labels the user gave.
 func userAnswer(b *config.Brand, l *toolLine, asked json.RawMessage) ([]string, bool) {
-	pd, r := l.PermissionDecision, l.ToolUseResult
-	if pd.Decision != "accept" || !strings.HasPrefix(pd.Source, "user_") || r.AfkTimeoutMs != nil {
+	pd := l.PermissionDecision
+	if pd.Decision != "accept" || !strings.HasPrefix(pd.Source, "user_") || bytes0(l.ToolUseResult) != '{' {
+		return nil, false
+	}
+	var r result
+	if err := json.Unmarshal(l.ToolUseResult, &r); err != nil {
+		logf("dialog result unread: %v", err)
+		return nil, false
+	}
+	if r.AfkTimeoutMs != nil {
 		return nil, false
 	}
 	return checkedLabels(b, asked, r.Questions, r.Answers)

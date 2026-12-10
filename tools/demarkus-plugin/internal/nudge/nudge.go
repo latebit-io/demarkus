@@ -8,6 +8,7 @@ package nudge
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,7 +41,7 @@ type Input struct {
 	ToolName  string         `json:"tool_name"`
 	ToolInput map[string]any `json:"tool_input"`
 	// ToolResponse is Claude's PostToolUse result, read for dialog answers.
-	ToolResponse map[string]any `json:"tool_response"`
+	ToolResponse Response `json:"tool_response"`
 	// ToolUseID names the answered call; may be empty.
 	ToolUseID string `json:"tool_use_id"`
 	// Cursor reports the MCP server apart from the tool name.
@@ -52,6 +53,18 @@ type Input struct {
 	// Cwd locates the repo for the session facts; "" falls back to the host's
 	// project dir, then the process cwd.
 	Cwd string `json:"cwd"`
+}
+
+// Response is a tool result object; other JSON decodes nil.
+type Response map[string]any
+
+// UnmarshalJSON decodes an object; arrays, strings and null leave nil.
+func (r *Response) UnmarshalJSON(raw []byte) error {
+	if len(raw) == 0 || raw[0] != '{' {
+		*r = nil
+		return nil
+	}
+	return json.Unmarshal(raw, (*map[string]any)(r))
 }
 
 // Output carries the nudge text, empty when nothing should be surfaced.

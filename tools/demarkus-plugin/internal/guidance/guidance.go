@@ -352,7 +352,7 @@ func LocalConfigured() (bool, error) {
 // OnPrompt is the prompt's opt-in question, if one is due.
 func OnPrompt(surface, guidanceFile, prompt, transcript string) (string, error) {
 	b, err := readBrand(surface, guidanceFile)
-	if err != nil {
+	if err != nil || !consent.Required(&b) {
 		return "", err
 	}
 	v, err := consent.Read(&b, transcript)
@@ -388,12 +388,19 @@ func OnAnswer(guidanceFile, transcript, id string, response map[string]any) (str
 	if err != nil {
 		return "", err
 	}
-	on, err := consent.Apply(&b, transcript, id, response)
+	on, unsaved, err := consent.Apply(&b, transcript, id, response)
 	if err != nil || !on {
 		return "", err
 	}
-	return optedIn(&b, guidanceFile)
+	text, err := optedIn(&b, guidanceFile)
+	if err != nil || !unsaved {
+		return text, err
+	}
+	return text + "\n\n⚠️ " + alwaysUnsaved, nil
 }
+
+// alwaysUnsaved warns that Always on was not queued.
+const alwaysUnsaved = "Always on was not saved: this session is on, but this project's later sessions start off. Tell the user."
 
 // optedIn is the context once the store turns on.
 func optedIn(b *config.Brand, guidanceFile string) (string, error) {

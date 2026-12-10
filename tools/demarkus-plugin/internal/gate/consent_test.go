@@ -57,6 +57,11 @@ func TestConsentMemory(t *testing.T) {
 	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: consentPublish, TranscriptPath: off}); d.Decision == "block" {
 		t.Errorf("memory brand gated a knowledge write: %s", d.Reason)
 	}
+	// A joined memory whose slug holds "__" is gated too.
+	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "souls": "archive__team\tmark://a.example:6309\tfalse\t-\n"})
+	if d := Consent(&Input{ToolName: "mcp__archive__team__mark_fetch", ToolInput: consentPublish, TranscriptPath: off}); d.Decision != "block" || strings.Contains(d.Reason, "not a known store") {
+		t.Errorf("memory off, archive__team fetch = %q (%s); want block as a memory", d.Decision, d.Reason)
+	}
 	t.Setenv("DEMARKUS_MEMORY_CONSENT", "on")
 	if d := Consent(&Input{ToolName: "mcp__demarkus-memory__mark_fetch", ToolInput: consentPublish, TranscriptPath: off}); d.Decision == "block" {
 		t.Errorf("knob on, fetch blocked: %s", d.Reason)
