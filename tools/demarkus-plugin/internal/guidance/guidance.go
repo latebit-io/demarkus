@@ -81,11 +81,11 @@ func optedOut(b *config.Brand, transcript, chat string) (off, asked bool) {
 func memoryOff(b *config.Brand, asked bool) Output {
 	when := "asked on your first message"
 	if asked {
-		when = "asked again when needed"
+		when = "a new session asks again"
 	}
 	return Output{
-		Context: fmt.Sprintf("Memory (%#q) is off this session (opt-in): no `mark_*` calls to it, nothing recorded. A refused call carries the opt-in question: ask it, never work around it. %s Its guidance arrives then.",
-			b.PluginName, consent.Hint),
+		Context: fmt.Sprintf("Memory (%#q) is off this session (opt-in): no `mark_*` calls to it, nothing recorded. %s Its guidance arrives then.",
+			b.PluginName, consent.SessionHint),
 		Status: fmt.Sprintf("%s: %s off this session · %s", b.PluginName, b.Store, when),
 	}
 }
@@ -112,7 +112,7 @@ func knowledgeOff(chat string) string {
 
 // knowledgeReadOnly is appended to a read-only session's knowledge context.
 const knowledgeReadOnly = "Writes are off this session (opt-in): reads work; publish, append, archive and applied curate or promote are refused. " +
-	"A refused write carries the opt-in question: ask it, never work around it. " + consent.Hint
+	consent.SessionHint
 
 // memoryOfferText follows the plugin name on the status line, never in agent
 // context: raised by the agent, it landed inside unrelated replies.
@@ -375,7 +375,7 @@ func LocalConfigured() (bool, error) {
 }
 
 // OnPrompt is the prompt's opt-in question, if one is due.
-func OnPrompt(surface, guidanceFile, prompt, transcript string) (string, error) {
+func OnPrompt(surface, guidanceFile, transcript string) (string, error) {
 	b, err := readBrand(surface, guidanceFile)
 	if err != nil || !consent.Required(&b) {
 		return "", err
@@ -387,7 +387,7 @@ func OnPrompt(surface, guidanceFile, prompt, transcript string) (string, error) 
 	if b.Surface == consent.Memory && v.OptedIn() && !v.StateShown() {
 		return memoryState(&b)
 	}
-	return v.Ask(prompt)
+	return v.Ask()
 }
 
 // memoryState is the project state, read once memory is on.

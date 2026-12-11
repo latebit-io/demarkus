@@ -270,7 +270,7 @@ func TestChatRefusalAsksOnce(t *testing.T) {
 	if got := refusal(&brain, chat1, "g1"); !asks(got, memoryQ) {
 		t.Errorf("same turn's second refusal = %q, want the question", got)
 	}
-	if got := refusal(&brain, chat1, "g2"); got != askedOnce {
+	if got := refusal(&brain, chat1, "g2"); got != askedChat {
 		t.Errorf("later turn's refusal = %q, want no re-ask", got)
 	}
 	if got := refusal(&know, chat1, "g2"); !asks(got, knowledgeQ) {
@@ -280,7 +280,7 @@ func TestChatRefusalAsksOnce(t *testing.T) {
 	log := newChatLog(t)
 	log.turn("what is in the soul", memoryQ)
 	log.reply(other, "no", &brain, &know)
-	if got := refusal(&brain, other, "g3"); got != askedOnce {
+	if got := refusal(&brain, other, "g3"); got != askedChat {
 		t.Errorf("refusal after no = %q, want no re-ask", got)
 	}
 	log.turn("publish it", "Memory stays off for this chat.")
@@ -510,21 +510,21 @@ func TestChatQuestionDelivered(t *testing.T) {
 		}
 		return v.chatAdvice(gen)
 	}
-	if got := refusal("g1"); got == askedOnce {
+	if got := refusal("g1"); got == askedChat {
 		t.Fatal("first refusal did not ask")
 	}
-	if got := refusal("g2"); got == askedOnce {
+	if got := refusal("g2"); got == askedChat {
 		t.Error("a question never shown was not asked again")
 	}
 	log.said("user", "what is in the soul")
 	log.line(map[string]any{"role": "assistant", "message": map[string]any{"content": []map[string]any{
 		{"type": "text", "text": "Memory is off."}, {"type": "text", "text": memoryQ}}}})
 	log.line(map[string]any{"type": "turn_ended", "status": "success"})
-	if got := refusal("g2b"); got == askedOnce {
+	if got := refusal("g2b"); got == askedChat {
 		t.Error("a question shown inside a longer message counted as asked")
 	}
 	log.turn("what is in the soul", memoryQ)
-	if got := refusal("g3"); got != askedOnce {
+	if got := refusal("g3"); got != askedChat {
 		t.Errorf("after the question was shown = %q, want no re-ask", got)
 	}
 }

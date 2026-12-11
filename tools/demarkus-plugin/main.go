@@ -258,7 +258,7 @@ func optInText(in *nudge.Input) (string, error) {
 	guidanceFile := filepath.Join(filepath.Dir(brandFile), "session-guidance.md")
 	switch in.Event {
 	case "recall":
-		return guidance.OnPrompt(in.Surface, guidanceFile, in.Prompt, in.TranscriptPath)
+		return guidance.OnPrompt(in.Surface, guidanceFile, in.TranscriptPath)
 	case "consent":
 		return guidance.OnAnswer(guidanceFile, in.TranscriptPath, in.ToolUseID, in.ToolResponse)
 	}

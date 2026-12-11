@@ -74,7 +74,7 @@ func TestMemoryConsent(t *testing.T) {
 		t.Errorf("typed memory on turned memory on: %q", typed.Status)
 	}
 	declined := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "Not now")
-	if resumed := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: declined}); resumed.Status != "acme-brain: memory off this session · asked again when needed" {
+	if resumed := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: declined}); resumed.Status != "acme-brain: memory off this session · a new session asks again" {
 		t.Errorf("resumed after Not now: status %q", resumed.Status)
 	}
 	answered := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "acme-brain on")
@@ -109,10 +109,8 @@ func TestOnPrompt(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", project)
 	gfile := optInBrand(t, "acme-brain", "memory")
 
-	for _, prompt := range []string{"hello", "write on", "acme-brain on."} {
-		if got, err := OnPrompt("memory", gfile, prompt, ""); err != nil || !strings.HasPrefix(got, "Opt-in, before anything else") || !strings.Contains(got, "AskUserQuestion") {
-			t.Errorf("OnPrompt(%q) = %q, %v; want the question", prompt, got, err)
-		}
+	if got, err := OnPrompt("memory", gfile, ""); err != nil || !strings.HasPrefix(got, "Opt-in, before anything else") || !strings.Contains(got, "AskUserQuestion") {
+		t.Errorf("OnPrompt = %q, %v; want the question", got, err)
 	}
 	mem := &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}
 	yes := consenttest.Response(t, mem, "acme-brain on")
@@ -125,7 +123,7 @@ func TestOnPrompt(t *testing.T) {
 		t.Errorf("OnAnswer(Memory on) = %q, %v; want guidance without store reads", got, err)
 	}
 	answered := consenttest.Answered(t, mem, "acme-brain on")
-	got, err = OnPrompt("memory", gfile, "next", answered)
+	got, err = OnPrompt("memory", gfile, answered)
 	if err != nil || !strings.HasPrefix(got, consent.StateMarker+" Project slug: `app`. Project root:") {
 		t.Errorf("next prompt after opt-in = %q, %v; want the project state", got, err)
 	}
@@ -138,7 +136,7 @@ func TestOnPrompt(t *testing.T) {
 	if err := os.WriteFile(shown, append(raw, line...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := OnPrompt("memory", gfile, "again", shown); err != nil || got != "" {
+	if got, err := OnPrompt("memory", gfile, shown); err != nil || got != "" {
 		t.Errorf("state already shown: OnPrompt = %q, %v; want nothing", got, err)
 	}
 	typedMarker := filepath.Join(t.TempDir(), "typed.jsonl")
@@ -146,7 +144,7 @@ func TestOnPrompt(t *testing.T) {
 	if err := os.WriteFile(typedMarker, append(raw, userLine...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := OnPrompt("memory", gfile, "again", typedMarker); err != nil || !strings.HasPrefix(got, consent.StateMarker) {
+	if got, err := OnPrompt("memory", gfile, typedMarker); err != nil || !strings.HasPrefix(got, consent.StateMarker) {
 		t.Errorf("typed marker: OnPrompt = %q, %v; want the state", got, err)
 	}
 	blocker := filepath.Join(os.Getenv("HOME"), ".demarkus", "consent", "pending")
@@ -180,11 +178,11 @@ func TestOnPrompt(t *testing.T) {
 	if got, err := OnAnswer(kfile, consenttest.Called(t, know), "ask1", consenttest.Response(t, know, "acme-knowledge on")); err != nil || !strings.Contains(got, "The user turned acme-knowledge on") {
 		t.Errorf("OnAnswer(acme-knowledge on) = %q, %v", got, err)
 	}
-	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), "memory on", ""); err != nil || got != "" {
+	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), ""); err != nil || got != "" {
 		t.Errorf("base plugin OnPrompt = %q, %v; want nothing", got, err)
 	}
 	// A directory transcript fails reads; base plugins read none.
-	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), "memory on", t.TempDir()); err != nil || got != "" {
+	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), t.TempDir()); err != nil || got != "" {
 		t.Errorf("base plugin read the transcript: OnPrompt = %q, %v", got, err)
 	}
 }

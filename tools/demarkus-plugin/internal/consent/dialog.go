@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -29,7 +28,7 @@ var storeText = map[string]string{
 // The checkboxes after the stores'.
 var (
 	alwaysOption = option{"Always on", "The ticked stores, or all when none: on now and in this project's later sessions."}
-	notNowOption = option{"Not now", "Keep everything as is; asked again when needed."}
+	notNowOption = option{"Not now", "Keep everything as is; a new session asks again."}
 )
 
 // A store's state as the question describes it.
@@ -40,9 +39,6 @@ const (
 )
 
 var statePrefix = map[int]string{stateOff: "Off now. ", stateOffLastOn: "Off now, on last time. ", stateOn: "On now. "}
-
-// writeIntent matches a prompt asking for a knowledge write.
-var writeIntent = regexp.MustCompile(`(?i)\b(?:promote|publish)\b`)
 
 type option struct {
 	Label       string `json:"label"`
@@ -140,32 +136,6 @@ func trusted(b *config.Brand, raw json.RawMessage) ([]string, bool) {
 	return offered, true
 }
 
-// titled is the stores an exact opt-in title names.
-func titled(b *config.Brand, text string) []string {
-	names := strings.Split(strings.TrimSuffix(text, questionSuffix), " and ")
-	var out []string
-	for _, s := range stores(b) {
-		if slices.Contains(names, family(b)[s]) {
-			out = append(out, s)
-		}
-	}
-	if len(out) == 0 || questionText(b, out) != text {
-		return nil
-	}
-	return out
-}
-
-// questionOf is raw question's text; "" when unreadable.
-func questionOf(raw json.RawMessage) string {
-	var head struct {
-		Question string `json:"question"`
-	}
-	if err := json.Unmarshal(raw, &head); err != nil {
-		logf("question unread: %v", err)
-	}
-	return head.Question
-}
-
 // acceptedFor reports surface on: its box, or Always alone.
 func acceptedFor(b *config.Brand, surface string, offered, checked []string) bool {
 	if !slices.Contains(offered, surface) || slices.Contains(checked, notNowOption.Label) {
@@ -225,26 +195,20 @@ func (v *View) Question() (string, error) {
 	return "call " + askTool + " once with exactly this input (never add answers, fields or questions; several hooks may ask the same): " + string(input), nil
 }
 
-// Ask is a prompt's question: the first, or a write's.
-func (v *View) Ask(prompt string) (string, error) {
-	if !asks(v.b) {
+// Ask is a prompt's question until a dialog asked it.
+func (v *View) Ask() (string, error) {
+	if !asks(v.b) || v.st.asked(v.b.Surface) {
 		return "", nil
 	}
 	on, err := v.On(v.b.Surface)
-	lead := "Opt-in, before anything else this turn: "
-	switch {
-	case err != nil || on:
+	if err != nil || on {
 		return "", err
-	case v.st.asked[v.b.Surface] && (v.b.Surface != Knowledge || !writeIntent.MatchString(prompt)):
-		return "", nil
-	case v.st.asked[v.b.Surface]:
-		lead = "Knowledge writes are off and the user asked for one. Before any write: "
 	}
 	q, err := v.Question()
 	if err != nil {
 		return "", err
 	}
-	return lead + q + ". Then continue the user's request under their choice.", nil
+	return "Opt-in, before anything else this turn: " + q + ". Then continue the user's request under their choice.", nil
 }
 
 // askedCall is a trusted dialog call's question.
@@ -267,15 +231,24 @@ type reply struct {
 
 // state is what the scan found.
 type state struct {
-	asked      map[string]bool      // surfaces an opt-in question offered
 	stateShown bool                 // a hook sent StateMarker
-	calls      map[string]askedCall // trusted calls by tool_use id
+	calls      map[string]askedCall // trusted calls not timed out, by tool_use id
 	answers    map[string]reply     // user answers by tool_use id
 	resolved   map[string]bool      // dialog calls with any result line
 }
 
 func newState() state {
-	return state{asked: map[string]bool{}, calls: map[string]askedCall{}, answers: map[string]reply{}, resolved: map[string]bool{}}
+	return state{calls: map[string]askedCall{}, answers: map[string]reply{}, resolved: map[string]bool{}}
+}
+
+// asked reports a recorded call offered surface.
+func (st *state) asked(surface string) bool {
+	for _, c := range st.calls {
+		if slices.Contains(c.offered, surface) {
+			return true
+		}
+	}
+	return false
 }
 
 // accepted reports a user answer turning surface on.
@@ -350,12 +323,7 @@ func (st *state) dialogLine(b *config.Brand, raw []byte) {
 		case l.Type == "assistant" && bl.Type == "tool_use" && bl.Name == askTool:
 			st.call(b, bl.ID, bl.Input)
 		case l.Type == "user" && bl.Type == "tool_result":
-			st.resolved[bl.ToolUseID] = true
-			if c, ok := st.calls[bl.ToolUseID]; ok {
-				if checked, ok := userAnswer(b, &l, c); ok {
-					st.answers[bl.ToolUseID] = reply{checked, c.offered}
-				}
-			}
+			st.outcome(b, bl.ToolUseID, &l)
 		}
 	}
 }
@@ -380,39 +348,37 @@ func (st *state) call(b *config.Brand, id string, input json.RawMessage) {
 		logf("dialog call %s questions unread: %v", id, err)
 		return
 	}
-	for _, q := range qs {
-		text := questionOf(q)
-		if !strings.HasSuffix(text, questionSuffix) {
-			continue
-		}
-		offered, ok := trusted(b, q)
-		if !ok {
-			offered = titled(b, text)
-		}
-		for _, s := range offered {
-			st.asked[s] = true
-		}
-		if ok && len(top) == 1 && len(qs) == 1 {
-			st.calls[id] = askedCall{q, offered}
-		}
+	if len(top) != 1 || len(qs) != 1 {
+		return
+	}
+	if offered, ok := trusted(b, qs[0]); ok {
+		st.calls[id] = askedCall{qs[0], offered}
 	}
 }
 
-// userAnswer is the checked labels the user gave.
-func userAnswer(b *config.Brand, l *toolLine, asked askedCall) ([]string, bool) {
-	pd := l.PermissionDecision
-	if pd.Decision != "accept" || !strings.HasPrefix(pd.Source, "user_") || bytes0(l.ToolUseResult) != '{' {
-		return nil, false
+// outcome records call id's result; idle timeout forgets the call.
+func (st *state) outcome(b *config.Brand, id string, l *toolLine) {
+	st.resolved[id] = true
+	c, ok := st.calls[id]
+	if !ok || bytes0(l.ToolUseResult) != '{' {
+		return
 	}
 	var r result
 	if err := json.Unmarshal(l.ToolUseResult, &r); err != nil {
 		logf("dialog result unread: %v", err)
-		return nil, false
+		return
 	}
 	if r.AfkTimeoutMs != nil {
-		return nil, false
+		delete(st.calls, id)
+		return
 	}
-	return checkedLabels(b, asked, r.Questions, r.Answers)
+	pd := l.PermissionDecision
+	if pd.Decision != "accept" || !strings.HasPrefix(pd.Source, "user_") {
+		return
+	}
+	if checked, ok := checkedLabels(b, c, r.Questions, r.Answers); ok {
+		st.answers[id] = reply{checked, c.offered}
+	}
 }
 
 // checkedLabels validates a result against the asked question.

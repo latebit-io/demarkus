@@ -141,7 +141,7 @@ func settleOne(v *View, r *queuedAnswer) {
 		if err := remember(v.b, id, p); err != nil {
 			logf("queued answer %s not saved: %v", id, err)
 		}
-	case answered || st.resolved[id]:
+	case st.resolved[id]:
 		logf("queued answer %s dropped: not the user's recorded answer", id)
 		drop(r.path)
 	}

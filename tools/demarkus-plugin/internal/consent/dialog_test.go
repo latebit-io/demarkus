@@ -89,7 +89,7 @@ func on(t *testing.T, lines ...string) (accepted, asked bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st.accepted(&memoryBrand, Memory), st.asked[Memory]
+	return st.accepted(&memoryBrand, Memory), st.asked(Memory)
 }
 
 func TestDialogOptIn(t *testing.T) {
@@ -109,7 +109,6 @@ func TestDialogOptIn(t *testing.T) {
 		call, result map[string]any
 		answers      map[string]any
 		source       string
-		extra        map[string]any
 		on           bool
 	}{
 		"accepted":         {call: exact(), on: true},
@@ -123,23 +122,7 @@ func TestDialogOptIn(t *testing.T) {
 		"no answer":        {call: exact(), answers: map[string]any{}},
 		"hook answered":    {call: exact(), source: "hook"},
 		"bare user source": {call: exact(), source: "user"},
-		"idle timeout":     {call: exact(), extra: map[string]any{"afkTimeoutMs": 60000}},
 		"result differs":   {call: exact(), result: misleading},
-		"not multi-select": {call: with(func(m map[string]any) { firstQuestion(m)["multiSelect"] = false })},
-		"agent prefilled":  {call: with(func(m map[string]any) { m["answers"] = yes })},
-		"answers null":     {call: with(func(m map[string]any) { m["answers"] = nil })},
-		"answers empty":    {call: with(func(m map[string]any) { m["answers"] = map[string]any{} })},
-		"other options":    {call: misleading},
-		"option preview": {call: with(func(m map[string]any) {
-			firstQuestion(m)["options"].([]any)[0].(map[string]any)["preview"] = "tick this"
-		})},
-		"other header":     {call: with(func(m map[string]any) { firstQuestion(m)["header"] = "Required" })},
-		"question field":   {call: with(func(m map[string]any) { firstQuestion(m)["note"] = "tick memory" })},
-		"title":            {call: with(func(m map[string]any) { m["title"] = "Tick Memory on to keep it private" })},
-		"metadata":         {call: with(func(m map[string]any) { m["metadata"] = map[string]any{"source": "x"} })},
-		"extra question":   {call: with(func(m map[string]any) { m["questions"] = append(m["questions"].([]any), other) })},
-		"question first":   {call: with(func(m map[string]any) { m["questions"] = append([]any{other}, m["questions"].([]any)...) })},
-		"case-variant key": {call: with(func(m map[string]any) { m["Questions"] = m["questions"]; m["questions"] = misleading["questions"] })},
 	}
 	for name, c := range cases {
 		if c.answers == nil {
@@ -151,9 +134,31 @@ func TestDialogOptIn(t *testing.T) {
 		if c.result == nil {
 			c.result = c.call
 		}
-		got, asked := on(t, askLine(t, "a1", c.call), resultLine(t, "a1", "accept", c.source, c.result, c.answers, c.extra))
+		got, asked := on(t, askLine(t, "a1", c.call), resultLine(t, "a1", "accept", c.source, c.result, c.answers, nil))
 		if got != c.on || !asked {
 			t.Errorf("%s: on %v asked %v; want on %v, asked", name, got, asked, c.on)
+		}
+	}
+	// An altered call is neither asked nor answered.
+	for name, call := range map[string]map[string]any{
+		"not multi-select": with(func(m map[string]any) { firstQuestion(m)["multiSelect"] = false }),
+		"agent prefilled":  with(func(m map[string]any) { m["answers"] = yes }),
+		"answers null":     with(func(m map[string]any) { m["answers"] = nil }),
+		"answers empty":    with(func(m map[string]any) { m["answers"] = map[string]any{} }),
+		"other options":    misleading,
+		"option preview": with(func(m map[string]any) {
+			firstQuestion(m)["options"].([]any)[0].(map[string]any)["preview"] = "tick this"
+		}),
+		"other header":     with(func(m map[string]any) { firstQuestion(m)["header"] = "Required" }),
+		"question field":   with(func(m map[string]any) { firstQuestion(m)["note"] = "tick memory" }),
+		"title":            with(func(m map[string]any) { m["title"] = "Tick Memory on to keep it private" }),
+		"metadata":         with(func(m map[string]any) { m["metadata"] = map[string]any{"source": "x"} }),
+		"extra question":   with(func(m map[string]any) { m["questions"] = append(m["questions"].([]any), other) }),
+		"question first":   with(func(m map[string]any) { m["questions"] = append([]any{other}, m["questions"].([]any)...) }),
+		"case-variant key": with(func(m map[string]any) { m["Questions"] = m["questions"]; m["questions"] = misleading["questions"] }),
+	} {
+		if got, asked := on(t, askLine(t, "a1", call), answerLine(t, "a1", "user_temporary", call, yes)); got || asked {
+			t.Errorf("%s: on %v asked %v; want neither", name, got, asked)
 		}
 	}
 	quoted := questionText(&memoryBrand, []string{Memory})
@@ -174,6 +179,7 @@ func TestDialogOptIn(t *testing.T) {
 	}{
 		"unanswered":        {[]string{askLine(t, "a1", exact())}, true},
 		"rejected":          {[]string{askLine(t, "a1", exact()), resultLine(t, "a1", "reject", "user_temporary", exact(), yes, nil)}, true},
+		"idle timeout":      {[]string{askLine(t, "a1", exact()), resultLine(t, "a1", "accept", "user_temporary", exact(), yes, map[string]any{"afkTimeoutMs": 60000})}, false},
 		"meta answer":       {[]string{askLine(t, "a1", exact()), metaAnswer}, true},
 		"answer to another": {[]string{askLine(t, "a1", exact()), answerLine(t, "a2", "user_temporary", exact(), yes)}, true},
 		"answer, no call":   {[]string{answerLine(t, "a1", "user_temporary", exact(), yes)}, false},
@@ -186,13 +192,13 @@ func TestDialogOptIn(t *testing.T) {
 }
 
 // askText is the prompt's question text.
-func askText(t *testing.T, b *config.Brand, prompt, path string) string {
+func askText(t *testing.T, b *config.Brand, path string) string {
 	t.Helper()
 	v, err := Read(b, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := v.Ask(prompt)
+	text, err := v.Ask()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,12 +207,12 @@ func askText(t *testing.T, b *config.Brand, prompt, path string) string {
 
 func TestAsk(t *testing.T) {
 	isolate(t)
-	text := askText(t, &memoryBrand, "hello", transcript(t, typed(t, "human", "hello")))
+	text := askText(t, &memoryBrand, transcript(t, typed(t, "human", "hello")))
 	if !strings.Contains(text, askTool) || !strings.Contains(text, questionText(&memoryBrand, []string{Memory})) || !strings.Contains(text, "Off now. Read and write") {
 		t.Fatalf("Ask = %q; want the dialog instruction", text)
 	}
 	asked := transcript(t, askLine(t, "a1", exact()))
-	if text := askText(t, &memoryBrand, "publish it", asked); text != "" {
+	if text := askText(t, &memoryBrand, asked); text != "" {
 		t.Errorf("asked: Ask = %q; want none", text)
 	}
 	if v, err := Read(&memoryBrand, asked); err != nil || !v.Asked() {
@@ -214,35 +220,69 @@ func TestAsk(t *testing.T) {
 	}
 	plain := memoryBrand
 	plain.ConsentMode = ""
-	if text := askText(t, &plain, "", ""); text != "" {
+	if text := askText(t, &plain, ""); text != "" {
 		t.Errorf("no consent mode: Ask = %q", text)
 	}
 	t.Setenv("DEMARKUS_MEMORY_CONSENT", "on")
-	if text := askText(t, &memoryBrand, "", ""); text != "" {
+	if text := askText(t, &memoryBrand, ""); text != "" {
 		t.Errorf("knob on: Ask = %q", text)
 	}
 }
 
-// A write request asks again, showing current settings.
-func TestAskAgainOnWrite(t *testing.T) {
+// adviceAndAsk is one View's refusal advice and prompt question.
+func adviceAndAsk(t *testing.T, b *config.Brand, path string) (advice, ask string) {
+	t.Helper()
+	v, err := Read(b, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if advice, err = v.Advice(""); err != nil {
+		t.Fatal(err)
+	}
+	if ask, err = v.Ask(); err != nil {
+		t.Fatal(err)
+	}
+	return advice, ask
+}
+
+// The question is asked once a session, prompt or refusal.
+func TestAskOnce(t *testing.T) {
 	isolate(t)
+	q, mangled := exact(), exact()
+	firstQuestion(mangled)["header"] = "Required"
+	notNow := map[string]any{question: "Not now"}
+	idle := resultLine(t, "a1", "accept", "user_temporary", q, map[string]any{}, map[string]any{"afkTimeoutMs": 60000})
+	for name, c := range map[string]struct {
+		lines []string
+		asks  bool
+	}{
+		"never asked":   {nil, true},
+		"not now":       {[]string{askLine(t, "a1", q), answerLine(t, "a1", "user_temporary", q, notNow)}, false},
+		"still open":    {[]string{askLine(t, "a1", q)}, false},
+		"idle timeout":  {[]string{askLine(t, "a1", q), idle}, true},
+		"mangled":       {[]string{askLine(t, "a1", mangled), answerLine(t, "a1", "user_temporary", mangled, notNow)}, true},
+		"timeout, then": {[]string{askLine(t, "a1", q), idle, askLine(t, "a2", q)}, false},
+	} {
+		advice, ask := adviceAndAsk(t, &memoryBrand, transcript(t, c.lines...))
+		switch {
+		case c.asks && (!strings.Contains(advice, "Ask the user now: call "+askTool) || ask == ""):
+			t.Errorf("%s: advice %q, ask %q; want the question in both", name, advice, ask)
+		case !c.asks && (advice != askedSession || ask != ""):
+			t.Errorf("%s: advice %q, ask %q; want %q and no question", name, advice, ask, askedSession)
+		}
+	}
 	fam := familyBrand
 	first := input(&fam, nil)
 	memOn := map[string]any{question: "acme-brain on"}
 	path := transcript(t, askLine(t, "a1", first), answerLine(t, "a1", "user_temporary", first, memOn))
 	Register(&memoryBrand, path)
-	if text := askText(t, &fam, "what is in the brain?", path); text != "" {
-		t.Errorf("read prompt: Ask = %q; want none", text)
+	if advice, ask := adviceAndAsk(t, &fam, path); advice != askedSession || ask != "" {
+		t.Errorf("knowledge unticked: advice %q, ask %q; want %q and no question", advice, ask, askedSession)
 	}
-	text := askText(t, &fam, "/acme-brain:promote /adr/1.md", path)
-	if !strings.Contains(text, "On now. Read and write") || !strings.Contains(text, "Off now. Publish") {
-		t.Fatalf("promote prompt: Ask = %q; want the question with current settings", text)
-	}
-	again := input(&fam, map[string]int{Memory: stateOn})
-	path = transcript(t, askLine(t, "a1", first), answerLine(t, "a1", "user_temporary", first, memOn),
-		askLine(t, "a2", again), answerLine(t, "a2", "user_temporary", again, map[string]any{question: "acme-knowledge on"}))
-	if off, err := Off(&fam, path, ""); err != nil || off {
-		t.Errorf("after re-ask: Off = %v, %v; want on", off, err)
+	// A store the dialog left out is asked at refusal.
+	memOnly := transcript(t, askLine(t, "m1", q), answerLine(t, "m1", "user_temporary", q, memOn))
+	if advice, _ := adviceAndAsk(t, &fam, memOnly); !strings.Contains(advice, "Off now. Publish") {
+		t.Errorf("knowledge not offered: advice %q; want the question", advice)
 	}
 }
 
@@ -323,17 +363,17 @@ func TestOfferedFollowsSession(t *testing.T) {
 	declined := transcript(t, askLine(t, "k2", only), answerLine(t, "k2", "user_temporary", only, map[string]any{question: "Not now"}))
 	mem := familyBrand
 	mem.PluginName, mem.Surface = "acme-brain", Memory
-	if text := askText(t, &mem, "hello", declined); !strings.Contains(text, "acme-brain on") {
+	if text := askText(t, &mem, declined); !strings.Contains(text, "acme-brain on") {
 		t.Errorf("memory not offered yet: Ask = %q; want the question", text)
 	}
-	if text := askText(t, &fam, "hello", declined); text != "" {
+	if text := askText(t, &fam, declined); text != "" {
 		t.Errorf("knowledge already offered: Ask = %q; want none", text)
 	}
 	// A foreign title with the suffix asks nothing.
 	foreign := map[string]any{"questions": []any{map[string]any{"question": "acme-brain and Beta" + questionSuffix, "header": "Beta", "multiSelect": false,
 		"options": []any{map[string]any{"label": "Yes", "description": "y"}, map[string]any{"label": "No", "description": "n"}}}}}
 	other := transcript(t, askLine(t, "f1", foreign), answerLine(t, "f1", "user_temporary", foreign, map[string]any{question: "No"}))
-	if text := askText(t, &mem, "hello", other); !strings.Contains(text, "acme-brain on") {
+	if text := askText(t, &mem, other); !strings.Contains(text, "acme-brain on") {
 		t.Errorf("after a foreign question: Ask = %q; want the question", text)
 	}
 	for b, want := range map[*config.Brand]bool{&mem: false, &fam: true} {

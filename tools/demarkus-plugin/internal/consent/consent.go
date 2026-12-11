@@ -262,10 +262,13 @@ func (v *View) Scope() string {
 	return "session"
 }
 
-// Advice is a refusal's advice; a chat's first records asking.
+// Advice is a refusal's advice: the question until asked once.
 func (v *View) Advice(generation string) (string, error) {
 	if v.rec != nil {
 		return v.chatAdvice(generation), nil
+	}
+	if v.st.asked(v.b.Surface) {
+		return askedSession, nil
 	}
 	ask, err := v.Question()
 	if err != nil {
@@ -273,6 +276,12 @@ func (v *View) Advice(generation string) (string, error) {
 	}
 	return "Ask the user now: " + ask + ". Retry only if their answer turns it on; never work around it.", nil
 }
+
+// Refusal advice once the session's or chat's question was asked.
+const (
+	askedSession = "The user was already asked this session: retry only if their answer turned it on; otherwise continue without it and tell them once that a new session asks again. Never ask again or work around it."
+	askedChat    = "The user was already asked in this chat: continue without it and tell them a new chat asks again; never ask again, offer a reply or work around it."
+)
 
 // Off reports the brand's store not yet opted in.
 func (v *View) Off() (bool, error) {
@@ -283,8 +292,8 @@ func (v *View) Off() (bool, error) {
 	return !on, err
 }
 
-// Asked reports a question offered this store this session.
-func (v *View) Asked() bool { return v.st.asked[v.b.Surface] }
+// Asked reports this store's exact question asked this session.
+func (v *View) Asked() bool { return v.st.asked(v.b.Surface) }
 
 // OptedIn reports a recorded user answer turned the store on.
 func (v *View) OptedIn() bool { return v.accepted(v.b.Surface) }
@@ -349,5 +358,6 @@ func FamilyServer(b *config.Brand, surface, server string) bool {
 	return plugin != "" && strings.HasPrefix(server, "plugin_"+plugin+"_")
 }
 
-// Hint tells the agent how the user turns it on.
-const Hint = "Only the user turns it on, by answering the opt-in question."
+// SessionHint is a Claude Code session's opt-in rule for guidance.
+const SessionHint = "A refusal carries the opt-in question until it was asked once this session; later refusals say to continue without the store. " +
+	"Never work around it. Only the user turns it on, by answering the opt-in question."

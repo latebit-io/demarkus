@@ -55,6 +55,11 @@ func TestConsentMemory(t *testing.T) {
 			t.Errorf("memory on, %s blocked: %s", verb, d.Reason)
 		}
 	}
+	declined := consenttest.Answered(t, &b, "Not now")
+	if d := Consent(&Input{ToolName: "mcp__demarkus-memory__mark_fetch", TranscriptPath: declined}); d.Decision != "block" ||
+		!strings.Contains(d.Reason, "already asked this session") || strings.Contains(d.Reason, "AskUserQuestion") {
+		t.Errorf("after Not now = %q (%s); want block without the question", d.Decision, d.Reason)
+	}
 	// A memory brand leaves knowledge writes to its sibling.
 	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: consentPublish, TranscriptPath: off}); d.Decision == "block" {
 		t.Errorf("memory brand gated a knowledge write: %s", d.Reason)
@@ -74,8 +79,9 @@ func TestConsentKnowledge(t *testing.T) {
 	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
 	b := consentBrand(t, "acme-knowledge", "knowledge")
 	off := typedTranscript(t, "write on")
+	publish := map[string]any{"url": "mark://w/x.md", "body": "# X\n", "metadata": map[string]any{"tags": "a"}}
 
-	d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: map[string]any{"url": "mark://w/x.md", "body": "# X\n", "metadata": map[string]any{"tags": "a"}}, TranscriptPath: off})
+	d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: publish, TranscriptPath: off})
 	if d.Decision != "block" || !strings.Contains(d.Reason, "acme-knowledge is read-only") || !strings.Contains(d.Reason, "mark://w/x.md") ||
 		!strings.Contains(d.Reason, "Ask the user now: call AskUserQuestion") || !strings.Contains(d.Reason, "Off now. Publish") {
 		t.Errorf("read-only publish = %q (%s); want block", d.Decision, d.Reason)
@@ -90,6 +96,11 @@ func TestConsentKnowledge(t *testing.T) {
 		if d := Consent(in); d.Decision == "block" {
 			t.Errorf("read-only %s blocked: %s", name, d.Reason)
 		}
+	}
+	declined := consenttest.Answered(t, &b, "Not now")
+	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: publish, TranscriptPath: declined}); d.Decision != "block" ||
+		!strings.Contains(d.Reason, "already asked this session") || strings.Contains(d.Reason, "AskUserQuestion") {
+		t.Errorf("publish after Not now = %q (%s); want block without the question", d.Decision, d.Reason)
 	}
 	on := consenttest.Answered(t, &b, "acme-knowledge on")
 	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_append", ToolInput: map[string]any{"url": "mark://w/x.md", "body": "x"}, TranscriptPath: on}); d.Decision == "block" {

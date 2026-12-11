@@ -380,7 +380,7 @@ func ChatQuestion(b *config.Brand, s string) string {
 // chatAdvice is a chat refusal's advice; the first one asks.
 func (v *View) chatAdvice(generation string) string {
 	if !v.firstAsk(generation) {
-		return askedOnce
+		return askedChat
 	}
 	return "Ask the user exactly this, alone in your message, then stop and wait: " + ChatQuestion(v.b, v.b.Surface) +
 		" Retry only after they reply yes or always. Only that exact question takes a reply: never offer one in other words or ask again in this chat."
@@ -435,9 +435,6 @@ func (v *View) delivered() bool {
 	}
 	return false
 }
-
-// askedOnce follows a refusal once the chat was asked.
-const askedOnce = "The user was already asked in this chat: continue without it and tell them a new chat asks again; never ask again, offer a reply or work around it."
 
 // saveSetting saves name's project setting; no project: nil unless always.
 func saveSetting(name string, on, always bool) error {
