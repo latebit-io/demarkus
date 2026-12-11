@@ -208,7 +208,8 @@ func askText(t *testing.T, b *config.Brand, path string) string {
 func TestAsk(t *testing.T) {
 	isolate(t)
 	text := askText(t, &memoryBrand, transcript(t, typed(t, "human", "hello")))
-	if !strings.Contains(text, askTool) || !strings.Contains(text, questionText(&memoryBrand, []string{Memory})) || !strings.Contains(text, "Off now. Read and write") {
+	if !strings.Contains(text, askTool) || !strings.Contains(text, questionText(&memoryBrand, []string{Memory})) || !strings.Contains(text, `"description":"Off now. Memory opt-in, for this session only."`) ||
+		!strings.Contains(text, `"description":"Opt in to acme-brain for all projects; you will no longer get this prompt."`) {
 		t.Fatalf("Ask = %q; want the dialog instruction", text)
 	}
 	asked := transcript(t, askLine(t, "a1", exact()))
@@ -281,7 +282,7 @@ func TestAskOnce(t *testing.T) {
 	}
 	// A store the dialog left out is asked at refusal.
 	memOnly := transcript(t, askLine(t, "m1", q), answerLine(t, "m1", "user_temporary", q, memOn))
-	if advice, _ := adviceAndAsk(t, &fam, memOnly); !strings.Contains(advice, "Off now. Publish") {
+	if advice, _ := adviceAndAsk(t, &fam, memOnly); !strings.Contains(advice, "Off now. Knowledge opt-in") {
 		t.Errorf("knowledge not offered: advice %q; want the question", advice)
 	}
 }
@@ -289,12 +290,12 @@ func TestAskOnce(t *testing.T) {
 func TestAccepted(t *testing.T) {
 	fam := familyBrand
 	both := []string{Memory, Knowledge}
-	for answer, want := range map[string]bool{"acme-knowledge on": true, "acme-brain on, acme-knowledge on, Always on": true, "acme-knowledge on, Not now": false, "Always on": true, "acme-brain on, Always on": false, "Always on, Not now": false, "acme-brain on": false} {
+	for answer, want := range map[string]bool{"acme-knowledge on": true, "acme-brain on, acme-knowledge on, Always on": true, "acme-knowledge on, Not now": false, "Always on": true, "acme-brain on, Always on": true, "Always on, Not now": false, "acme-brain on": false} {
 		if got := acceptedFor(&fam, Knowledge, both, strings.Split(answer, ", ")); got != want {
 			t.Errorf("acceptedFor(%q) = %v, want %v", answer, got, want)
 		}
 	}
-	// Always on alone covers offered stores only.
+	// Always on covers offered stores only.
 	if acceptedFor(&fam, Knowledge, []string{Memory}, []string{"Always on"}) {
 		t.Error("Always on turned on a store the question did not offer")
 	}

@@ -83,7 +83,7 @@ func TestConsentKnowledge(t *testing.T) {
 
 	d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: publish, TranscriptPath: off})
 	if d.Decision != "block" || !strings.Contains(d.Reason, "acme-knowledge is read-only") || !strings.Contains(d.Reason, "mark://w/x.md") ||
-		!strings.Contains(d.Reason, "Ask the user now: call AskUserQuestion") || !strings.Contains(d.Reason, "Off now. Publish") {
+		!strings.Contains(d.Reason, "Ask the user now: call AskUserQuestion") || !strings.Contains(d.Reason, "Off now. Knowledge opt-in, for this session only.") {
 		t.Errorf("read-only publish = %q (%s); want block", d.Decision, d.Reason)
 	}
 	for name, in := range map[string]*Input{

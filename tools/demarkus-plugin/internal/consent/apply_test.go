@@ -333,6 +333,18 @@ func TestAlwaysAloneTurnsAllOn(t *testing.T) {
 	}
 }
 
+// Always on with one box ticked turns all stores on.
+func TestAlwaysCoversUntickedStore(t *testing.T) {
+	home := isolate(t)
+	fam := familyBrand
+	if on, _ := answer(t, &fam, "k1", "acme-brain on, Always on"); !on {
+		t.Error("Always on left the unticked knowledge store off")
+	}
+	if got := readSetting(t, everyFile(home, Knowledge)); got != settingOn {
+		t.Errorf("knowledge switch = %q, want on", got)
+	}
+}
+
 // A question not offering the store saves nothing for it.
 func TestApplySkipsUnofferedStore(t *testing.T) {
 	home := isolate(t)

@@ -21,15 +21,24 @@ var questionMarker = []byte(questionSuffix)
 
 // storeText describes each store's checkbox.
 var storeText = map[string]string{
-	Memory:    "Read and write your memory this session.",
-	Knowledge: "Publish and edit in the knowledge system this session.",
+	Memory:    "Memory opt-in, for this session only.",
+	Knowledge: "Knowledge opt-in, for this session only.",
 }
 
-// The checkboxes after the stores'.
-var (
-	alwaysOption = option{"Always on", "The ticked stores, or all when none: on now and in every later session, in every project."}
-	notNowOption = option{"Not now", "Keep everything as is; a new session asks again."}
-)
+// alwaysLabel is the checkbox turning every offered store on everywhere.
+const alwaysLabel = "Always on"
+
+// notNowOption keeps every store as it is.
+var notNowOption = option{"Not now", "Keep everything as is; a new session asks again."}
+
+// alwaysOption is the Always on checkbox naming offered's plugins.
+func alwaysOption(b *config.Brand, offered []string) option {
+	names := pluginNames(b, offered)
+	if len(offered) > 1 {
+		names = "both " + names
+	}
+	return option{alwaysLabel, "Opt in to " + names + " for all projects; you will no longer get this prompt."}
+}
 
 // A store's state as the question describes it.
 const (
@@ -76,13 +85,18 @@ func stores(b *config.Brand) []string {
 // storeLabel is surface's checkbox: its plugin's name, then "on".
 func storeLabel(b *config.Brand, surface string) string { return family(b)[surface] + " on" }
 
-// questionText names the offered stores' plugins.
-func questionText(b *config.Brand, offered []string) string {
+// pluginNames joins offered's plugin names with "and".
+func pluginNames(b *config.Brand, offered []string) string {
 	names := make([]string, 0, len(offered))
 	for _, s := range offered {
 		names = append(names, family(b)[s])
 	}
-	return strings.Join(names, " and ") + questionSuffix
+	return strings.Join(names, " and ")
+}
+
+// questionText names the offered stores' plugins.
+func questionText(b *config.Brand, offered []string) string {
+	return pluginNames(b, offered) + questionSuffix
 }
 
 // ask is the question offering stores, each in its state.
@@ -91,7 +105,7 @@ func ask(b *config.Brand, offered []string, states map[string]int) askQuestion {
 	for _, s := range offered {
 		q.Options = append(q.Options, option{storeLabel(b, s), statePrefix[states[s]] + storeText[s]})
 	}
-	q.Options = append(q.Options, alwaysOption, notNowOption)
+	q.Options = append(q.Options, alwaysOption(b, offered), notNowOption)
 	return q
 }
 
@@ -136,16 +150,12 @@ func trusted(b *config.Brand, raw json.RawMessage) ([]string, bool) {
 	return offered, true
 }
 
-// acceptedFor reports surface on: its box, or Always alone.
+// acceptedFor reports surface on: its box or Always on.
 func acceptedFor(b *config.Brand, surface string, offered, checked []string) bool {
 	if !slices.Contains(offered, surface) || slices.Contains(checked, notNowOption.Label) {
 		return false
 	}
-	if slices.Contains(checked, storeLabel(b, surface)) {
-		return true
-	}
-	ticked := slices.ContainsFunc(offered, func(s string) bool { return slices.Contains(checked, storeLabel(b, s)) })
-	return slices.Contains(checked, alwaysOption.Label) && !ticked
+	return slices.Contains(checked, storeLabel(b, surface)) || slices.Contains(checked, alwaysLabel)
 }
 
 // valid reports checked non-empty, every label an offered option.

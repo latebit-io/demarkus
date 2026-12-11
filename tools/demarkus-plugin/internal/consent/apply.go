@@ -54,7 +54,7 @@ func Apply(b *config.Brand, transcript, id string, response map[string]any) (on 
 		}
 	}
 	p := pending{Transcript: transcript, Checked: checked, On: on,
-		Always: accepted && slices.Contains(checked, alwaysOption.Label), Created: time.Now().Unix()}
+		Always: accepted && slices.Contains(checked, alwaysLabel), Created: time.Now().Unix()}
 	qerr := queue(b, id, &p)
 	if qerr != nil {
 		logf("settings not queued: %v", qerr)
