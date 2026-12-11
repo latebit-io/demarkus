@@ -187,17 +187,19 @@ func (v *View) Notice() (string, error) {
 	if v.rec == nil || !v.rec.Always[s] {
 		return "", nil
 	}
-	on, err := always(s)
+	env := override(s)
+	saved, err := switchOn(s)
 	if err != nil {
-		logf("%s always unchecked: %v", s, err)
+		logf("%s switch unread: %v", s, err)
 	}
+	on := env == "" && saved || env != "" && config.IsOn(os.Getenv(env))
 	told := false
 	err = withChat(v.chat, func(r *chatRecord) (bool, error) {
 		told = r.Always[s]
 		delete(r.Always, s)
 		return told, nil
 	})
-	o, env := alwaysUnsaved, override(s)
+	o := alwaysUnsaved
 	switch {
 	case err != nil && on:
 		logf("%s notice not cleared: %v", s, err)
@@ -206,10 +208,10 @@ func (v *View) Notice() (string, error) {
 		return "", fmt.Errorf("%s: %w", unclearedAlways, err)
 	case !told || on && env != "":
 		return "", nil
-	case on:
-		o = alwaysSaved
-	case env != "":
+	case saved && env != "":
 		o = alwaysOverridden
+	case saved:
+		o = alwaysSaved
 	}
 	return alwaysNote(v.b, o, true), nil
 }

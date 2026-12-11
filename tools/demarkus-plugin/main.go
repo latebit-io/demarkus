@@ -376,7 +376,9 @@ func runConsent(args []string, stdin io.Reader) error {
 		if err != nil {
 			return err
 		}
-		consent.Settle(&b)
+		if warn := consent.Settle(&b); warn != "" {
+			printJSON(map[string]string{"systemMessage": warn})
+		}
 		return nil
 	}
 	var in gate.Input

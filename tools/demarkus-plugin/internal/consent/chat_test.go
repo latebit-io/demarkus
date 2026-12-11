@@ -424,34 +424,42 @@ func TestChatUnsavedAlwaysUncleared(t *testing.T) {
 	}
 }
 
+// An unsaved always says so, even under an off override.
 func TestChatAlwaysUnsaved(t *testing.T) {
-	home := isolate(t)
-	cursorProject(t)
-	restore := failWrite(t, func(f, _ string) bool { return f == everywhereTarget(Memory).setting })
-	b := memoryBrand
-	log := newChatLog(t)
-	log.turn("hi", memoryQ)
-	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); !errors.Is(err, ErrChatOnly) {
-		t.Errorf("unsaved always: err %v; want ErrChatOnly", err)
-	}
-	restore()
-	if v := readSetting(t, everyFile(home, Memory)); v != "" {
-		t.Errorf("failed save left switch %q", v)
-	}
-	if isOff(t, &b, chat1) {
-		t.Error("unsaved always left this chat off")
-	}
-	if got := noticeOf(t, &b, chat1); got != alwaysNote(&b, alwaysUnsaved, true) {
-		t.Errorf("first notice = %q", got)
-	}
-	if got := noticeOf(t, &b, chat1); got != "" {
-		t.Errorf("second notice = %q, want none", got)
-	}
-	if v := readSetting(t, everyFile(home, Memory)); v != "" {
-		t.Errorf("the notice retried the save: switch %q", v)
-	}
-	if isOff(t, &b, chat1) {
-		t.Error("unsaved always turned this chat off")
+	for _, env := range []string{"", "off"} {
+		t.Run("env="+env, func(t *testing.T) {
+			home := isolate(t)
+			cursorProject(t)
+			if env != "" {
+				t.Setenv("DEMARKUS_MEMORY_CONSENT", env)
+			}
+			restore := failWrite(t, func(f, _ string) bool { return f == everywhereTarget(Memory).setting })
+			b := memoryBrand
+			log := newChatLog(t)
+			log.turn("hi", memoryQ)
+			if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); !errors.Is(err, ErrChatOnly) {
+				t.Errorf("unsaved always: err %v; want ErrChatOnly", err)
+			}
+			restore()
+			if v := readSetting(t, everyFile(home, Memory)); v != "" {
+				t.Errorf("failed save left switch %q", v)
+			}
+			if isOff(t, &b, chat1) {
+				t.Error("unsaved always left this chat off")
+			}
+			if got := noticeOf(t, &b, chat1); got != alwaysNote(&b, alwaysUnsaved, true) {
+				t.Errorf("first notice = %q", got)
+			}
+			if got := noticeOf(t, &b, chat1); got != "" {
+				t.Errorf("second notice = %q, want none", got)
+			}
+			if v := readSetting(t, everyFile(home, Memory)); v != "" {
+				t.Errorf("the notice retried the save: switch %q", v)
+			}
+			if isOff(t, &b, chat1) {
+				t.Error("unsaved always turned this chat off")
+			}
+		})
 	}
 }
 

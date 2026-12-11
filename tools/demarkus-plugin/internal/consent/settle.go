@@ -70,20 +70,20 @@ type queuedAnswer struct {
 	p        pending
 }
 
-// settle saves user-recorded queued answers oldest first; drops the rest.
-func settle(v *View) {
+// settle saves recorded queued answers oldest first; returns Always failures.
+func settle(v *View) error {
 	dir, err := pendingDir(v.b)
 	if err != nil {
 		logf("queued answers unread: %v", err)
-		return
+		return nil
 	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return
+		return nil
 	}
 	if err != nil {
 		logf("queued answers unread: %v", err)
-		return
+		return nil
 	}
 	var recs []queuedAnswer
 	for _, e := range entries {
@@ -98,9 +98,13 @@ func settle(v *View) {
 	slices.SortFunc(recs, func(a, b queuedAnswer) int {
 		return cmp.Or(cmp.Compare(a.p.Created, b.p.Created), strings.Compare(a.id, b.id))
 	})
+	var failed []error
 	for i := range recs {
-		settleOne(v, &recs[i])
+		if err := settleOne(v, &recs[i]); err != nil && recs[i].p.Always {
+			failed = append(failed, err)
+		}
 	}
+	return errors.Join(failed...)
 }
 
 // load reads queued answer id; drops one unparsable.
@@ -119,19 +123,19 @@ func load(id, path string) (queuedAnswer, bool) {
 	return r, true
 }
 
-// settleOne applies or drops one queued answer.
-func settleOne(v *View, r *queuedAnswer) {
+// settleOne applies or drops a queued answer; returns save errors.
+func settleOne(v *View, r *queuedAnswer) error {
 	st, id, p := v.st, r.id, &r.p
 	if expired(p) {
 		logf("queued answer %s dropped: not saved within a day", id)
 		drop(r.path)
-		return
+		return nil
 	}
 	if p.Transcript != v.transcript {
 		var err error
 		if st, err = scan(v.b, p.Transcript); err != nil {
 			logf("queued answer %s: transcript unread: %v", id, err)
-			return
+			return nil
 		}
 	}
 	a, answered := st.answers[id]
@@ -139,11 +143,13 @@ func settleOne(v *View, r *queuedAnswer) {
 	case answered && slices.Equal(a.checked, p.Checked):
 		if err := remember(v.b, id, p); err != nil {
 			logf("queued answer %s not saved: %v", id, err)
+			return err
 		}
 	case st.resolved[id]:
 		logf("queued answer %s dropped: not the user's recorded answer", id)
 		drop(r.path)
 	}
+	return nil
 }
 
 // expired reports p queued longer than pendingTTL.

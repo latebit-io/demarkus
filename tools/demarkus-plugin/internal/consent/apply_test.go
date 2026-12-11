@@ -807,14 +807,46 @@ func TestSettle(t *testing.T) {
 	if _, _, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil {
 		t.Fatal(err)
 	}
-	Settle(&memoryBrand)
+	if warn := Settle(&memoryBrand); warn != "" {
+		t.Errorf("unrecorded answer warned: %q", warn)
+	}
 	if got := readSetting(t, everyFile(home, Memory)); got != "" {
 		t.Fatalf("saved before the record: %q", got)
 	}
 	appendLine(t, path, answerLine(t, "a1", "user_temporary", in, map[string]any{question: labels}))
-	Settle(&memoryBrand)
+	restore := failWrite(t, func(f, _ string) bool { return f == everywhereTarget(Memory).setting })
+	want := "⚠️ acme-brain Always on is not saved (kept: injected write failure): retried each turn for a day; until saved, new sessions ask again."
+	if warn := Settle(&memoryBrand); warn != want {
+		t.Errorf("failed save: warning %q; want %q", warn, want)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 1 {
+		t.Errorf("failed save queued %v; want it kept", q)
+	}
+	restore()
+	if warn := Settle(&memoryBrand); warn != "" {
+		t.Errorf("retried save warned: %q", warn)
+	}
 	if got, q := readSetting(t, everyFile(home, Memory)), queued(t, &memoryBrand); got != settingOn || len(q) != 0 {
 		t.Errorf("after the record: switch %q, queued %v; want on, none", got, q)
+	}
+}
+
+// A failed project save is logged, not warned.
+func TestSettlePlainFailureQuiet(t *testing.T) {
+	home := isolate(t)
+	inProject(t, home, "acme-app")
+	in := exact()
+	path := transcript(t, askLine(t, "a1", in))
+	if _, _, err := Apply(&memoryBrand, path, "a1", respond(in, "acme-brain on")); err != nil {
+		t.Fatal(err)
+	}
+	appendLine(t, path, answerLine(t, "a1", "user_temporary", in, map[string]any{question: "acme-brain on"}))
+	failWrite(t, func(f, _ string) bool { return f == projectTarget(Memory, "acme-app").setting })
+	if warn := Settle(&memoryBrand); warn != "" {
+		t.Errorf("plain answer warned: %q", warn)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 1 {
+		t.Errorf("failed plain save queued %v; want it kept", q)
 	}
 }
 

@@ -54,12 +54,17 @@ const (
 
 // always reports every-session consent from env or switch file.
 func always(name string) (bool, error) {
+	if env := override(name); env != "" {
+		return config.IsOn(os.Getenv(env)), nil
+	}
+	return switchOn(name)
+}
+
+// switchOn reports name's switch file on, ignoring the env.
+func switchOn(name string) (bool, error) {
 	s, ok := surfaces[name]
 	if !ok {
 		return false, fmt.Errorf("consent: unknown surface %q", name)
-	}
-	if env := override(name); env != "" {
-		return config.IsOn(os.Getenv(env)), nil
 	}
 	v, err := config.Knob("", s.file)
 	return config.IsOn(v), err
@@ -292,11 +297,15 @@ type View struct {
 	st         state
 }
 
-// Settle saves b's queued answers their transcripts record.
-func Settle(b *config.Brand) {
-	if Required(b) {
-		settle(&View{b: b, st: newState()})
+// Settle saves recorded queued answers; warns of unsaved Always on.
+func Settle(b *config.Brand) string {
+	if !Required(b) {
+		return ""
 	}
+	if err := settle(&View{b: b, st: newState()}); err != nil {
+		return "⚠️ " + b.PluginName + " Always on is not saved (" + err.Error() + "): retried each turn for a day; until saved, new sessions ask again."
+	}
+	return ""
 }
 
 // Read scans the transcript once and settles queued answers.
@@ -310,7 +319,7 @@ func Read(b *config.Brand, transcript string) (*View, error) {
 		v.st = st
 	}
 	if Required(b) {
-		settle(v)
+		settle(v) //nolint:errcheck,gosec // settle's error: logged; Settle reports at turn end
 	}
 	return v, nil
 }
