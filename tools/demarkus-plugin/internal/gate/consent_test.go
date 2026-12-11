@@ -230,6 +230,17 @@ func TestConsentCursorUnsavedAlways(t *testing.T) {
 	call := func() Decision {
 		return Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: chat, GenerationID: "g1"})
 	}
+	dir := filepath.Join(os.Getenv("HOME"), ".demarkus", "consent", "chats", chat)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	d := call()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if d.Decision != "block" || !strings.Contains(d.Reason, "could not be cleared") || strings.Contains(d.Reason, "once") || strings.Contains(d.Reason, "retry") {
+		t.Errorf("unwritable record = %q (%s); want a block without once or retry", d.Decision, d.Reason)
+	}
 	if d := call(); d.Decision != "block" || !strings.Contains(d.Reason, "acme-brain refused mcp__demarkus-memory__mark_fetch once: the user's always was not saved") || !strings.Contains(d.Reason, "then retry the call") {
 		t.Errorf("first call = %q (%s); want a one-time block with the notice", d.Decision, d.Reason)
 	}

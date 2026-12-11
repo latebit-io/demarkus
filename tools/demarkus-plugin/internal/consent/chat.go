@@ -195,11 +195,11 @@ func saveAnswer(chat, s, word string) error {
 // ErrChatOnly marks an always saved for its chat only.
 var ErrChatOnly = errors.New("always is on for this chat only")
 
-// UnsavedAlways returns an unsaved always's notice once, unless otherwise on.
-func (v *View) UnsavedAlways() string {
+// UnsavedAlways returns an unsaved always's notice once; uncleared errors.
+func (v *View) UnsavedAlways() (string, error) {
 	s := v.b.Surface
 	if v.rec == nil || !v.rec.Unsaved[s] {
-		return ""
+		return "", nil
 	}
 	on, err := always(s)
 	if err != nil {
@@ -211,15 +211,20 @@ func (v *View) UnsavedAlways() string {
 		delete(r.Unsaved, s)
 		return told, nil
 	})
-	if err != nil {
-		logf("unsaved always notice not cleared: %v", err)
-		told = true
+	switch {
+	case err != nil && !on:
+		return "", fmt.Errorf("%s: %w", unclearedAlways, err)
+	case err != nil:
+		logf("%s unsaved mark not cleared: %v", s, err)
 	}
 	if !told || on {
-		return ""
+		return "", nil
 	}
-	return unsavedAlways
+	return unsavedAlways, nil
 }
+
+// unclearedAlways refuses calls while the unsaved mark stays.
+const unclearedAlways = "the user's always was not saved for this project (on for this chat only; a new chat asks again), and its notice could not be cleared, so calls stay refused until ~/.demarkus/consent is writable again. Tell the user"
 
 // unsavedAlways tells the agent an always covers this chat only.
 const unsavedAlways = "the user's always was not saved for this project: it is on for this chat only, and a new chat asks again. Tell the user, then retry the call."

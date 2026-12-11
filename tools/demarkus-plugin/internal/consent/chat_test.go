@@ -355,6 +355,42 @@ func TestChatAlwaysSavedClearsUnsaved(t *testing.T) {
 	}
 }
 
+func TestChatUnsavedAlwaysUncleared(t *testing.T) {
+	home := isolate(t)
+	cursorProject(t)
+	b := memoryBrand
+	flagUnsaved(t, chat1, Memory)
+	dir := filepath.Join(home, ".demarkus", filepath.Dir(chatPath(chat1)))
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	for i := range 2 {
+		v, err := readChat(&b, chat1, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := v.UnsavedAlways()
+		if got != "" || err == nil || !strings.Contains(err.Error(), "could not be cleared") || strings.Contains(err.Error(), "retry") {
+			t.Errorf("call %d with an unwritable record = %q, %v; want the uncleared error, no retry", i, got, err)
+		}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	v, err := readChat(&b, chat1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.UnsavedAlways(); got != unsavedAlways || err != nil {
+		t.Errorf("once writable = %q, %v; want the notice", got, err)
+	}
+}
+
 func TestChatAlwaysUnsaved(t *testing.T) {
 	isolate(t)
 	t.Setenv("CURSOR_PROJECT_DIR", "")
@@ -375,7 +411,11 @@ func TestChatAlwaysUnsaved(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v.UnsavedAlways()
+		got, err := v.UnsavedAlways()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
 	if err := saveSetting(Memory, false, false); err != nil {
 		t.Fatal(err)
@@ -420,7 +460,7 @@ func TestChatUnsavedAlwaysOnce(t *testing.T) {
 		}
 		return v
 	}
-	if got := view(&brain, chat1).UnsavedAlways(); got != "" {
+	if got, err := view(&brain, chat1).UnsavedAlways(); got != "" || err != nil {
 		t.Errorf("memory got knowledge's notice: %q", got)
 	}
 	views := make([]*View, 8)
@@ -431,7 +471,7 @@ func TestChatUnsavedAlwaysOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, v := range views {
 		wg.Go(func() {
-			if v.UnsavedAlways() == unsavedAlways {
+			if got, err := v.UnsavedAlways(); err == nil && got == unsavedAlways {
 				told.Add(1)
 			}
 		})
@@ -445,7 +485,7 @@ func TestChatUnsavedAlwaysOnce(t *testing.T) {
 	if err := saveSetting(Memory, true, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := view(&brain, chat2).UnsavedAlways(); got != "" {
+	if got, err := view(&brain, chat2).UnsavedAlways(); got != "" || err != nil {
 		t.Errorf("notice after always saved elsewhere = %q", got)
 	}
 	if rec, err := loadChat(chat2); err != nil || len(rec.Unsaved) != 0 {
