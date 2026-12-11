@@ -222,7 +222,7 @@ func (v *View) UnsavedAlways() string {
 }
 
 // unsavedAlways tells the agent an always covers this chat only.
-const unsavedAlways = "The user's always was not saved for this project: it covers this chat only, and a new chat asks again. Tell the user."
+const unsavedAlways = "the user's always was not saved for this project: it is on for this chat only, and a new chat asks again. Tell the user, then retry the call."
 
 // transcriptTail bounds how much transcript a prompt reads.
 const transcriptTail = 512 << 10
@@ -424,10 +424,8 @@ func (v *View) delivered() bool {
 		if !bytes.Contains(line, questionMark) || json.Unmarshal(line, &l) != nil || l.Role != "assistant" {
 			continue
 		}
-		for _, c := range l.Message.Content {
-			if c.Type == "text" && normalize(c.Text) == q {
-				return true
-			}
+		if t, ok := messageText(&l); ok && normalize(t) == q {
+			return true
 		}
 	}
 	return false

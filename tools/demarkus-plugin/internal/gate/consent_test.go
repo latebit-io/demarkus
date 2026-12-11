@@ -230,8 +230,8 @@ func TestConsentCursorUnsavedAlways(t *testing.T) {
 	call := func() Decision {
 		return Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: chat, GenerationID: "g1"})
 	}
-	if d := call(); d.Decision != "warn" || !strings.Contains(d.Reason, "covers this chat only") {
-		t.Errorf("first call = %q (%s); want warn with the notice", d.Decision, d.Reason)
+	if d := call(); d.Decision != "block" || !strings.Contains(d.Reason, "acme-brain refused mcp__demarkus-memory__mark_fetch once: the user's always was not saved") || !strings.Contains(d.Reason, "then retry the call") {
+		t.Errorf("first call = %q (%s); want a one-time block with the notice", d.Decision, d.Reason)
 	}
 	if d := call(); d.Decision != "allow" {
 		t.Errorf("second call = %q (%s); want allow", d.Decision, d.Reason)

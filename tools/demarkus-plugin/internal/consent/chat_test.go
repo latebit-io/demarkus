@@ -473,6 +473,13 @@ func TestChatQuestionDelivered(t *testing.T) {
 	if got := refusal("g2"); got == askedOnce {
 		t.Error("a question never shown was not asked again")
 	}
+	log.said("user", "what is in the soul")
+	log.line(map[string]any{"role": "assistant", "message": map[string]any{"content": []map[string]any{
+		{"type": "text", "text": "Memory is off."}, {"type": "text", "text": memoryQ}}}})
+	log.line(map[string]any{"type": "turn_ended", "status": "success"})
+	if got := refusal("g2b"); got == askedOnce {
+		t.Error("a question shown inside a longer message counted as asked")
+	}
 	log.turn("what is in the soul", memoryQ)
 	if got := refusal("g3"); got != askedOnce {
 		t.Errorf("after the question was shown = %q, want no re-ask", got)

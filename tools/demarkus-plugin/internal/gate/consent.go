@@ -35,7 +35,7 @@ func Consent(in *Input) Decision {
 	}
 	if !off {
 		if notice := v.UnsavedAlways(); notice != "" {
-			return Decision{Decision: "warn", Reason: notice}
+			return refused("%s refused %s once: %s", b.PluginName, tool, notice)
 		}
 		return allow()
 	}
