@@ -356,6 +356,9 @@ func TestChatAlwaysSavedClearsUnsaved(t *testing.T) {
 }
 
 func TestChatUnsavedAlwaysUncleared(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes every directory")
+	}
 	home := isolate(t)
 	cursorProject(t)
 	b := memoryBrand
