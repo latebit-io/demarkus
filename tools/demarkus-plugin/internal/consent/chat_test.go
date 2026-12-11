@@ -17,8 +17,8 @@ const chat1 = "0cc739cf-a9ef-4ebd-8cd7-6f1cb914986a"
 const chat2 = "1cc739cf-a9ef-4ebd-8cd7-6f1cb914986a"
 
 const (
-	memoryQ    = `acme-brain opt-in: may acme-brain read and write your memory in this chat? Reply "yes" (this chat), "always" (this project, every chat) or "no".`
-	knowledgeQ = `acme-knowledge opt-in: may acme-knowledge publish and edit in the knowledge system in this chat? Reply "yes" (this chat), "always" (this project, every chat) or "no".`
+	memoryQ    = `acme-brain opt-in: may acme-brain read and write your memory in this chat? Reply "yes" (this chat), "always" (every chat, every project) or "no".`
+	knowledgeQ = `acme-knowledge opt-in: may acme-knowledge publish and edit in the knowledge system in this chat? Reply "yes" (this chat), "always" (every chat, every project) or "no".`
 )
 
 // cursorProject sets the Cursor project dir; returns its slug.
@@ -92,16 +92,16 @@ func siblings() (brain, know config.Brand) {
 
 func TestChatReply(t *testing.T) {
 	for _, tc := range []struct {
-		reply, setting string
-		on             bool
+		reply, setting, every string
+		on                    bool
 	}{
-		{"yes", settingOn, true},
-		{" Always! ", settingAlways, true},
-		{`"yes".`, settingOn, true},
-		{"no", settingOff, false},
+		{"yes", settingOn, "", true},
+		{" Always! ", "", settingOn, true},
+		{`"yes".`, settingOn, "", true},
+		{"no", settingOff, "", false},
 	} {
 		t.Run(tc.reply, func(t *testing.T) {
-			isolate(t)
+			home := isolate(t)
 			slug := cursorProject(t)
 			b := memoryBrand
 			log := newChatLog(t)
@@ -110,8 +110,11 @@ func TestChatReply(t *testing.T) {
 			if got := isOff(t, &b, chat1); got == tc.on {
 				t.Errorf("off = %v after %q", got, tc.reply)
 			}
-			if v, err := config.Knob("", settingFile(Memory, slug)); err != nil || v != tc.setting {
+			if v, err := config.Knob("", projectTarget(Memory, slug).setting); err != nil || v != tc.setting {
 				t.Errorf("project setting = %q, %v; want %q", v, err, tc.setting)
+			}
+			if v := readSetting(t, everyFile(home, Memory)); v != tc.every {
+				t.Errorf("every-project switch = %q; want %q", v, tc.every)
 			}
 		})
 	}
@@ -225,7 +228,7 @@ func TestChatFirstAnswerHolds(t *testing.T) {
 
 func TestChatFamilyInTurn(t *testing.T) {
 	isolate(t)
-	slug := cursorProject(t)
+	cursorProject(t)
 	brain, know := siblings()
 	log := newChatLog(t)
 	log.turn("hi", memoryQ)
@@ -238,8 +241,8 @@ func TestChatFamilyInTurn(t *testing.T) {
 	if isOff(t, &know, chat1) {
 		t.Error("knowledge's always left it off")
 	}
-	if v, err := config.Knob("", settingFile(Knowledge, slug)); err != nil || v != settingAlways {
-		t.Errorf("knowledge setting = %q, %v", v, err)
+	if v, err := config.Knob("", everywhereTarget(Knowledge).setting); err != nil || v != settingOn {
+		t.Errorf("knowledge switch = %q, %v", v, err)
 	}
 	other := strings.Replace(chat1, "0", "1", 1)
 	log.turn("always", "Both asked at once.\n"+memoryQ+"\n"+knowledgeQ)
@@ -341,17 +344,44 @@ func TestChatLongTranscript(t *testing.T) {
 	}
 }
 
-func TestChatAlwaysSavedClearsUnsaved(t *testing.T) {
-	isolate(t)
-	cursorProject(t)
+// noticeOf is chat's next Notice for b.
+func noticeOf(t *testing.T, b *config.Brand, chat string) string {
+	t.Helper()
+	v, err := readChat(b, chat, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := v.Notice()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// A saved always, even projectless, tells its undo once.
+func TestChatAlwaysSaved(t *testing.T) {
+	home := isolate(t)
 	b := memoryBrand
 	log := newChatLog(t)
 	log.turn("hi", memoryQ)
 	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); err != nil {
 		t.Fatal(err)
 	}
-	if rec, err := loadChat(chat1); err != nil || rec.States[Memory] != chatOn || len(rec.Unsaved) != 0 {
-		t.Errorf("saved always: record %+v, %v; want on, nothing unsaved", rec, err)
+	if rec, err := loadChat(chat1); err != nil || rec.States[Memory] != chatOn || !rec.Always[Memory] {
+		t.Errorf("saved always: record %+v, %v; want on, untold", rec, err)
+	}
+	if v := readSetting(t, everyFile(home, Memory)); v != settingOn {
+		t.Errorf("switch = %q, want on", v)
+	}
+	if got := noticeOf(t, &b, chat1); got != alwaysNote(&b, alwaysSaved, true) || !strings.Contains(got, "on in every chat and project") || !strings.Contains(got, undo(Memory)+" Then retry the call.") {
+		t.Errorf("first notice = %q; want on everywhere, the undo, retry", got)
+	}
+	if got := noticeOf(t, &b, chat1); got != "" {
+		t.Errorf("second notice = %q, want none", got)
+	}
+	cursorProject(t)
+	if isOff(t, &b, strings.Replace(chat1, "0", "1", 1)) {
+		t.Error("another chat in a project was asked again")
 	}
 }
 
@@ -362,7 +392,7 @@ func TestChatUnsavedAlwaysUncleared(t *testing.T) {
 	home := isolate(t)
 	cursorProject(t)
 	b := memoryBrand
-	flagUnsaved(t, chat1, Memory)
+	flagAlways(t, chat1, Memory)
 	dir := filepath.Join(home, ".demarkus", filepath.Dir(chatPath(chat1)))
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
@@ -377,7 +407,7 @@ func TestChatUnsavedAlwaysUncleared(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := v.UnsavedAlways()
+		got, err := v.Notice()
 		if got != "" || err == nil || !strings.Contains(err.Error(), "could not be cleared") || strings.Contains(err.Error(), "retry") {
 			t.Errorf("call %d with an unwritable record = %q, %v; want the uncleared error, no retry", i, got, err)
 		}
@@ -389,60 +419,75 @@ func TestChatUnsavedAlwaysUncleared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := v.UnsavedAlways(); got != unsavedAlways || err != nil {
+	if got, err := v.Notice(); got != alwaysNote(&b, alwaysUnsaved, true) || err != nil {
 		t.Errorf("once writable = %q, %v; want the notice", got, err)
 	}
 }
 
 func TestChatAlwaysUnsaved(t *testing.T) {
-	isolate(t)
-	t.Setenv("CURSOR_PROJECT_DIR", "")
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	home := isolate(t)
+	cursorProject(t)
+	restore := failWrite(t, func(f, _ string) bool { return f == everywhereTarget(Memory).setting })
 	b := memoryBrand
 	log := newChatLog(t)
 	log.turn("hi", memoryQ)
 	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); !errors.Is(err, ErrChatOnly) {
 		t.Errorf("unsaved always: err %v; want ErrChatOnly", err)
 	}
-	slug := cursorProject(t)
+	restore()
+	if v := readSetting(t, everyFile(home, Memory)); v != "" {
+		t.Errorf("failed save left switch %q", v)
+	}
 	if isOff(t, &b, chat1) {
 		t.Error("unsaved always left this chat off")
 	}
-	unsaved := func() string {
-		t.Helper()
-		v, err := readChat(&b, chat1, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := v.UnsavedAlways()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	if err := saveSetting(Memory, false, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := unsaved(); got != unsavedAlways {
+	if got := noticeOf(t, &b, chat1); got != alwaysNote(&b, alwaysUnsaved, true) {
 		t.Errorf("first notice = %q", got)
 	}
-	if got := unsaved(); got != "" {
+	if got := noticeOf(t, &b, chat1); got != "" {
 		t.Errorf("second notice = %q, want none", got)
 	}
-	if v, err := config.Knob("", settingFile(Memory, slug)); err != nil || v != settingOff {
-		t.Errorf("setting changed after the answer = %q, %v; want off kept", v, err)
+	if v := readSetting(t, everyFile(home, Memory)); v != "" {
+		t.Errorf("the notice retried the save: switch %q", v)
 	}
 	if isOff(t, &b, chat1) {
 		t.Error("unsaved always turned this chat off")
 	}
 }
 
-// flagUnsaved marks store s's always unsaved in chat.
-func flagUnsaved(t *testing.T, chat, s string) {
+// An env override's always tells the user once.
+func TestChatAlwaysOverridden(t *testing.T) {
+	home := isolate(t)
+	cursorProject(t)
+	t.Setenv("DEMARKUS_MEMORY_CONSENT", "off")
+	b := memoryBrand
+	log := newChatLog(t)
+	log.turn("hi", memoryQ)
+	if err := Prompt(&b, &ChatPrompt{chat1, log.path, "always"}); err != nil {
+		t.Fatal(err)
+	}
+	if v := readSetting(t, everyFile(home, Memory)); v != settingOn {
+		t.Errorf("switch = %q, want on", v)
+	}
+	if isOff(t, &b, chat1) {
+		t.Error("overridden always left this chat off")
+	}
+	for i, want := range []string{alwaysNote(&b, alwaysOverridden, true), ""} {
+		if got := noticeOf(t, &b, chat1); got != want {
+			t.Errorf("notice %d = %q; want %q", i, got, want)
+		}
+	}
+	if got := alwaysNote(&b, alwaysOverridden, true); !strings.Contains(got, "`DEMARKUS_MEMORY_CONSENT` is set and overrides it: later chats follow that variable.") {
+		t.Errorf("overridden note = %q", got)
+	}
+}
+
+// flagAlways marks store s's always answer untold in chat.
+func flagAlways(t *testing.T, chat, s string) {
 	t.Helper()
 	err := withChat(chat, func(r *chatRecord) (bool, error) {
 		r.States[s] = chatOn
-		r.Unsaved = map[string]bool{s: true}
+		r.Always = map[string]bool{s: true}
 		return true, nil
 	})
 	if err != nil {
@@ -454,7 +499,7 @@ func TestChatUnsavedAlwaysOnce(t *testing.T) {
 	isolate(t)
 	cursorProject(t)
 	brain, know := siblings()
-	flagUnsaved(t, chat1, Knowledge)
+	flagAlways(t, chat1, Knowledge)
 	view := func(b *config.Brand, chat string) *View {
 		t.Helper()
 		v, err := readChat(b, chat, "")
@@ -463,7 +508,7 @@ func TestChatUnsavedAlwaysOnce(t *testing.T) {
 		}
 		return v
 	}
-	if got, err := view(&brain, chat1).UnsavedAlways(); got != "" || err != nil {
+	if got, err := view(&brain, chat1).Notice(); got != "" || err != nil {
 		t.Errorf("memory got knowledge's notice: %q", got)
 	}
 	views := make([]*View, 8)
@@ -474,7 +519,7 @@ func TestChatUnsavedAlwaysOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, v := range views {
 		wg.Go(func() {
-			if got, err := v.UnsavedAlways(); err == nil && got == unsavedAlways {
+			if got, err := v.Notice(); err == nil && got == alwaysNote(&know, alwaysUnsaved, true) {
 				told.Add(1)
 			}
 		})
@@ -484,15 +529,15 @@ func TestChatUnsavedAlwaysOnce(t *testing.T) {
 		t.Errorf("concurrent calls told %d times, want 1", n)
 	}
 
-	flagUnsaved(t, chat2, Memory)
+	flagAlways(t, chat2, Memory)
 	if err := saveSetting(Memory, true, true); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := view(&brain, chat2).UnsavedAlways(); got != "" || err != nil {
-		t.Errorf("notice after always saved elsewhere = %q", got)
+	if got, err := view(&brain, chat2).Notice(); got != alwaysNote(&brain, alwaysSaved, true) || err != nil {
+		t.Errorf("notice after always saved elsewhere = %q, %v; want the undo", got, err)
 	}
-	if rec, err := loadChat(chat2); err != nil || len(rec.Unsaved) != 0 {
-		t.Errorf("flag kept after always saved elsewhere: %v, %v", rec.Unsaved, err)
+	if rec, err := loadChat(chat2); err != nil || len(rec.Always) != 0 {
+		t.Errorf("flag kept after its notice: %v, %v", rec.Always, err)
 	}
 }
 

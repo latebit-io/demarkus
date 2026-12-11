@@ -77,6 +77,14 @@ for plugin in claude-code claude-code-knowledge; do
   grep -qxF "stdin=$PAYLOAD" "$home/calls" || fail "$plugin: consent-post stdin: $(cat "$home/calls")"
   echo '{}' | HOME="$(stub_home no-bin)" "$tree/hooks/consent-post.sh" || fail "$plugin: consent-post without binary failed"
 
+  # The Stop hook settles queued answers; failures stay silent.
+  home=$(stub_home with-bin)
+  printf '%s' "$PAYLOAD" | HOME="$home" "$tree/hooks/consent-stop.sh" || fail "$plugin: consent-stop failed"
+  grep -qxF "args=consent --event settle" "$home/calls" || fail "$plugin: consent-stop args: $(cat "$home/calls")"
+  grep -qxF "brand=$tree/hooks/../context/brand.json" "$home/calls" || fail "$plugin: consent-stop brand: $(cat "$home/calls")"
+  echo '{}' | HOME="$(stub_home old-bin)" "$tree/hooks/consent-stop.sh" 2>/dev/null || fail "$plugin: consent-stop with an old binary failed"
+  echo '{}' | HOME="$(stub_home no-bin)" "$tree/hooks/consent-stop.sh" || fail "$plugin: consent-stop without binary failed"
+
   # No binary: a consent brand's session start says off.
   HOME="$(stub_home no-bin)" "$tree/hooks/session-start.sh" </dev/null 2>/dev/null | grep -q "^$off: demarkus-plugin is missing, so consent cannot be checked" ||
     fail "$plugin: missing-binary session start does not say consent is unchecked"

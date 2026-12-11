@@ -364,12 +364,20 @@ func cmdConsent() {
 func runConsent(args []string, stdin io.Reader) error {
 	fs := flag.NewFlagSet("consent", flag.ContinueOnError)
 	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny) | cursor (permission)")
-	event := fs.String("event", "tool", "tool: a tool call | prompt: a Cursor prompt (continue)")
+	event := fs.String("event", "tool", "tool: a tool call | prompt: a Cursor prompt (continue) | settle: save queued answers")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *event == "prompt" {
+	switch *event {
+	case "prompt":
 		return consentPrompt(stdin)
+	case "settle":
+		b, err := config.HookBrand()
+		if err != nil {
+			return err
+		}
+		consent.Settle(&b)
+		return nil
 	}
 	var in gate.Input
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {

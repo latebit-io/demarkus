@@ -23,8 +23,16 @@ type pending struct {
 	Epoch      string   `json:"epoch"` // setting epoch when queued
 	Checked    []string `json:"checked"`
 	On         bool     `json:"on"`
-	Always     bool     `json:"always"`
+	Always     bool     `json:"always"` // saves the every-project switch
 	Created    int64    `json:"created"`
+}
+
+// target is p's setting: everywhere for Always, else its project's.
+func (p *pending) target(name string) target {
+	if p.Always {
+		return everywhereTarget(name)
+	}
+	return projectTarget(name, p.Project)
 }
 
 // pendingRel is the brand's queue under ~/.demarkus.
@@ -41,16 +49,7 @@ func pendingDir(b *config.Brand) (string, error) {
 
 // queue stores p, stamped with its setting's epoch, until confirmed.
 func queue(b *config.Brand, id string, p *pending) error {
-	slug, err := projectSlug()
-	if err != nil {
-		return err
-	}
-	p.Project = slug
-	return lockSetting(b.Surface, slug, func() error {
-		st, err := current(b.Surface, slug)
-		if err != nil {
-			return err
-		}
+	return locked(b.Surface, p, func(_ target, st settingState) error {
 		p.Epoch = st.Epoch
 		return store(b, id, p)
 	})

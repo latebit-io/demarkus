@@ -102,6 +102,28 @@ func hookMatchers(t *testing.T, raw string) (pre, post []string) {
 	return pre, post
 }
 
+// stopCommands is a manifest's Stop hook commands, in order.
+func stopCommands(t *testing.T, raw string) []string {
+	t.Helper()
+	var doc struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range doc.Hooks["Stop"] {
+		for _, h := range e.Hooks {
+			out = append(out, h.Command[strings.LastIndex(h.Command, "/")+1:])
+		}
+	}
+	return out
+}
+
 func TestRenderConsentBrands(t *testing.T) {
 	files := renderBrands(t, `{"brands": [
 		{"name": "acme-brain", "base": "claude-memory", "output": "plugins/brands/acme-brain", "plugin_name": "acme-brain",
@@ -142,6 +164,16 @@ func TestRenderConsentBrands(t *testing.T) {
 		if name == "acme-brain" && !slices.Equal(post[1:], plainPost) {
 			t.Errorf("%s PostToolUse matchers = %v, want the base's %v after it", name, post, plainPost)
 		}
+		want := append([]string{"consent-stop.sh"}, stopCommands(t, files["plain/.claude-plugin/plugin.json"])...)
+		if name == "acme-knowledge" {
+			want = want[:1]
+		}
+		if got := stopCommands(t, manifest); !slices.Equal(got, want) {
+			t.Errorf("%s Stop hooks = %v, want %v", name, got, want)
+		}
+	}
+	if got := stopCommands(t, files["plain/.claude-plugin/plugin.json"]); slices.Contains(got, "consent-stop.sh") {
+		t.Errorf("plain brand Stop hooks = %v, want no consent", got)
 	}
 
 	if readme := files["acme-brain/README.md"]; !strings.Contains(readme, "question\ndialog") || !strings.Contains(readme, "DEMARKUS_MEMORY_CONSENT=on") {

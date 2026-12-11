@@ -27,7 +27,7 @@ var storeText = map[string]string{
 
 // The checkboxes after the stores'.
 var (
-	alwaysOption = option{"Always on", "The ticked stores, or all when none: on now and in this project's later sessions."}
+	alwaysOption = option{"Always on", "The ticked stores, or all when none: on now and in every later session, in every project."}
 	notNowOption = option{"Not now", "Keep everything as is; a new session asks again."}
 )
 
