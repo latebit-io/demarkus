@@ -13,12 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
-	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/lockdir"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/project"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
 )
 
 // OptIn is the mode whose store starts off per session.
@@ -90,11 +89,16 @@ func setting(name string) (string, error) {
 
 // lockSetting runs fn holding a project setting's lock.
 func lockSetting(name, slug string, fn func() error) error {
+	return lockState(settingFile(name, slug), fn)
+}
+
+// lockState runs fn holding rel's lock under ~/.demarkus.
+func lockState(rel string, fn func() error) error {
 	h, err := config.Home()
 	if err != nil {
 		return err
 	}
-	return lockdir.WithLock(filepath.Join(h, settingFile(name, slug)+".lock"), 100, 20*time.Millisecond, fn)
+	return statefile.WithLock(filepath.Join(h, rel), fn)
 }
 
 // stateFile holds the epoch of ~/.demarkus/consent/<name>/<slug>.
@@ -208,10 +212,12 @@ var logger = log.New(os.Stderr, "[demarkus-plugin] consent: ", 0)
 
 func logf(format string, a ...any) { logger.Printf(format, a...) }
 
-// View is one read of a session's consent.
+// View is one read of a session's or chat's consent.
 type View struct {
 	b          *config.Brand
 	transcript string
+	chat       string      // Cursor conversation id; "" on Claude Code
+	rec        *chatRecord // the chat's record; nil on Claude Code
 	st         state
 }
 
@@ -237,7 +243,35 @@ func (v *View) On(surface string) (bool, error) {
 	if err != nil || on {
 		return on, err
 	}
-	return v.st.accepted(v.b, surface), nil
+	return v.accepted(surface), nil
+}
+
+// accepted reports the user's answer turned surface on.
+func (v *View) accepted(surface string) bool {
+	if v.rec != nil {
+		return v.rec.States[surface] == chatOn
+	}
+	return v.st.accepted(v.b, surface)
+}
+
+// Scope names what consent covers: session or chat.
+func (v *View) Scope() string {
+	if v.rec != nil {
+		return "chat"
+	}
+	return "session"
+}
+
+// Advice is a refusal's advice; a chat's first records asking.
+func (v *View) Advice(generation string) (string, error) {
+	if v.rec != nil {
+		return v.chatAdvice(generation), nil
+	}
+	ask, err := v.Question()
+	if err != nil {
+		return "", err
+	}
+	return "Ask the user now: " + ask + ". Retry only if their answer turns it on; never work around it.", nil
 }
 
 // Off reports the brand's store not yet opted in.
@@ -253,7 +287,7 @@ func (v *View) Off() (bool, error) {
 func (v *View) Asked() bool { return v.st.asked[v.b.Surface] }
 
 // OptedIn reports a recorded user answer turned the store on.
-func (v *View) OptedIn() bool { return v.st.accepted(v.b, v.b.Surface) }
+func (v *View) OptedIn() bool { return v.accepted(v.b.Surface) }
 
 // StateShown reports the post-opt-in project state was sent.
 func (v *View) StateShown() bool { return v.st.stateShown }
@@ -263,12 +297,20 @@ const StateMarker = "Memory is on; where the project stands:"
 
 var stateMarker = []byte(StateMarker)
 
+// Open reads chat's consent, else transcript's.
+func Open(b *config.Brand, transcript, chat string) (*View, error) {
+	if chat != "" {
+		return readChat(b, chat, transcript)
+	}
+	return Read(b, transcript)
+}
+
 // Off reports a consent brand's store not yet opted in.
-func Off(b *config.Brand, transcript string) (bool, error) {
+func Off(b *config.Brand, transcript, chat string) (bool, error) {
 	if !Required(b) {
 		return false, nil
 	}
-	v, err := Read(b, transcript)
+	v, err := Open(b, transcript, chat)
 	if err != nil {
 		return true, err
 	}

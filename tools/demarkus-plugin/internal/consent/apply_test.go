@@ -255,13 +255,13 @@ func TestAlwaysOnWithdrawn(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	if off, err := Off(&memoryBrand, path); err != nil || off {
+	if off, err := Off(&memoryBrand, path, ""); err != nil || off {
 		t.Errorf("this session: Off = %v, %v; want still on", off, err)
 	}
 	if got := readSetting(t, file); got != "" {
 		t.Errorf("the answer was saved again: %q", got)
 	}
-	if off, err := Off(&memoryBrand, transcript(t)); err != nil || !off {
+	if off, err := Off(&memoryBrand, transcript(t), ""); err != nil || !off {
 		t.Errorf("next session: Off = %v, %v; want off", off, err)
 	}
 	answer(t, &memoryBrand, "a2", "acme-brain on")
@@ -317,7 +317,7 @@ func TestAlwaysAloneTurnsAllOn(t *testing.T) {
 		if got := readSetting(t, file); got != settingAlways {
 			t.Errorf("%s: setting = %q, want always", b.Surface, got)
 		}
-		if off, err := Off(b, transcript(t)); err != nil || off {
+		if off, err := Off(b, transcript(t), ""); err != nil || off {
 			t.Errorf("%s: next session Off = %v, %v; want on", b.Surface, off, err)
 		}
 	}
@@ -375,7 +375,7 @@ func TestWithdrawalDropsEarlierGrants(t *testing.T) {
 	if q := queued(t, &memoryBrand); len(q) != 0 {
 		t.Errorf("withdrawn grant still queued %v", q)
 	}
-	if off, err := Off(&memoryBrand, transcript(t)); err != nil || !off {
+	if off, err := Off(&memoryBrand, transcript(t), ""); err != nil || !off {
 		t.Errorf("next session: Off = %v, %v; want off", off, err)
 	}
 	// Without a withdrawal, a later save keeps the earlier grant.
@@ -469,7 +469,7 @@ func TestSaveSurvivesFailedWrites(t *testing.T) {
 	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != "" || len(q) != 0 {
 		t.Errorf("failed rollback: setting %q, queued %v; want none, dropped", got, q)
 	}
-	if off, err := Off(&memoryBrand, transcript(t)); err != nil || !off {
+	if off, err := Off(&memoryBrand, transcript(t), ""); err != nil || !off {
 		t.Errorf("next session: Off = %v, %v; want off", off, err)
 	}
 }

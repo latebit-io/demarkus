@@ -17,7 +17,10 @@ case "\$1" in
   gate) [[ -z "\${FAKE_GATE_CRASH:-}" ]] || exit 3
         echo "brand=\${DEMARKUS_BRAND_FILE:-}" >> "${CALLS}"
         echo '{"permission":"deny","user_message":"tags","agent_message":"tags"}' ;;
-  guidance) echo '{"additional_context":"guidance"}' ;;
+  guidance) echo "guidance-stdin=\${in}" >> "${CALLS}"
+            echo '{"additional_context":"guidance"}' ;;
+  consent) echo "consent-brand=\${DEMARKUS_BRAND_FILE:-}" >> "${CALLS}"
+           case "\$*" in *prompt*) echo '{"continue":true}' ;; *) echo '{"permission":"deny","user_message":"read-only"}' ;; esac ;;
 esac
 FAKE
 chmod +x "${HOME}/.demarkus/bin/demarkus-plugin"
@@ -34,6 +37,25 @@ out="$(echo '{"hook_event_name":"sessionStart","conversation_id":"c"}' | bash "$
 [[ "${out}" == '{"additional_context":"guidance"}' ]] || fail "session-start output: ${out}"
 grep -q -- "^guidance --surface knowledge --guidance-file ${HERE}/../context/session-guidance.md --format cursor$" "${CALLS}" || fail "guidance flags wrong: $(cat "${CALLS}")"
 
+# consent hooks pass through with the brand file
+out="$(echo '{"conversation_id":"c","tool_name":"mark_publish"}' | bash "${HERE}/consent.sh")"
+[[ "${out}" == '{"permission":"deny","user_message":"read-only"}' ]] || fail "consent output: ${out}"
+grep -q '^consent --format cursor$' "${CALLS}" || fail "consent flags wrong"
+grep -q "^consent-brand=${HERE}/../context/brand.json$" "${CALLS}" || fail "consent not pointed at the brand file"
+out="$(echo '{"conversation_id":"c","prompt":"hi"}' | bash "${HERE}/consent-prompt.sh")"
+[[ "${out}" == '{"continue":true}' ]] || fail "consent-prompt output: ${out}"
+
+# a consent brand's session start passes the payload
+brand="${HOME}/brand"
+mkdir -p "${brand}/context"
+cp -R "${HERE}" "${brand}/hooks"
+cp -R "${HERE}/../scripts" "${brand}/scripts"
+echo '{"plugin_name": "acme-knowledge", "consent_mode": "opt-in"}' > "${brand}/context/brand.json"
+out="$(echo '{"conversation_id":"c9"}' | bash "${brand}/hooks/session-start.sh" 2>/dev/null)"
+[[ "${out}" == '{"additional_context":"guidance"}' ]] || fail "consent session start output: ${out}"
+grep -q -- '^guidance --surface knowledge --guidance-file .* --format cursor --consent-brand$' "${CALLS}" || fail "consent session start flags: $(grep '^guidance' "${CALLS}")"
+grep -q '^guidance-stdin={"conversation_id":"c9"}$' "${CALLS}" || fail "consent session start payload: $(grep guidance-stdin "${CALLS}")"
+
 # a crashing binary denies: exit 2, diagnostic on stderr
 err="${HOME}/gate.err"
 rc=0
@@ -46,4 +68,9 @@ rm "${HOME}/.demarkus/bin/demarkus-plugin"
 out="$(echo '{"hook_event_name":"beforeMCPExecution","tool_name":"mark_publish"}' | bash "${HERE}/gate.sh" 2>"${err}")" || fail "gate exited non-zero without the binary"
 [[ "${out}" == '{"permission":"allow"}' ]] || fail "gate should print an explicit allow without the binary: ${out}"
 grep -q 'demarkus-plugin missing' "${err}" || fail "gate should log the missing binary on stderr: $(cat "${err}")"
+rc=0
+echo '{}' | bash "${HERE}/consent.sh" >/dev/null 2>&1 || rc=$?
+[[ "${rc}" -eq 2 ]] || fail "consent should deny without the binary, got ${rc}"
+out="$(echo '{}' | bash "${HERE}/consent-prompt.sh")"
+[[ "${out}" == '{"continue":true}' ]] || fail "consent-prompt should pass without the binary: ${out}"
 echo "cursor-knowledge hooks: OK"

@@ -103,3 +103,12 @@ func write(t testing.TB, lines ...any) string {
 	}
 	return path
 }
+
+// CursorAsked writes a Cursor transcript ending on b's question.
+func CursorAsked(t testing.TB, b *config.Brand) string {
+	t.Helper()
+	said := func(role, text string) map[string]any {
+		return map[string]any{"role": role, "message": map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}}
+	}
+	return write(t, said("user", "hi"), said("assistant", consent.ChatQuestion(b, b.Surface)), map[string]any{"type": "turn_ended", "status": "success"})
+}

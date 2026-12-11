@@ -38,23 +38,30 @@ func typedTranscript(t *testing.T, prompt string) string {
 	return path
 }
 
-func TestMemoryConsent(t *testing.T) {
-	project := filepath.Join(t.TempDir(), "app")
+// boundProject is a team-bound project; *probed records a probe.
+func boundProject(t *testing.T) (project string, probed *bool) {
+	t.Helper()
+	project = filepath.Join(t.TempDir(), "app")
 	setupHome(t, map[string]string{"project-souls": project + "\tteam\n", "souls": "team\tmark://team.example:6309\tfalse\t-\n"})
 	stubHealth(t, "")
-	probed := false
+	probed = new(bool)
 	stubProbe(t, ProjectStatus{State: ProjectKnown, Root: "/app/"})
 	prev := probeProject
 	probeProject = func(ctx context.Context, store, slug string) ProjectStatus {
-		probed = true
+		*probed = true
 		return prev(ctx, store, slug)
 	}
 	t.Cleanup(func() { probeProject = prev })
+	return project, probed
+}
+
+func TestMemoryConsent(t *testing.T) {
+	project, probed := boundProject(t)
 	gfile := optInBrand(t, "acme-brain", "memory")
 
 	off := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: typedTranscript(t, "hello")})
-	if probed || strings.Contains(off.Context, "standing guidance") || strings.Contains(off.Context, "Project slug") {
-		t.Errorf("memory off read the store or injected its guidance (probed %v):\n%s", probed, off.Context)
+	if *probed || strings.Contains(off.Context, "standing guidance") || strings.Contains(off.Context, "Project slug") {
+		t.Errorf("memory off read the store or injected its guidance (probed %v):\n%s", *probed, off.Context)
 	}
 	if !strings.Contains(off.Context, "is off this session") || !strings.Contains(off.Context, "opt-in question") {
 		t.Errorf("off context = %q", off.Context)
@@ -63,7 +70,7 @@ func TestMemoryConsent(t *testing.T) {
 		t.Errorf("off status = %q, want %q", off.Status, want)
 	}
 
-	if typed := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: typedTranscript(t, "memory on")}); probed || typed.Status != off.Status {
+	if typed := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: typedTranscript(t, "memory on")}); *probed || typed.Status != off.Status {
 		t.Errorf("typed memory on turned memory on: %q", typed.Status)
 	}
 	declined := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "Not now")
@@ -72,8 +79,8 @@ func TestMemoryConsent(t *testing.T) {
 	}
 	answered := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "acme-brain on")
 	on := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: answered})
-	if !probed || !strings.Contains(on.Context, "standing guidance") || !strings.HasPrefix(on.Status, "acme-brain: memory team") {
-		t.Errorf("memory on: probed %v, status %q, context:\n%s", probed, on.Status, on.Context)
+	if !*probed || !strings.Contains(on.Context, "standing guidance") || !strings.HasPrefix(on.Status, "acme-brain: memory team") {
+		t.Errorf("memory on: probed %v, status %q, context:\n%s", *probed, on.Status, on.Context)
 	}
 }
 
@@ -185,4 +192,39 @@ func TestOnPrompt(t *testing.T) {
 func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+func TestCursorChatConsent(t *testing.T) {
+	project, probed := boundProject(t)
+	t.Setenv("CURSOR_PROJECT_DIR", project)
+	gfile := optInBrand(t, "acme-brain", "memory")
+	const chat = "c1"
+
+	other := filepath.Join(t.TempDir(), "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CURSOR_PROJECT_DIR", other)
+	start := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, NoStatus: true, Chat: chat})
+	t.Setenv("CURSOR_PROJECT_DIR", project)
+	if !strings.Contains(start.Context, "Project slug: `app`") || !strings.Contains(start.Context, "registry project --dir <project dir>` and act on its `verdict=` line") {
+		t.Errorf("chat start names the env's project or no registry fallback:\n%s", start.Context)
+	}
+	if *probed || !strings.Contains(start.Context, "opt-in per chat") || !strings.Contains(start.Context, "The first refused call carries the question to ask") || !strings.Contains(start.Context, "standing guidance") || strings.Contains(start.Context, "off this session") {
+		t.Errorf("chat start (probed %v):\n%s", *probed, start.Context)
+	}
+	b := &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}
+	if err := consent.Prompt(b, &consent.ChatPrompt{Chat: chat, Transcript: consenttest.CursorAsked(t, b), Text: "yes"}); err != nil {
+		t.Fatal(err)
+	}
+	if on := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, Chat: chat}); !*probed || strings.Contains(on.Context, "opt-in per chat") {
+		t.Errorf("chat on: probed %v, context:\n%s", *probed, on.Context)
+	}
+
+	setupHome(t, map[string]string{"knowledge-systems": "acme\n", "knowledge-urls": "acme\thttps://acme.example\n"})
+	stubBroker(t)
+	kfile := optInBrand(t, "acme-knowledge", "knowledge")
+	if k := eval(t, Input{Surface: "knowledge", GuidanceFile: kfile, Chat: chat}); !strings.Contains(k.Context, "Writes are opt-in per chat") || !strings.Contains(k.Context, "The first refused call carries the question to ask") || strings.Contains(k.Context, "off this session") {
+		t.Errorf("knowledge chat context:\n%s", k.Context)
+	}
 }

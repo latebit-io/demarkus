@@ -27,6 +27,8 @@ pairs=(
   "plugins/claude-code/hooks/consent-pre.sh|plugins/claude-code-knowledge/hooks/consent-pre.sh"
   "plugins/claude-code/hooks/consent-post.sh|plugins/claude-code-knowledge/hooks/consent-post.sh"
   "plugins/cursor-memory/hooks/gate.sh|plugins/cursor-knowledge/hooks/gate.sh"
+  "plugins/cursor-memory/hooks/consent.sh|plugins/cursor-knowledge/hooks/consent.sh"
+  "plugins/cursor-memory/hooks/consent-prompt.sh|plugins/cursor-knowledge/hooks/consent-prompt.sh"
 )
 
 # memory hook|knowledge hook, identical once the surface flag is normalized

@@ -162,14 +162,14 @@ func TestOff(t *testing.T) {
 	isolate(t)
 	plain := memoryBrand
 	plain.ConsentMode = ""
-	if off, err := Off(&plain, ""); err != nil || off {
+	if off, err := Off(&plain, "", ""); err != nil || off {
 		t.Errorf("no consent mode: Off = %v, %v; want false", off, err)
 	}
-	if off, err := Off(&memoryBrand, ""); err != nil || !off {
+	if off, err := Off(&memoryBrand, "", ""); err != nil || !off {
 		t.Errorf("not asked: Off = %v, %v; want true", off, err)
 	}
 	path := transcript(t, askLine(t, "a1", exact()), answerLine(t, "a1", "user_temporary", exact(), map[string]any{question: "acme-brain on"}))
-	if off, err := Off(&memoryBrand, path); err != nil || off {
+	if off, err := Off(&memoryBrand, path, ""); err != nil || off {
 		t.Errorf("dialog opt-in: Off = %v, %v; want false", off, err)
 	}
 }

@@ -34,17 +34,17 @@ func Register(b *config.Brand, transcript string) {
 	if err := config.SetKnob(filepath.Join(sessionsRel, id, b.Surface), b.PluginName); err != nil {
 		logf("session not registered: %v", err)
 	}
-	prune()
+	prune(sessionsRel, "sessions")
 }
 
-// prune removes session registrations older than sessionTTL.
-func prune() {
-	dir, err := config.StatePath(sessionsRel)
+// prune removes what's entries under rel older than sessionTTL.
+func prune(rel, what string) {
+	dir, err := config.StatePath(rel)
 	if err == nil {
 		err = config.Sweep(dir, time.Now().Add(-sessionTTL))
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logf("sessions not pruned: %v", err)
+		logf("%s not pruned: %v", what, err)
 	}
 }
 

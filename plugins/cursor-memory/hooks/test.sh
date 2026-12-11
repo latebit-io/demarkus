@@ -14,8 +14,13 @@ case "\$1" in
   gate) [[ -z "\${FAKE_GATE_CRASH:-}" ]] || exit 3
         echo "brand=\${DEMARKUS_BRAND_FILE:-}" >> "${CALLS}"
         echo '{"permission":"allow","agent_message":"warned"}' ;;
-  nudge) case "\$*" in *session-end*) echo '{"followup_message":"journal?"}' ;; *) echo '{"permission":"allow","agent_message":"promote?"}' ;; esac ;;
-  guidance) echo '{"additional_context":"guidance"}' ;;
+  nudge) echo "nudge-stdin=\${in}" >> "${CALLS}"
+         case "\$*" in *session-end*) echo '{"followup_message":"journal?"}' ;; *) echo '{"permission":"allow","agent_message":"promote?"}' ;; esac ;;
+  guidance) echo "guidance-stdin=\${in}" >> "${CALLS}"
+            echo '{"additional_context":"guidance"}' ;;
+  consent) [[ -z "\${FAKE_CONSENT_CRASH:-}" ]] || exit 3
+           echo "consent-brand=\${DEMARKUS_BRAND_FILE:-}" >> "${CALLS}"
+           case "\$*" in *prompt*) echo '{"continue":true}' ;; *) echo '{"permission":"deny","user_message":"off"}' ;; esac ;;
   journal-write) [[ -z "\${FAKE_JOURNAL_CRASH:-}" ]] || exit 3
                  case "\$in" in *'"route":"today"'*|*'/journal/'*) exit 0 ;; *) exit 1 ;; esac ;;
 esac
@@ -75,6 +80,34 @@ out="$(echo '{"hook_event_name":"beforeMCPExecution","tool_name":"mark_publish"}
 [[ "${out}" == '{"permission":"allow","agent_message":"promote?"}' ]] || fail "promote output: ${out}"
 grep -q '^nudge --event promote --format cursor$' "${CALLS}" || fail "promote flags wrong"
 
+# stop-nudge hands the binary the chat id
+grep -q "^nudge-stdin={\"conversation_id\":\"${cid}\"}$" "${CALLS}" || fail "session-end nudge not given the chat id: $(grep nudge-stdin "${CALLS}")"
+
+# consent hooks pass through with the brand file
+out="$(echo '{"conversation_id":"c","tool_name":"mark_fetch"}' | bash "${HERE}/consent.sh")"
+[[ "${out}" == '{"permission":"deny","user_message":"off"}' ]] || fail "consent output: ${out}"
+grep -q '^consent --format cursor$' "${CALLS}" || fail "consent flags wrong"
+grep -q "^consent-brand=${HERE}/../context/brand.json$" "${CALLS}" || fail "consent not pointed at the brand file"
+out="$(echo '{"conversation_id":"c","prompt":"hi"}' | bash "${HERE}/consent-prompt.sh")"
+[[ "${out}" == '{"continue":true}' ]] || fail "consent-prompt output: ${out}"
+grep -q '^consent --event prompt --format cursor$' "${CALLS}" || fail "consent-prompt flags wrong"
+rc=0
+echo '{}' | FAKE_CONSENT_CRASH=1 bash "${HERE}/consent.sh" >/dev/null 2>&1 || rc=$?
+[[ "${rc}" -eq 2 ]] || fail "consent should exit 2 when the binary crashes, got ${rc}"
+out="$(echo '{}' | FAKE_CONSENT_CRASH=1 bash "${HERE}/consent-prompt.sh" 2>/dev/null)" || fail "consent-prompt exited non-zero on a crash"
+[[ "${out}" == '{"continue":true}' ]] || fail "consent-prompt should pass the prompt on a crash: ${out}"
+
+# a consent brand's session start passes the payload
+brand="${HOME}/brand"
+mkdir -p "${brand}/scripts" "${brand}/context"
+cp -R "${HERE}" "${brand}/hooks"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${brand}/scripts/bootstrap.sh"
+echo '{"plugin_name": "acme-brain", "consent_mode": "opt-in"}' > "${brand}/context/brand.json"
+out="$(echo '{"conversation_id":"c9","hook_event_name":"sessionStart"}' | bash "${brand}/hooks/session-start.sh")"
+[[ "${out}" == '{"additional_context":"guidance"}' ]] || fail "consent session start output: ${out}"
+grep -q -- '^guidance --surface memory --guidance-file .* --format cursor --consent-brand$' "${CALLS}" || fail "consent session start flags: $(grep '^guidance' "${CALLS}")"
+grep -q '^guidance-stdin={"conversation_id":"c9","hook_event_name":"sessionStart"}$' "${CALLS}" || fail "consent session start payload: $(grep guidance-stdin "${CALLS}")"
+
 # a crashing binary denies: exit 2, diagnostic on stderr
 err="${HOME}/gate.err"
 rc=0
@@ -86,6 +119,11 @@ grep -q 'gate crashed (exit 3)' "${err}" || fail "gate should log the crash on s
 rm "${HOME}/.demarkus/bin/demarkus-plugin"
 out="$(echo '{"hook_event_name":"beforeMCPExecution","tool_name":"mark_publish"}' | bash "${HERE}/gate.sh" 2>/dev/null)" || fail "gate exited non-zero without the binary"
 [[ "${out}" == '{"permission":"allow"}' ]] || fail "gate should print an explicit allow without the binary: ${out}"
+rc=0
+echo '{}' | bash "${HERE}/consent.sh" >/dev/null 2>&1 || rc=$?
+[[ "${rc}" -eq 2 ]] || fail "consent should deny without the binary, got ${rc}"
+out="$(echo '{}' | bash "${HERE}/consent-prompt.sh")"
+[[ "${out}" == '{"continue":true}' ]] || fail "consent-prompt should pass without the binary: ${out}"
 for s in promote-nudge stop-nudge; do
   out="$(echo '{"hook_event_name":"x","conversation_id":"c","status":"completed"}' | bash "${HERE}/${s}.sh")" || fail "${s} exited non-zero without the binary"
   [[ -z "${out}" ]] || fail "${s} should be silent without the binary"

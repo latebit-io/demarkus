@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func TestValidateBrandsConsentMode(t *testing.T) {
 			t.Errorf("consent_mode %q: err = %v, want ok %v", mode, err, ok)
 		}
 	}
-	if err := one("cursor-memory", "opt-in"); err == nil || !strings.Contains(err.Error(), "needs a claude base") {
+	if err := one("cursor-memory", "opt-in"); err != nil {
 		t.Errorf("cursor opt-in: err = %v", err)
 	}
 	pair := func(memory, knowledge string) []brand {
@@ -164,5 +165,83 @@ func TestAddConsentHookNeedsTheGate(t *testing.T) {
 		if _, err := addConsentHook([]byte(raw), "memory"); err == nil {
 			t.Errorf("%s: want an error", name)
 		}
+	}
+}
+
+// cursorHooks lists hooks.json's commands by event, in order.
+func cursorHooks(t *testing.T, raw string) map[string][]string {
+	t.Helper()
+	var doc struct {
+		Hooks map[string][]struct {
+			Command    string `json:"command"`
+			Matcher    string `json:"matcher"`
+			FailClosed bool   `json:"failClosed"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for event, hs := range doc.Hooks {
+		for _, h := range hs {
+			out[event] = append(out[event], fmt.Sprintf("%s\t%s\t%v", h.Command, h.Matcher, h.FailClosed))
+		}
+	}
+	return out
+}
+
+func TestRenderCursorConsentBrands(t *testing.T) {
+	files := renderBrands(t, `{"brands": [
+		{"name": "acme-brain", "base": "cursor-memory", "output": "plugins/brands/acme-brain", "plugin_name": "acme-brain",
+		 "knowledge_plugin_name": "acme-knowledge", "description": "Acme Brain.", "consent_mode": "opt-in"},
+		{"name": "acme-knowledge", "base": "cursor-knowledge", "output": "plugins/brands/acme-knowledge", "plugin_name": "acme-knowledge",
+		 "memory_plugin_name": "acme-brain", "description": "Acme Knowledge.", "consent_mode": "opt-in"},
+		{"name": "plain", "base": "cursor-memory", "output": "plugins/brands/plain", "plugin_name": "plain", "description": "Plain."}]}`)
+
+	plain := cursorHooks(t, files["plain/hooks/hooks.json"])
+	if len(plain["beforeSubmitPrompt"]) != 0 || strings.Contains(files["plain/hooks/hooks.json"], "consent") {
+		t.Fatalf("plain brand hooks changed: %v", plain)
+	}
+	gate := plain["beforeMCPExecution"][0]
+	writes := strings.Split(gate, "\t")[1]
+	for name, matcher := range map[string]string{"acme-brain": cursorReadMatcher, "acme-knowledge": writes} {
+		hooks := cursorHooks(t, files[name+"/hooks/hooks.json"])
+		if want := "./hooks/consent.sh\t" + matcher + "\ttrue"; len(hooks["beforeMCPExecution"]) < 2 || hooks["beforeMCPExecution"][0] != want {
+			t.Errorf("%s beforeMCPExecution = %v, want %q first", name, hooks["beforeMCPExecution"], want)
+		}
+		if want := []string{"./hooks/consent-prompt.sh\t\tfalse"}; !slices.Equal(hooks["beforeSubmitPrompt"], want) {
+			t.Errorf("%s beforeSubmitPrompt = %v, want %v", name, hooks["beforeSubmitPrompt"], want)
+		}
+		if got := files[name+"/context/brand.json"]; !strings.Contains(got, `"consent_mode": "opt-in"`) || !strings.Contains(got, `"consent_plugins": {`) {
+			t.Errorf("%s brand.json = %s", name, got)
+		}
+		if strings.Contains(files[name+"/.cursor-plugin/plugin.json"], "consent") {
+			t.Errorf("%s plugin.json carries consent hooks", name)
+		}
+		for _, script := range []string{"consent.sh", "consent-prompt.sh"} {
+			if files[name+"/hooks/"+script] == "" {
+				t.Errorf("%s lacks hooks/%s", name, script)
+			}
+		}
+	}
+	if readme := files["acme-brain/README.md"]; !strings.Contains(readme, "replies yes (this chat)") || !strings.Contains(readme, "DEMARKUS_MEMORY_CONSENT=on") {
+		t.Errorf("memory README lacks the chat opt-in:\n%s", readme)
+	}
+}
+
+func TestAddCursorConsentHooksNeedsTheGate(t *testing.T) {
+	path := filepath.Join("b", cursorHooksFile)
+	for name, raw := range map[string]string{
+		"not JSON":       `{"hooks": `,
+		"no gate":        `{"hooks": {"stop": []}}`,
+		"two hooks maps": `{"hooks": {"beforeMCPExecution": [{"matcher": "x"}]}, "x": {"hooks": {}}}`,
+	} {
+		out := []artifact{{Path: path, Content: []byte(raw)}}
+		if err := addCursorConsentHooks(out, path, "memory"); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if err := addCursorConsentHooks(nil, path, "memory"); err == nil {
+		t.Error("missing hooks.json: no error")
 	}
 }

@@ -8,7 +8,24 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// Args is tool arguments: an object or JSON text.
+type Args map[string]any
+
+// UnmarshalJSON decodes an object, or a string holding one.
+func (a *Args) UnmarshalJSON(raw []byte) error {
+	var text string
+	if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &text) == nil {
+		if strings.TrimSpace(text) == "" {
+			*a = nil
+			return nil
+		}
+		raw = []byte(text)
+	}
+	return json.Unmarshal(raw, (*map[string]any)(a))
+}
 
 // gate phases of the two Claude Code gate hooks; Cursor has one pre-call hook.
 const (

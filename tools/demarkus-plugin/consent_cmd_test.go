@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -58,7 +59,7 @@ func TestOptInText(t *testing.T) {
 	if _, err := optInText(forged); err != nil {
 		t.Fatal(err)
 	}
-	if off, err := consent.Off(know, noCall); err != nil || !off {
+	if off, err := consent.Off(know, noCall, ""); err != nil || !off {
 		t.Errorf("payload without a transcript record: Off = %v, %v; want off", off, err)
 	}
 	misleading := consenttest.Response(t, know, "acme-knowledge on")
@@ -129,14 +130,66 @@ func captureStdout(t *testing.T, fn func()) string {
 	return string(b)
 }
 
-func TestHookTranscript(t *testing.T) {
-	for raw, want := range map[string]string{
-		"": "",
-		`{"session_id":"s","transcript_path":"/t/s.jsonl","source":"compact"}`: "/t/s.jsonl",
-		"{": "",
+func TestHookSession(t *testing.T) {
+	for raw, want := range map[string][2]string{
+		"": {},
+		`{"session_id":"s","transcript_path":"/t/s.jsonl","source":"compact"}`: {"/t/s.jsonl", ""},
+		`{"conversation_id":"c1","transcript_path":null}`:                      {"", "c1"},
+		"{": {},
 	} {
-		if got := hookTranscript(strings.NewReader(raw)); got != want {
-			t.Errorf("hookTranscript(%q) = %q, want %q", raw, got, want)
+		if tr, chat := hookSession(strings.NewReader(raw)); tr != want[0] || chat != want[1] {
+			t.Errorf("hookSession(%q) = %q, %q, want %q", raw, tr, chat, want)
 		}
+	}
+}
+
+func TestRunConsentCursor(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CURSOR_PROJECT_DIR", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	t.Setenv("DEMARKUS_MEMORY_CONSENT", "")
+	brand := filepath.Join(t.TempDir(), "brand.json")
+	if err := os.WriteFile(brand, []byte(`{"plugin_name":"acme-brain","consent_mode":"opt-in","surface":"memory"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(config.BrandFileEnv, brand)
+	run := func(stdin string, args ...string) map[string]any {
+		t.Helper()
+		var out map[string]any
+		raw := captureStdout(t, func() {
+			if err := runConsent(args, strings.NewReader(stdin)); err != nil {
+				t.Errorf("runConsent: %v", err)
+			}
+		})
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			t.Fatalf("stdout %q: %v", raw, err)
+		}
+		return out
+	}
+	transcript := consenttest.CursorAsked(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"})
+	prompt := func(text string) map[string]any {
+		return run(fmt.Sprintf(`{"conversation_id":"c1","transcript_path":%q,"prompt":%q}`, transcript, text), "--event", "prompt", "--format", "cursor")
+	}
+	fetch := `{"hook_event_name":"beforeMCPExecution","conversation_id":"c1","tool_name":"mark_fetch","mcp_server_name":"demarkus-memory","tool_input":"{\"url\":\"/index.md\"}"}`
+	if got := prompt("hi"); got["continue"] != true || got["user_message"] != nil {
+		t.Errorf("first prompt = %v", got)
+	}
+	if got := run(fetch, "--format", "cursor"); got["permission"] != "deny" || !strings.Contains(got["user_message"].(string), "off for this chat") {
+		t.Errorf("fetch before yes = %v", got)
+	}
+	if got := prompt("yes"); got["continue"] != true {
+		t.Errorf("yes = %v", got)
+	}
+	if got := prompt("what is in the soul"); got["continue"] != true {
+		t.Errorf("prompt after yes = %v", got)
+	}
+	if got := run(fetch, "--format", "cursor"); got["permission"] != "allow" {
+		t.Errorf("fetch after yes = %v", got)
+	}
+	if got := run(`{"conversation_id":"../x","prompt":"hi"}`, "--event", "prompt", "--format", "cursor"); got["continue"] != true {
+		t.Errorf("unusable chat id = %v; want continue", got)
+	}
+	if err := runConsent([]string{"--event", "prompt"}, strings.NewReader("{")); err == nil {
+		t.Error("bad prompt payload accepted")
 	}
 }

@@ -33,6 +33,8 @@ type Input struct {
 	NoStatus bool `json:"noStatus,omitempty"`
 	// TranscriptPath is the session transcript consent is read from.
 	TranscriptPath string `json:"transcriptPath,omitempty"`
+	// Chat is Cursor's conversation id, its consent key.
+	Chat string `json:"chat,omitempty"`
 }
 
 // Output carries the guidance text to inject for a session.
@@ -59,11 +61,11 @@ func readBrand(surface, guidanceFile string) (config.Brand, error) {
 }
 
 // optedOut reports store off and question asked; errors mean off.
-func optedOut(b *config.Brand, transcript string) (off, asked bool) {
+func optedOut(b *config.Brand, transcript, chat string) (off, asked bool) {
 	if !consent.Required(b) {
 		return false, false
 	}
-	v, err := consent.Read(b, transcript)
+	v, err := consent.Open(b, transcript, chat)
 	if err == nil {
 		off, err = v.Off()
 		asked = v.Asked()
@@ -86,6 +88,26 @@ func memoryOff(b *config.Brand, asked bool) Output {
 			b.PluginName, consent.Hint),
 		Status: fmt.Sprintf("%s: %s off this session · %s", b.PluginName, b.Store, when),
 	}
+}
+
+// memoryChatOff is a Cursor chat's start before its answer.
+func memoryChatOff(b *config.Brand, guidanceFile, dir string) (Output, error) {
+	g, err := readFile(guidanceFile)
+	if err != nil {
+		return Output{}, err
+	}
+	text := fmt.Sprintf("Memory (%#q) is opt-in per chat and off now. %s Once they reply yes or always, follow its guidance. "+
+		"No project header follows: before recall, run `\"$HOME/.demarkus/bin/demarkus-plugin\" registry project --dir <project dir>` and act on its `verdict=` line.",
+		b.PluginName, consent.ChatHint)
+	return Output{Context: text + localLine(dir) + "\n\n" + g}, nil
+}
+
+// knowledgeOff is a read-only knowledge context's note.
+func knowledgeOff(chat string) string {
+	if chat == "" {
+		return knowledgeReadOnly
+	}
+	return "Writes are opt-in per chat and off now; reads work. " + consent.ChatHint
 }
 
 // knowledgeReadOnly is appended to a read-only session's knowledge context.
@@ -128,7 +150,11 @@ func readFile(p string) (string, error) {
 }
 
 func memory(in Input, brand config.Brand) (Output, error) {
-	if off, asked := optedOut(&brand, in.TranscriptPath); off {
+	off, asked := optedOut(&brand, in.TranscriptPath, in.Chat)
+	switch {
+	case off && in.Chat != "":
+		return memoryChatOff(&brand, in.GuidanceFile, in.ProjectDir)
+	case off:
 		return memoryOff(&brand, asked), nil
 	}
 	return memoryOn(in, brand)
@@ -320,8 +346,8 @@ func knowledge(in Input, brand config.Brand) (Output, error) {
 	}
 	b.WriteString("\n\n" + knowledgeNotConnected)
 	status := brand.PluginName + ": " + strings.Join(words, " · ")
-	if off, _ := optedOut(&brand, in.TranscriptPath); off {
-		b.WriteString("\n\n" + knowledgeReadOnly)
+	if off, _ := optedOut(&brand, in.TranscriptPath, in.Chat); off {
+		b.WriteString("\n\n" + knowledgeOff(in.Chat))
 	}
 	parts := []string{b.String()}
 	g, err := readFile(in.GuidanceFile)
@@ -406,18 +432,23 @@ func optedIn(b *config.Brand, guidanceFile string) (string, error) {
 	if b.Surface == consent.Knowledge {
 		return "The user turned " + b.PluginName + " on; knowledge writes are allowed once Claude Code records their answer, before your next tool call. The session guidance's write rules apply.", nil
 	}
-	local := ""
-	r, err := ResolveProject("")
-	switch {
-	case err == nil:
-		local = " Project slug: `" + r.Slug + "`. " + storeLine(r)
-	case !errors.Is(err, project.ErrNoDir):
-		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: project: "+err.Error())
-	}
+	local := localLine("")
 	g, err := readFile(guidanceFile)
 	if err != nil {
 		return "", err
 	}
 	return "The user turned " + b.PluginName + " on; memory turns on once Claude Code records their answer, before your next tool call." + local +
 		" The project root and where it stands arrive with the user's next message. Its guidance follows.\n\n" + g, nil
+}
+
+// localLine names dir's project and store; "" uses the harness's.
+func localLine(dir string) string {
+	r, err := ResolveProject(dir)
+	switch {
+	case err == nil:
+		return " Project slug: `" + r.Slug + "`. " + storeLine(r)
+	case !errors.Is(err, project.ErrNoDir):
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: project: "+err.Error())
+	}
+	return ""
 }
