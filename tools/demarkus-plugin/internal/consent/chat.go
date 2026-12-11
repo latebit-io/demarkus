@@ -33,9 +33,9 @@ const (
 
 // chatRecord is one chat's consent, shared by sibling plugins.
 type chatRecord struct {
-	States  map[string]string `json:"states,omitempty"`  // on or off
-	Asked   map[string]string `json:"asked,omitempty"`   // generation whose refusal asked
-	Unsaved map[string]bool   `json:"unsaved,omitempty"` // always answers whose project save failed
+	States map[string]string `json:"states,omitempty"` // on or off
+	Asked  map[string]string `json:"asked,omitempty"`  // generation whose refusal asked
+	Always map[string]bool   `json:"always,omitempty"` // always answers not yet told
 }
 
 // chatPath is chat id's record under ~/.demarkus.
@@ -144,7 +144,14 @@ func Prompt(b *config.Brand, p *ChatPrompt) error {
 	if err != nil || !recorded {
 		return err
 	}
-	return saveAnswer(p.Chat, s, word)
+	err = saveSetting(s, word != replyNo, word == replyAlways)
+	switch {
+	case err != nil && word == replyAlways:
+		return fmt.Errorf("consent: %s %w: %w", s, ErrChatOnly, err)
+	case err != nil:
+		logf("%s project setting not saved: %v", s, err)
+	}
+	return nil
 }
 
 // replyWord is prompt's reply word, quotes trimmed, or "".
@@ -157,77 +164,60 @@ func replyWord(prompt string) string {
 	return ""
 }
 
-// answer records word for s; marks an always unsaved.
+// answer records word for s; marks an always untold.
 func (r *chatRecord) answer(s, word string) {
 	r.States[s] = chatOff
 	if word != replyNo {
 		r.States[s] = chatOn
 	}
 	if word == replyAlways {
-		if r.Unsaved == nil {
-			r.Unsaved = map[string]bool{}
+		if r.Always == nil {
+			r.Always = map[string]bool{}
 		}
-		r.Unsaved[s] = true
+		r.Always[s] = true
 	}
-}
-
-// saveAnswer saves word's project setting; a saved always clears unsaved.
-func saveAnswer(chat, s, word string) error {
-	err := saveSetting(s, word != replyNo, word == replyAlways)
-	switch {
-	case err != nil && word == replyAlways:
-		return fmt.Errorf("consent: %s %w: %w", s, ErrChatOnly, err)
-	case err != nil:
-		logf("%s project setting not saved: %v", s, err)
-		return nil
-	case word != replyAlways:
-		return nil
-	}
-	if err := withChat(chat, func(r *chatRecord) (bool, error) {
-		delete(r.Unsaved, s)
-		return true, nil
-	}); err != nil {
-		logf("%s unsaved mark not cleared: %v", s, err)
-	}
-	return nil
 }
 
 // ErrChatOnly marks an always saved for its chat only.
 var ErrChatOnly = errors.New("always is on for this chat only")
 
-// UnsavedAlways returns an unsaved always's notice once; uncleared errors.
-func (v *View) UnsavedAlways() (string, error) {
+// Notice returns an always answer's notice once; uncleared, off errors.
+func (v *View) Notice() (string, error) {
 	s := v.b.Surface
-	if v.rec == nil || !v.rec.Unsaved[s] {
+	if v.rec == nil || !v.rec.Always[s] {
 		return "", nil
 	}
-	on, err := always(s)
+	env := override(s)
+	saved, err := switchOn(s)
 	if err != nil {
-		logf("%s always unchecked: %v", s, err)
+		logf("%s switch unread: %v", s, err)
 	}
+	on := env == "" && saved || env != "" && config.IsOn(os.Getenv(env))
 	told := false
 	err = withChat(v.chat, func(r *chatRecord) (bool, error) {
-		told = r.Unsaved[s]
-		delete(r.Unsaved, s)
+		told = r.Always[s]
+		delete(r.Always, s)
 		return told, nil
 	})
+	o := alwaysUnsaved
 	switch {
-	case err != nil && !on:
-		return "", fmt.Errorf("%s: %w", unclearedAlways, err)
-	case err != nil:
-		logf("%s unsaved mark not cleared: %v", s, err)
-	}
-	if !told || on {
+	case err != nil && on:
+		logf("%s notice not cleared: %v", s, err)
 		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("%s: %w", unclearedAlways, err)
+	case !told || on && env != "":
+		return "", nil
+	case saved && env != "":
+		o = alwaysOverridden
+	case saved:
+		o = alwaysSaved
 	}
-	return unsavedAlways, nil
+	return alwaysNote(v.b, o, true), nil
 }
 
-// unclearedAlways refuses calls while the unsaved mark stays.
-const unclearedAlways = "the user's always was not saved for this project (on for this chat only; a new chat asks again), and its notice could not be cleared, so calls stay refused until ~/.demarkus/consent is writable again. Tell the user"
-
-// unsavedAlways tells the agent an always covers this chat only.
-const unsavedAlways = "the user's always was not saved for this project: it is on for this chat only, and a new chat asks again. Tell the user, then retry the call."
+// unclearedAlways refuses calls while the unsaved notice stays.
+const unclearedAlways = "the user's always was not saved (on for this chat only; a new chat asks again), and its notice could not be cleared, so calls stay refused until ~/.demarkus/consent is writable again. Tell the user"
 
 // transcriptTail bounds how much transcript a prompt reads.
 const transcriptTail = 512 << 10
@@ -374,13 +364,13 @@ var chatText = map[string]string{
 func ChatQuestion(b *config.Brand, s string) string {
 	name := family(b)[s]
 	return name + " opt-in: may " + name + " " + chatText[s] +
-		` in this chat? Reply "yes" (this chat), "always" (this project, every chat) or "no".`
+		` in this chat? Reply "yes" (this chat), "always" (every chat, every project) or "no".`
 }
 
 // chatAdvice is a chat refusal's advice; the first one asks.
 func (v *View) chatAdvice(generation string) string {
 	if !v.firstAsk(generation) {
-		return askedOnce
+		return askedChat
 	}
 	return "Ask the user exactly this, alone in your message, then stop and wait: " + ChatQuestion(v.b, v.b.Surface) +
 		" Retry only after they reply yes or always. Only that exact question takes a reply: never offer one in other words or ask again in this chat."
@@ -436,26 +426,16 @@ func (v *View) delivered() bool {
 	return false
 }
 
-// askedOnce follows a refusal once the chat was asked.
-const askedOnce = "The user was already asked in this chat: continue without it and tell them a new chat asks again; never ask again, offer a reply or work around it."
-
-// saveSetting saves name's project setting; no project: nil unless always.
+// saveSetting saves name's switch or project setting; no project: nil.
 func saveSetting(name string, on, always bool) error {
-	slug, err := projectSlug()
-	if errors.Is(err, project.ErrNoDir) && !always {
+	err := locked(name, &pending{Always: always}, func(t target, st settingState) error { return write(t, st, on) })
+	if errors.Is(err, project.ErrNoDir) {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	return lockSetting(name, slug, func() error {
-		st, err := current(name, slug)
-		if err != nil {
-			return err
-		}
-		return save(name, &pending{Project: slug, Epoch: st.Epoch, On: on, Always: always})
-	})
+	return err
 }
 
-// ChatHint is a Cursor chat's opt-in rule for session guidance.
-const ChatHint = "The first refused call carries the question to ask: ask it once, alone in your message, then stop and wait. After that, a refusal means continue without it; never ask again or work around it."
+// ChatHint is a Cursor chat's opt-in rule.
+const ChatHint = "The first refused call carries the question to ask: ask it once, alone in your message, then stop and wait. " +
+	"After that, a refusal means continue without it; never ask again or work around it. " +
+	`If the user asks never to be asked: they reply "always" to the question, which turns it on in every chat and project.`

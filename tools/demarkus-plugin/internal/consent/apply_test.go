@@ -25,6 +25,11 @@ func inProject(t *testing.T, home, slug string) string {
 	return filepath.Join(home, ".demarkus", "consent", Memory, slug)
 }
 
+// everyFile is surface's every-project switch under home.
+func everyFile(home, surface string) string {
+	return filepath.Join(home, ".demarkus", everywhereTarget(surface).setting)
+}
+
 func readSetting(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -150,15 +155,15 @@ func TestApplySavesSettings(t *testing.T) {
 	}
 	answer(t, &memoryBrand, "a3", "acme-brain on, Always on")
 	answer(t, &memoryBrand, "a4", "Not now")
-	if got := readSetting(t, file); got != settingAlways {
-		t.Errorf("setting after Always on, then Not now = %q, want always", got)
+	if got := readSetting(t, everyFile(home, Memory)); got != settingOn {
+		t.Errorf("switch after Always on, then Not now = %q, want on", got)
 	}
 	if on, _ := always(Memory); !on {
-		t.Error("always-on project: memory not on")
+		t.Error("after Always on: memory not on")
 	}
 	inProject(t, home, "other-app")
-	if on, _ := always(Memory); on {
-		t.Error("always-on leaked into another project")
+	if on, _ := always(Memory); !on {
+		t.Error("Always on missed another project")
 	}
 }
 
@@ -169,8 +174,8 @@ func TestKnowledgeAlwaysOn(t *testing.T) {
 	if on, _ := answer(t, &knowledgeBrand, "k1", "acme-knowledge on, Always on"); !on {
 		t.Fatal("Apply(acme-knowledge on) = off")
 	}
-	if got := readSetting(t, filepath.Join(home, ".demarkus", "consent", Knowledge, "acme-app")); got != settingAlways {
-		t.Errorf("knowledge setting = %q, want always", got)
+	if got := readSetting(t, everyFile(home, Knowledge)); got != settingOn {
+		t.Errorf("knowledge switch = %q, want on", got)
 	}
 	if on, _ := always(Knowledge); !on {
 		t.Error("knowledge not always on")
@@ -183,7 +188,8 @@ func TestKnowledgeAlwaysOn(t *testing.T) {
 // A queued answer waits for the user's recorded answer.
 func TestApplyQueuesUntilUserRecord(t *testing.T) {
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
 	labels := "acme-brain on, Always on"
 	in := exact()
 	for name, line := range map[string]string{
@@ -244,13 +250,14 @@ func TestSettleFromOtherSession(t *testing.T) {
 	}
 }
 
-// Deleting the setting withdraws always-on for good.
+// Deleting the switch withdraws Always on for good.
 func TestAlwaysOnWithdrawn(t *testing.T) {
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
 	_, path := answer(t, &memoryBrand, "a1", "acme-brain on, Always on")
-	if got := readSetting(t, file); got != settingAlways {
-		t.Fatalf("setting = %q, want always", got)
+	if got := readSetting(t, file); got != settingOn {
+		t.Fatalf("switch = %q, want on", got)
 	}
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
@@ -265,8 +272,12 @@ func TestAlwaysOnWithdrawn(t *testing.T) {
 		t.Errorf("next session: Off = %v, %v; want off", off, err)
 	}
 	answer(t, &memoryBrand, "a2", "acme-brain on")
+	if got := readSetting(t, file); got != "" {
+		t.Errorf("a session answer after withdrawal saved the switch %q", got)
+	}
+	answer(t, &memoryBrand, "a2b", "acme-brain on, Always on")
 	if got := readSetting(t, file); got != settingOn {
-		t.Errorf("answer after withdrawal saved %q, want on", got)
+		t.Errorf("Always on after withdrawal saved %q, want on", got)
 	}
 	// An answer queued before the deletion stays unsaved.
 	labels := "acme-brain on, Always on"
@@ -286,7 +297,7 @@ func TestAlwaysOnWithdrawn(t *testing.T) {
 	if q := queued(t, &memoryBrand); len(q) != 0 {
 		t.Errorf("withdrawn answer still queued %v", q)
 	}
-	// Withdrawn always stays withdrawn after a newer save.
+	// Withdrawn always stays withdrawn after a user edit.
 	answer(t, &memoryBrand, "a4", "acme-brain on, Always on")
 	queuedAt = transcript(t, askLine(t, "a5", in))
 	if _, _, err := Apply(&memoryBrand, queuedAt, "a5", respond(in, labels)); err != nil {
@@ -295,31 +306,42 @@ func TestAlwaysOnWithdrawn(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	answer(t, &memoryBrand, "a6", "acme-brain on")
+	if err := os.WriteFile(file, []byte(settingOff+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	appendLine(t, queuedAt, answerLine(t, "a5", "user_temporary", in, map[string]any{question: labels}))
 	settleNow(t, &memoryBrand, queuedAt)
-	if got := readSetting(t, file); got != settingOn {
-		t.Errorf("answer queued before withdrawal, then a newer save: %q, want on", got)
+	if got := readSetting(t, file); got != settingOff {
+		t.Errorf("answer queued before withdrawal, then a user edit: %q, want off kept", got)
 	}
 }
 
 // Always on alone turns every store on for good.
 func TestAlwaysAloneTurnsAllOn(t *testing.T) {
 	home := isolate(t)
-	files := map[*config.Brand]string{
-		&memoryBrand:    inProject(t, home, "acme-app"),
-		&knowledgeBrand: filepath.Join(home, ".demarkus", "consent", Knowledge, "acme-app"),
-	}
-	for b, file := range files {
+	inProject(t, home, "acme-app")
+	for _, b := range []*config.Brand{&memoryBrand, &knowledgeBrand} {
 		if on, _ := answer(t, b, "a1", "Always on"); !on {
 			t.Errorf("%s: Always on alone left the store off", b.Surface)
 		}
-		if got := readSetting(t, file); got != settingAlways {
-			t.Errorf("%s: setting = %q, want always", b.Surface, got)
+		if got := readSetting(t, everyFile(home, b.Surface)); got != settingOn {
+			t.Errorf("%s: switch = %q, want on", b.Surface, got)
 		}
 		if off, err := Off(b, transcript(t), ""); err != nil || off {
 			t.Errorf("%s: next session Off = %v, %v; want on", b.Surface, off, err)
 		}
+	}
+}
+
+// Always on with one box ticked turns all stores on.
+func TestAlwaysCoversUntickedStore(t *testing.T) {
+	home := isolate(t)
+	fam := familyBrand
+	if on, _ := answer(t, &fam, "k1", "acme-brain on, Always on"); !on {
+		t.Error("Always on left the unticked knowledge store off")
+	}
+	if got := readSetting(t, everyFile(home, Knowledge)); got != settingOn {
+		t.Errorf("knowledge switch = %q, want on", got)
 	}
 }
 
@@ -362,7 +384,8 @@ func pendingAnswer(t *testing.T, id, labels string) (record func()) {
 // Withdrawal drops grants queued before it, whatever the setting holds.
 func TestWithdrawalDropsEarlierGrants(t *testing.T) {
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
 	recordA := pendingAnswer(t, "a1", "acme-brain on, Always on")
 	answer(t, &memoryBrand, "b1", "acme-brain on, Always on")
 	if err := os.Remove(file); err != nil {
@@ -378,15 +401,20 @@ func TestWithdrawalDropsEarlierGrants(t *testing.T) {
 	if off, err := Off(&memoryBrand, transcript(t), ""); err != nil || !off {
 		t.Errorf("next session: Off = %v, %v; want off", off, err)
 	}
-	// Without a withdrawal, a later save keeps the earlier grant.
+	// A plain answer keeps an earlier queued grant.
 	recordA = pendingAnswer(t, "a2", "acme-brain on, Always on")
 	answer(t, &memoryBrand, "b2", "Not now")
-	if got := readSetting(t, file); got != settingOff {
-		t.Fatalf("setting = %q, want off", got)
-	}
 	recordA()
-	if got := readSetting(t, file); got != settingAlways {
-		t.Errorf("earlier grant, no withdrawal: %q, want always", got)
+	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != settingOn || len(q) != 0 {
+		t.Errorf("earlier grant, then Not now: %q, queued %v; want on, saved", got, q)
+	}
+	// Always on after a hand-written off saves on.
+	if err := os.WriteFile(file, []byte(settingOff+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answer(t, &memoryBrand, "b3", "acme-brain on, Always on")
+	if got := readSetting(t, file); got != settingOn {
+		t.Errorf("Always on after a hand-written off: %q, want on", got)
 	}
 	// Lost setting state drops queued grants.
 	if err := os.Remove(file); err != nil {
@@ -420,20 +448,20 @@ func failWrite(t *testing.T, bad func(file, value string) bool) (restore func())
 // A failed setting or state write never splits them.
 func TestSaveSurvivesFailedWrites(t *testing.T) {
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
-	stateRel := stateFile(Memory, "acme-app")
-	settingRel := settingFile(Memory, "acme-app")
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
+	stateRel, settingRel := everywhereTarget(Memory).state, everywhereTarget(Memory).setting
 	// A failed state write saves nothing and keeps the answer.
 	recordA := pendingAnswer(t, "a1", "acme-brain on, Always on")
 	restore := failWrite(t, func(f, _ string) bool { return f == stateRel })
-	pendingAnswer(t, "b1", "Not now")()
+	pendingAnswer(t, "b1", "acme-brain on, Always on")()
 	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != "" || len(q) != 2 {
 		t.Fatalf("failed state write: setting %q, queued %v; want none, both kept", got, q)
 	}
 	restore()
 	recordA()
-	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != settingAlways || len(q) != 0 {
-		t.Errorf("after recovery: setting %q, queued %v; want always, none", got, q)
+	if got, q := readSetting(t, file), queued(t, &memoryBrand); got != settingOn || len(q) != 0 {
+		t.Errorf("after recovery: switch %q, queued %v; want on, none", got, q)
 	}
 	// A failed setting write rolls the state back.
 	if err := os.Remove(file); err != nil {
@@ -448,8 +476,8 @@ func TestSaveSurvivesFailedWrites(t *testing.T) {
 	}
 	restore()
 	settleNow(t, &memoryBrand, transcript(t))
-	if got := readSetting(t, file); got != settingAlways {
-		t.Fatalf("retried save = %q, want always", got)
+	if got := readSetting(t, file); got != settingOn {
+		t.Fatalf("retried save = %q, want on", got)
 	}
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
@@ -477,7 +505,8 @@ func TestSaveSurvivesFailedWrites(t *testing.T) {
 // A recorded answer older than a day is dropped unsaved.
 func TestSettleDropsExpiredAnswer(t *testing.T) {
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
 	in := exact()
 	labels := "acme-brain on, Always on"
 	path := transcript(t, askLine(t, "a1", in))
@@ -535,7 +564,8 @@ func TestApplyNeedsTrustedResponse(t *testing.T) {
 // A queued answer needs the exact call answered.
 func TestSettleNeedsTrustedCall(t *testing.T) {
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
 	labels := "acme-brain on, Always on"
 	yes := map[string]any{question: labels}
 	with := func(edit func(m map[string]any)) map[string]any {
@@ -577,10 +607,11 @@ func TestSettleNeedsTrustedCall(t *testing.T) {
 	}
 }
 
-// Concurrent saves keep always-on; a settled record saves nothing again.
+// Concurrent saves settle every record into both targets.
 func TestRememberLocked(t *testing.T) {
 	home := isolate(t)
 	file := inProject(t, home, "acme-app")
+	every := everyFile(home, Memory)
 	if err := remember(&memoryBrand, "gone", &pending{Project: "acme-app", On: true}); err != nil || readSetting(t, file) != "" {
 		t.Fatalf("missing record: err %v, saved %q", err, readSetting(t, file))
 	}
@@ -588,11 +619,14 @@ func TestRememberLocked(t *testing.T) {
 		if err := os.RemoveAll(filepath.Dir(file)); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.RemoveAll(every); err != nil {
+			t.Fatal(err)
+		}
 		var wg sync.WaitGroup
 		errs := make(chan error, 8)
 		for i := range 8 {
 			id := "r" + strconv.Itoa(i)
-			p := pending{On: i%2 == 0, Always: i == 3}
+			p := pending{On: i%2 == 0 || i == 3, Always: i == 3}
 			if err := queue(&memoryBrand, id, &p); err != nil {
 				t.Fatal(err)
 			}
@@ -605,8 +639,8 @@ func TestRememberLocked(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if got := readSetting(t, file); got != settingAlways {
-			t.Fatalf("setting = %q, want always", got)
+		if got, sw := readSetting(t, file), readSetting(t, every); got == "" || sw != settingOn {
+			t.Fatalf("setting %q, switch %q; want saved, on", got, sw)
 		}
 		if q := queued(t, &memoryBrand); len(q) != 0 {
 			t.Fatalf("records left %v", q)
@@ -620,8 +654,9 @@ func TestRememberNeedsClaim(t *testing.T) {
 		t.Skip("root writes every directory")
 	}
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
-	p := pending{Project: "acme-app", On: true, Always: true}
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
+	p := pending{On: true, Always: true}
 	if err := store(&memoryBrand, "r1", &p); err != nil {
 		t.Fatal(err)
 	}
@@ -704,7 +739,8 @@ func TestSettleDropsUnreadableTranscript(t *testing.T) {
 // A failed save keeps the answer for a later hook.
 func TestSettleKeepsFailedSave(t *testing.T) {
 	home := isolate(t)
-	file := inProject(t, home, "acme-app")
+	inProject(t, home, "acme-app")
+	file := everyFile(home, Memory)
 	labels := "acme-brain on, Always on"
 	in := exact()
 	path := transcript(t, askLine(t, "a1", in))
@@ -743,31 +779,109 @@ func TestSettleKeepsFailedSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleNow(t, &memoryBrand, path)
-	if got := readSetting(t, file); got != settingAlways {
-		t.Errorf("retried save = %q, want always", got)
+	if got := readSetting(t, file); got != settingOn {
+		t.Errorf("retried save = %q, want on", got)
 	}
 	if q := queued(t, &memoryBrand); len(q) != 0 {
 		t.Errorf("saved answer still queued %v", q)
 	}
 }
 
-// Apply reports Always on it could not queue.
-func TestApplyReportsUnsavedAlways(t *testing.T) {
+// Always on outside a project saves the switch.
+func TestAlwaysWithoutProject(t *testing.T) {
+	home := isolate(t)
+	if on, _ := answer(t, &memoryBrand, "a1", "acme-brain on, Always on"); !on {
+		t.Fatal("Always on outside a project left memory off")
+	}
+	if got := readSetting(t, everyFile(home, Memory)); got != settingOn {
+		t.Errorf("switch = %q, want on", got)
+	}
+}
+
+// Settle saves recorded answers from their own transcripts.
+func TestSettle(t *testing.T) {
+	home := isolate(t)
+	labels := "acme-brain on, Always on"
+	in := exact()
+	path := transcript(t, askLine(t, "a1", in))
+	if _, _, err := Apply(&memoryBrand, path, "a1", respond(in, labels)); err != nil {
+		t.Fatal(err)
+	}
+	if warn := Settle(&memoryBrand); warn != "" {
+		t.Errorf("unrecorded answer warned: %q", warn)
+	}
+	if got := readSetting(t, everyFile(home, Memory)); got != "" {
+		t.Fatalf("saved before the record: %q", got)
+	}
+	appendLine(t, path, answerLine(t, "a1", "user_temporary", in, map[string]any{question: labels}))
+	restore := failWrite(t, func(f, _ string) bool { return f == everywhereTarget(Memory).setting })
+	want := "⚠️ acme-brain Always on is not saved (kept: injected write failure): retried each turn for a day; until saved, new sessions ask again."
+	if warn := Settle(&memoryBrand); warn != want {
+		t.Errorf("failed save: warning %q; want %q", warn, want)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 1 {
+		t.Errorf("failed save queued %v; want it kept", q)
+	}
+	restore()
+	if warn := Settle(&memoryBrand); warn != "" {
+		t.Errorf("retried save warned: %q", warn)
+	}
+	if got, q := readSetting(t, everyFile(home, Memory)), queued(t, &memoryBrand); got != settingOn || len(q) != 0 {
+		t.Errorf("after the record: switch %q, queued %v; want on, none", got, q)
+	}
+}
+
+// A failed project save is logged, not warned.
+func TestSettlePlainFailureQuiet(t *testing.T) {
 	home := isolate(t)
 	inProject(t, home, "acme-app")
-	blocker := filepath.Join(home, ".demarkus", "consent", "pending")
-	if err := os.MkdirAll(filepath.Dir(blocker), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil { // a file blocks the queue
-		t.Fatal(err)
-	}
 	in := exact()
-	for labels, want := range map[string]bool{"acme-brain on, Always on": true, "acme-brain on": false} {
-		on, unsaved, err := Apply(&memoryBrand, transcript(t), "a1", respond(in, labels))
-		if err != nil || !on || unsaved != want {
-			t.Errorf("%s: Apply = on %v, unsaved %v, %v; want on, unsaved %v", labels, on, unsaved, err, want)
-		}
+	path := transcript(t, askLine(t, "a1", in))
+	if _, _, err := Apply(&memoryBrand, path, "a1", respond(in, "acme-brain on")); err != nil {
+		t.Fatal(err)
+	}
+	appendLine(t, path, answerLine(t, "a1", "user_temporary", in, map[string]any{question: "acme-brain on"}))
+	failWrite(t, func(f, _ string) bool { return f == projectTarget(Memory, "acme-app").setting })
+	if warn := Settle(&memoryBrand); warn != "" {
+		t.Errorf("plain answer warned: %q", warn)
+	}
+	if q := queued(t, &memoryBrand); len(q) != 1 {
+		t.Errorf("failed plain save queued %v; want it kept", q)
+	}
+}
+
+// Apply's note says what Always on did.
+func TestApplyAlwaysNote(t *testing.T) {
+	in := exact()
+	for name, c := range map[string]struct {
+		labels, env string
+		blocked     bool
+		want        saving
+	}{
+		"saved":               {"acme-brain on, Always on", "", false, alwaysSaved},
+		"plain":               {"acme-brain on", "", false, alwaysNone},
+		"unsaved":             {"acme-brain on, Always on", "", true, alwaysUnsaved},
+		"plain, unqueued":     {"acme-brain on", "", true, alwaysNone},
+		"overridden":          {"acme-brain on, Always on", "off", false, alwaysOverridden},
+		"overridden, blocked": {"acme-brain on, Always on", "off", true, alwaysUnsaved},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := isolate(t)
+			inProject(t, home, "acme-app")
+			t.Setenv("DEMARKUS_MEMORY_CONSENT", c.env)
+			if c.blocked {
+				if err := config.SetKnob(filepath.Join("consent", "pending"), ""); err != nil { // a file blocks the queue
+					t.Fatal(err)
+				}
+			}
+			on, note, err := Apply(&memoryBrand, transcript(t, askLine(t, "a1", in)), "a1", respond(in, c.labels))
+			if want := alwaysNote(&memoryBrand, c.want, false); err != nil || !on || note != want {
+				t.Errorf("Apply = %v, %q, %v; want on, %q", on, note, err, want)
+			}
+		})
+	}
+	if got := alwaysNote(&memoryBrand, alwaysSaved, false); !strings.Contains(got, "acme-brain is on in every session and project now. "+undo(Memory)) {
+		t.Errorf("saved note = %q", got)
 	}
 }
 
@@ -779,5 +893,8 @@ func TestEnvOffOverrides(t *testing.T) {
 	t.Setenv("DEMARKUS_MEMORY_CONSENT", "off")
 	if on, err := always(Memory); err != nil || on {
 		t.Errorf("env off: always = %v, %v; want off", on, err)
+	}
+	if note, err := EverywhereNote(&memoryBrand); err != nil || note != "" {
+		t.Errorf("env off: EverywhereNote = %q, %v; want none", note, err)
 	}
 }

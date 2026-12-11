@@ -400,31 +400,52 @@ func addConsentHook(raw []byte, surface string) ([]byte, error) {
 	for _, h := range []struct{ event, matcher, script string }{
 		{"PreToolUse", matcher, "consent-pre.sh"},
 		{"PostToolUse", "AskUserQuestion", "consent-post.sh"},
+		{"Stop", "", "consent-stop.sh"},
 	} {
-		open := `"` + h.event + `": [`
-		if strings.Count(text, open) != 1 {
-			return nil, fmt.Errorf("want one %s list", h.event)
-		}
-		quoted, err := json.Marshal(h.matcher)
+		entry, err := hookEntry(h.matcher, h.script)
 		if err != nil {
 			return nil, err
 		}
-		text = strings.Replace(text, open, open+`
-      {
-        "matcher": `+string(quoted)+`,
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/`+h.script+`",
-            "timeout": 20
-          }
-        ]
-      },`, 1)
+		open := `"` + h.event + `": [`
+		switch n := strings.Count(text, open); {
+		case n == 1:
+			text = strings.Replace(text, open, open+entry+",", 1)
+		case n == 0 && h.event == "Stop" && strings.Count(text, hooksOpen) == 1:
+			text = strings.Replace(text, hooksOpen, hooksOpen+"\n    "+open+entry+"\n    ],", 1)
+		default:
+			return nil, fmt.Errorf("want one %s list", h.event)
+		}
 	}
 	if err := json.Unmarshal([]byte(text), &doc); err != nil {
 		return nil, fmt.Errorf("consent hooks: %w", err)
 	}
 	return []byte(text), nil
+}
+
+// hooksOpen opens a Claude manifest's hook events.
+const hooksOpen = `"hooks": {`
+
+// hookEntry is a hook list entry running hooks/script.
+func hookEntry(matcher, script string) (string, error) {
+	m := ""
+	if matcher != "" {
+		quoted, err := json.Marshal(matcher)
+		if err != nil {
+			return "", err
+		}
+		m = `
+        "matcher": ` + string(quoted) + `,`
+	}
+	return `
+      {` + m + `
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/` + script + `",
+            "timeout": 20
+          }
+        ]
+      }`, nil
 }
 
 // cursorHooksFile is a Cursor plugin's hook manifest.
@@ -719,17 +740,17 @@ func consentReadme(b *brand, base *target) string {
 	if base.Harness == "cursor" {
 		return fmt.Sprintf(`
 Opt-in: in every chat %s until the user turns it on. The first
-refused call asks; the user replies yes (this chat), always (this
-project's later chats too) or no. A no holds for the chat.
-DEMARKUS_%s_CONSENT=on, or "on" in ~/.demarkus/plugin-%s.consent,
-turns it on for every chat.
-`, state, knob, strings.ToLower(knob))
+refused call asks; the user replies yes (this chat), always (every
+chat, every project) or no. A no holds for the chat. Always writes
+"on" to ~/.demarkus/plugin-%s.consent; delete it to be asked
+again. DEMARKUS_%s_CONSENT=on also turns it on everywhere.
+`, state, strings.ToLower(knob), knob)
 	}
 	return fmt.Sprintf(`
 Opt-in: at the start of every session %s. On the first
 message the agent asks what to turn on, in Claude Code's question
-dialog; Always on keeps it on in that project's later sessions.
-DEMARKUS_%s_CONSENT=on, or "on" in ~/.demarkus/plugin-%s.consent,
-turns it on for every session.
-`, state, knob, strings.ToLower(knob))
+dialog. Always on keeps it on in every session, in every project,
+by writing "on" to ~/.demarkus/plugin-%s.consent; delete it to be
+asked again. DEMARKUS_%s_CONSENT=on also turns it on everywhere.
+`, state, strings.ToLower(knob), knob)
 }

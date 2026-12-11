@@ -81,11 +81,11 @@ func optedOut(b *config.Brand, transcript, chat string) (off, asked bool) {
 func memoryOff(b *config.Brand, asked bool) Output {
 	when := "asked on your first message"
 	if asked {
-		when = "asked again when needed"
+		when = "a new session asks again"
 	}
 	return Output{
-		Context: fmt.Sprintf("Memory (%#q) is off this session (opt-in): no `mark_*` calls to it, nothing recorded. A refused call carries the opt-in question: ask it, never work around it. %s Its guidance arrives then.",
-			b.PluginName, consent.Hint),
+		Context: fmt.Sprintf("Memory (%#q) is off this session (opt-in): no `mark_*` calls to it, nothing recorded; its guidance arrives once it is on. %s",
+			b.PluginName, consent.SessionHint),
 		Status: fmt.Sprintf("%s: %s off this session · %s", b.PluginName, b.Store, when),
 	}
 }
@@ -96,7 +96,7 @@ func memoryChatOff(b *config.Brand, guidanceFile, dir string) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
-	text := fmt.Sprintf("Memory (%#q) is opt-in per chat and off now. %s Once they reply yes or always, follow its guidance. "+
+	text := fmt.Sprintf("Memory (%#q) is opt-in per chat and off now; once the user replies yes or always, follow its guidance below. %s "+
 		"No project header follows: before recall, run `\"$HOME/.demarkus/bin/demarkus-plugin\" registry project --dir <project dir>` and act on its `verdict=` line.",
 		b.PluginName, consent.ChatHint)
 	return Output{Context: text + localLine(dir) + "\n\n" + g}, nil
@@ -112,7 +112,7 @@ func knowledgeOff(chat string) string {
 
 // knowledgeReadOnly is appended to a read-only session's knowledge context.
 const knowledgeReadOnly = "Writes are off this session (opt-in): reads work; publish, append, archive and applied curate or promote are refused. " +
-	"A refused write carries the opt-in question: ask it, never work around it. " + consent.Hint
+	consent.SessionHint
 
 // memoryOfferText follows the plugin name on the status line, never in agent
 // context: raised by the agent, it landed inside unrelated replies.
@@ -157,7 +157,23 @@ func memory(in Input, brand config.Brand) (Output, error) {
 	case off:
 		return memoryOff(&brand, asked), nil
 	}
-	return memoryOn(in, brand)
+	out, err := memoryOn(in, brand)
+	if err != nil {
+		return out, err
+	}
+	if line := undoLine(&brand); line != "" {
+		out.Context = line + "\n\n" + out.Context
+	}
+	return out, nil
+}
+
+// undoLine is a consent store's undo when on everywhere.
+func undoLine(b *config.Brand) string {
+	line, err := consent.EverywhereNote(b)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: consent: "+err.Error())
+	}
+	return line
 }
 
 // memoryOn is the guidance for a memory store in use.
@@ -348,6 +364,8 @@ func knowledge(in Input, brand config.Brand) (Output, error) {
 	status := brand.PluginName + ": " + strings.Join(words, " · ")
 	if off, _ := optedOut(&brand, in.TranscriptPath, in.Chat); off {
 		b.WriteString("\n\n" + knowledgeOff(in.Chat))
+	} else if line := undoLine(&brand); line != "" {
+		b.WriteString("\n\n" + line)
 	}
 	parts := []string{b.String()}
 	g, err := readFile(in.GuidanceFile)
@@ -375,7 +393,7 @@ func LocalConfigured() (bool, error) {
 }
 
 // OnPrompt is the prompt's opt-in question, if one is due.
-func OnPrompt(surface, guidanceFile, prompt, transcript string) (string, error) {
+func OnPrompt(surface, guidanceFile, transcript string) (string, error) {
 	b, err := readBrand(surface, guidanceFile)
 	if err != nil || !consent.Required(&b) {
 		return "", err
@@ -387,7 +405,7 @@ func OnPrompt(surface, guidanceFile, prompt, transcript string) (string, error) 
 	if b.Surface == consent.Memory && v.OptedIn() && !v.StateShown() {
 		return memoryState(&b)
 	}
-	return v.Ask(prompt)
+	return v.Ask()
 }
 
 // memoryState is the project state, read once memory is on.
@@ -413,19 +431,16 @@ func OnAnswer(guidanceFile, transcript, id string, response map[string]any) (str
 	if err != nil {
 		return "", err
 	}
-	on, unsaved, err := consent.Apply(&b, transcript, id, response)
+	on, note, err := consent.Apply(&b, transcript, id, response)
 	if err != nil || !on {
 		return "", err
 	}
 	text, err := optedIn(&b, guidanceFile)
-	if err != nil || !unsaved {
+	if err != nil || note == "" {
 		return text, err
 	}
-	return text + "\n\n⚠️ " + alwaysUnsaved, nil
+	return text + "\n\n" + note, nil
 }
-
-// alwaysUnsaved warns that Always on was not queued.
-const alwaysUnsaved = "Always on was not saved: this session is on, but this project's later sessions start off. Tell the user."
 
 // optedIn is the context once the store turns on.
 func optedIn(b *config.Brand, guidanceFile string) (string, error) {

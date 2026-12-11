@@ -55,6 +55,11 @@ func TestConsentMemory(t *testing.T) {
 			t.Errorf("memory on, %s blocked: %s", verb, d.Reason)
 		}
 	}
+	declined := consenttest.Answered(t, &b, "Not now")
+	if d := Consent(&Input{ToolName: "mcp__demarkus-memory__mark_fetch", TranscriptPath: declined}); d.Decision != "block" ||
+		!strings.Contains(d.Reason, "already asked this session") || strings.Contains(d.Reason, "AskUserQuestion") {
+		t.Errorf("after Not now = %q (%s); want block without the question", d.Decision, d.Reason)
+	}
 	// A memory brand leaves knowledge writes to its sibling.
 	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: consentPublish, TranscriptPath: off}); d.Decision == "block" {
 		t.Errorf("memory brand gated a knowledge write: %s", d.Reason)
@@ -74,10 +79,11 @@ func TestConsentKnowledge(t *testing.T) {
 	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
 	b := consentBrand(t, "acme-knowledge", "knowledge")
 	off := typedTranscript(t, "write on")
+	publish := map[string]any{"url": "mark://w/x.md", "body": "# X\n", "metadata": map[string]any{"tags": "a"}}
 
-	d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: map[string]any{"url": "mark://w/x.md", "body": "# X\n", "metadata": map[string]any{"tags": "a"}}, TranscriptPath: off})
+	d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: publish, TranscriptPath: off})
 	if d.Decision != "block" || !strings.Contains(d.Reason, "acme-knowledge is read-only") || !strings.Contains(d.Reason, "mark://w/x.md") ||
-		!strings.Contains(d.Reason, "Ask the user now: call AskUserQuestion") || !strings.Contains(d.Reason, "Off now. Publish") {
+		!strings.Contains(d.Reason, "Ask the user now: call AskUserQuestion") || !strings.Contains(d.Reason, "Off now. Knowledge opt-in, for this session only.") {
 		t.Errorf("read-only publish = %q (%s); want block", d.Decision, d.Reason)
 	}
 	for name, in := range map[string]*Input{
@@ -90,6 +96,11 @@ func TestConsentKnowledge(t *testing.T) {
 		if d := Consent(in); d.Decision == "block" {
 			t.Errorf("read-only %s blocked: %s", name, d.Reason)
 		}
+	}
+	declined := consenttest.Answered(t, &b, "Not now")
+	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_publish", ToolInput: publish, TranscriptPath: declined}); d.Decision != "block" ||
+		!strings.Contains(d.Reason, "already asked this session") || strings.Contains(d.Reason, "AskUserQuestion") {
+		t.Errorf("publish after Not now = %q (%s); want block without the question", d.Decision, d.Reason)
 	}
 	on := consenttest.Answered(t, &b, "acme-knowledge on")
 	if d := Consent(&Input{ToolName: "mcp__knowledge__mark_append", ToolInput: map[string]any{"url": "mark://w/x.md", "body": "x"}, TranscriptPath: on}); d.Decision == "block" {
@@ -218,18 +229,49 @@ func TestConsentCursorChat(t *testing.T) {
 	}
 }
 
-func TestConsentCursorUnsavedAlways(t *testing.T) {
+// alwaysChat is the chat replyAlways answers in.
+const alwaysChat = "8a07d1d8-0996-42cc-aa91-1e688e8c58fb"
+
+// replyAlways answers always, projectless; blocked fails the save.
+func replyAlways(t *testing.T, blocked bool) error {
+	t.Helper()
 	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
+	if blocked {
+		if err := config.SetKnob(filepath.Join("consent", "state", "everywhere"), ""); err != nil { // a file blocks the switch's state
+			t.Fatal(err)
+		}
+	}
 	b := consentBrand(t, "acme-brain", "memory")
 	t.Setenv("CURSOR_PROJECT_DIR", "")
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	const chat = "8a07d1d8-0996-42cc-aa91-1e688e8c58fb"
-	if err := consent.Prompt(&b, &consent.ChatPrompt{Chat: chat, Transcript: consenttest.CursorAsked(t, &b), Text: "always"}); !errors.Is(err, consent.ErrChatOnly) {
-		t.Fatalf("always without a project: %v; want ErrChatOnly", err)
+	return consent.Prompt(&b, &consent.ChatPrompt{Chat: alwaysChat, Transcript: consenttest.CursorAsked(t, &b), Text: "always"})
+}
+
+// fetchIn is a memory fetch's decision in chat.
+func fetchIn(chat string) Decision {
+	return Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: chat, GenerationID: "g1"})
+}
+
+func TestConsentCursorAlwaysSaved(t *testing.T) {
+	if err := replyAlways(t, false); err != nil {
+		t.Fatalf("always without a project: %v", err)
 	}
-	call := func() Decision {
-		return Consent(&Input{ToolName: "mark_fetch", McpServerName: "demarkus-memory", ConversationID: chat, GenerationID: "g1"})
+	if d := fetchIn(alwaysChat); d.Decision != "block" || !strings.Contains(d.Reason, "refused mcp__demarkus-memory__mark_fetch once: Tell the user once: acme-brain is on in every chat and project now.") ||
+		!strings.HasSuffix(d.Reason, "To be asked again, delete `~/.demarkus/plugin-memory.consent`. Then retry the call.") {
+		t.Errorf("first call = %q (%s); want a one-time block with the undo", d.Decision, d.Reason)
 	}
+	if d := fetchIn(alwaysChat); d.Decision != "allow" {
+		t.Errorf("second call = %q (%s); want allow", d.Decision, d.Reason)
+	}
+	if d := fetchIn("9b07d1d8-0996-42cc-aa91-1e688e8c58fb"); d.Decision != "allow" {
+		t.Errorf("another chat = %q (%s); want allow, unasked", d.Decision, d.Reason)
+	}
+}
+
+func TestConsentCursorUnsavedAlways(t *testing.T) {
+	if err := replyAlways(t, true); !errors.Is(err, consent.ErrChatOnly) {
+		t.Fatalf("always with its switch unwritable: %v; want ErrChatOnly", err)
+	}
+	const chat = alwaysChat
 	t.Run("unwritable record", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root writes every directory")
@@ -238,7 +280,7 @@ func TestConsentCursorUnsavedAlways(t *testing.T) {
 		if err := os.Chmod(dir, 0o500); err != nil {
 			t.Fatal(err)
 		}
-		d := call()
+		d := fetchIn(chat)
 		if err := os.Chmod(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -246,10 +288,10 @@ func TestConsentCursorUnsavedAlways(t *testing.T) {
 			t.Errorf("unwritable record = %q (%s); want a block without once or retry", d.Decision, d.Reason)
 		}
 	})
-	if d := call(); d.Decision != "block" || !strings.Contains(d.Reason, "acme-brain refused mcp__demarkus-memory__mark_fetch once: the user's always was not saved") || !strings.Contains(d.Reason, "then retry the call") {
+	if d := fetchIn(chat); d.Decision != "block" || d.Reason != `acme-brain refused mcp__demarkus-memory__mark_fetch once: ⚠️ "always" was not saved: this chat is on, but later chats ask again. Tell the user. Then retry the call.` {
 		t.Errorf("first call = %q (%s); want a one-time block with the notice", d.Decision, d.Reason)
 	}
-	if d := call(); d.Decision != "allow" {
+	if d := fetchIn(chat); d.Decision != "allow" {
 		t.Errorf("second call = %q (%s); want allow", d.Decision, d.Reason)
 	}
 }

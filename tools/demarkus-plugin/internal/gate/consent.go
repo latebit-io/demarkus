@@ -34,7 +34,7 @@ func Consent(in *Input) Decision {
 		return unchecked(tool, err)
 	}
 	if !off {
-		notice, err := v.UnsavedAlways()
+		notice, err := v.Notice()
 		switch {
 		case err != nil:
 			return refused("%s refused %s: %v.", b.PluginName, tool, err)

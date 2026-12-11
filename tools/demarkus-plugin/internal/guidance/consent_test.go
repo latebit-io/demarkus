@@ -55,6 +55,38 @@ func boundProject(t *testing.T) (project string, probed *bool) {
 	return project, probed
 }
 
+// Off-state hints on never being asked again.
+const (
+	sessionAlways = "to never be asked, they tick Always on: on in every session and project."
+	chatAlways    = `If the user asks never to be asked: they reply "always" to the question, which turns it on in every chat and project.`
+)
+
+// hintsAlways fails unless ctx offers want, naming no switch.
+func hintsAlways(t *testing.T, name, ctx, want string) {
+	t.Helper()
+	if !strings.Contains(ctx, want) {
+		t.Errorf("%s: no %q in:\n%s", name, want, ctx)
+	}
+	for _, bad := range []string{".consent`", "_CONSENT=", "disable the plugin"} {
+		if strings.Contains(ctx, bad) {
+			t.Errorf("%s names a switch (%q):\n%s", name, bad, ctx)
+		}
+	}
+}
+
+// undo is surface's go-back line.
+func undo(surface string) string {
+	return "To be asked again, delete `~/.demarkus/plugin-" + surface + ".consent`."
+}
+
+// switchOn writes on to surface's every-project switch.
+func switchOn(t *testing.T, surface string) {
+	t.Helper()
+	if err := config.SetKnob("plugin-"+surface+".consent", "on"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMemoryConsent(t *testing.T) {
 	project, probed := boundProject(t)
 	gfile := optInBrand(t, "acme-brain", "memory")
@@ -66,6 +98,7 @@ func TestMemoryConsent(t *testing.T) {
 	if !strings.Contains(off.Context, "is off this session") || !strings.Contains(off.Context, "opt-in question") {
 		t.Errorf("off context = %q", off.Context)
 	}
+	hintsAlways(t, "memory off", off.Context, sessionAlways)
 	if want := "acme-brain: memory off this session · asked on your first message"; off.Status != want {
 		t.Errorf("off status = %q, want %q", off.Status, want)
 	}
@@ -74,13 +107,25 @@ func TestMemoryConsent(t *testing.T) {
 		t.Errorf("typed memory on turned memory on: %q", typed.Status)
 	}
 	declined := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "Not now")
-	if resumed := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: declined}); resumed.Status != "acme-brain: memory off this session · asked again when needed" {
+	if resumed := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: declined}); resumed.Status != "acme-brain: memory off this session · a new session asks again" {
 		t.Errorf("resumed after Not now: status %q", resumed.Status)
 	}
 	answered := consenttest.Answered(t, &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}, "acme-brain on")
 	on := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: answered})
 	if !*probed || !strings.Contains(on.Context, "standing guidance") || !strings.HasPrefix(on.Status, "acme-brain: memory team") {
 		t.Errorf("memory on: probed %v, status %q, context:\n%s", *probed, on.Status, on.Context)
+	}
+	if strings.Contains(on.Context, undo("memory")) {
+		t.Errorf("session opt-in carries the switch's undo:\n%s", on.Context)
+	}
+	switchOn(t, "memory")
+	every := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: typedTranscript(t, "hello")})
+	if !strings.HasPrefix(every.Context, "acme-brain is on everywhere by the user's choice. "+undo("memory")) || !strings.Contains(every.Context, "standing guidance") {
+		t.Errorf("switch on: context:\n%s", every.Context)
+	}
+	t.Setenv("DEMARKUS_MEMORY_CONSENT", "on")
+	if env := eval(t, Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project, TranscriptPath: typedTranscript(t, "hello")}); strings.Contains(env.Context, undo("memory")) {
+		t.Errorf("env on carries the file's undo:\n%s", env.Context)
 	}
 }
 
@@ -96,8 +141,13 @@ func TestKnowledgeConsent(t *testing.T) {
 	if want := "acme-knowledge: acme reachable"; off.Status != want {
 		t.Errorf("read-only status = %q, want %q", off.Status, want)
 	}
+	hintsAlways(t, "knowledge read-only", off.Context, sessionAlways)
+	switchOn(t, "knowledge")
+	if on := eval(t, Input{Surface: "knowledge", GuidanceFile: gfile}); strings.Contains(on.Context, "Writes are off") || !strings.Contains(on.Context, "acme-knowledge is on everywhere by the user's choice. "+undo("knowledge")) {
+		t.Errorf("switch on: context:\n%s", on.Context)
+	}
 	t.Setenv("DEMARKUS_KNOWLEDGE_CONSENT", "on")
-	if on := eval(t, Input{Surface: "knowledge", GuidanceFile: gfile}); strings.Contains(on.Context, "Writes are off") || on.Status != "acme-knowledge: acme reachable" {
+	if on := eval(t, Input{Surface: "knowledge", GuidanceFile: gfile}); strings.Contains(on.Context, "Writes are off") || strings.Contains(on.Context, undo("knowledge")) || on.Status != "acme-knowledge: acme reachable" {
 		t.Errorf("knob on: status %q, context:\n%s", on.Status, on.Context)
 	}
 }
@@ -109,10 +159,8 @@ func TestOnPrompt(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", project)
 	gfile := optInBrand(t, "acme-brain", "memory")
 
-	for _, prompt := range []string{"hello", "write on", "acme-brain on."} {
-		if got, err := OnPrompt("memory", gfile, prompt, ""); err != nil || !strings.HasPrefix(got, "Opt-in, before anything else") || !strings.Contains(got, "AskUserQuestion") {
-			t.Errorf("OnPrompt(%q) = %q, %v; want the question", prompt, got, err)
-		}
+	if got, err := OnPrompt("memory", gfile, ""); err != nil || !strings.HasPrefix(got, "Opt-in, before anything else") || !strings.Contains(got, "AskUserQuestion") {
+		t.Errorf("OnPrompt = %q, %v; want the question", got, err)
 	}
 	mem := &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}
 	yes := consenttest.Response(t, mem, "acme-brain on")
@@ -125,7 +173,7 @@ func TestOnPrompt(t *testing.T) {
 		t.Errorf("OnAnswer(Memory on) = %q, %v; want guidance without store reads", got, err)
 	}
 	answered := consenttest.Answered(t, mem, "acme-brain on")
-	got, err = OnPrompt("memory", gfile, "next", answered)
+	got, err = OnPrompt("memory", gfile, answered)
 	if err != nil || !strings.HasPrefix(got, consent.StateMarker+" Project slug: `app`. Project root:") {
 		t.Errorf("next prompt after opt-in = %q, %v; want the project state", got, err)
 	}
@@ -138,7 +186,7 @@ func TestOnPrompt(t *testing.T) {
 	if err := os.WriteFile(shown, append(raw, line...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := OnPrompt("memory", gfile, "again", shown); err != nil || got != "" {
+	if got, err := OnPrompt("memory", gfile, shown); err != nil || got != "" {
 		t.Errorf("state already shown: OnPrompt = %q, %v; want nothing", got, err)
 	}
 	typedMarker := filepath.Join(t.TempDir(), "typed.jsonl")
@@ -146,7 +194,7 @@ func TestOnPrompt(t *testing.T) {
 	if err := os.WriteFile(typedMarker, append(raw, userLine...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := OnPrompt("memory", gfile, "again", typedMarker); err != nil || !strings.HasPrefix(got, consent.StateMarker) {
+	if got, err := OnPrompt("memory", gfile, typedMarker); err != nil || !strings.HasPrefix(got, consent.StateMarker) {
 		t.Errorf("typed marker: OnPrompt = %q, %v; want the state", got, err)
 	}
 	blocker := filepath.Join(os.Getenv("HOME"), ".demarkus", "consent", "pending")
@@ -158,16 +206,27 @@ func TestOnPrompt(t *testing.T) {
 	}
 	for labels, warned := range map[string]bool{"acme-brain on, Always on": true, "acme-brain on": false} {
 		got, err := OnAnswer(gfile, consenttest.Called(t, mem), "ask1", consenttest.Response(t, mem, labels))
-		if err != nil || !strings.Contains(got, "standing guidance") || strings.Contains(got, "⚠️ Always on was not saved") != warned {
-			t.Errorf("OnAnswer(%s), queue blocked = %q, %v; want warning %v", labels, got, err, warned)
+		if err != nil || !strings.Contains(got, "standing guidance") || strings.Contains(got, "⚠️ Always on was not saved: this session is on, but later sessions ask again.") != warned || strings.Contains(got, undo("memory")) {
+			t.Errorf("OnAnswer(%s), queue blocked = %q, %v; want warning %v, no undo", labels, got, err, warned)
 		}
 	}
 	if err := os.Remove(blocker); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := OnAnswer(gfile, consenttest.Called(t, mem), "ask1", consenttest.Response(t, mem, "Always on")); err != nil || !strings.HasPrefix(got, "The user turned acme-brain on") {
-		t.Errorf("OnAnswer(Always on) = %q, %v; want memory on", got, err)
+	got, err = OnAnswer(gfile, consenttest.Called(t, mem), "ask1", consenttest.Response(t, mem, "Always on"))
+	if err != nil || !strings.HasPrefix(got, "The user turned acme-brain on") ||
+		!strings.HasSuffix(got, "\n\nTell the user once: acme-brain is on in every session and project now. "+undo("memory")) {
+		t.Errorf("OnAnswer(Always on) = %q, %v; want memory on, then the undo", got, err)
 	}
+	if got, err := OnAnswer(gfile, consenttest.Called(t, mem), "ask1", yes); err != nil || strings.Contains(got, undo("memory")) {
+		t.Errorf("OnAnswer(acme-brain on) = %q, %v; want no undo", got, err)
+	}
+	t.Setenv("DEMARKUS_MEMORY_CONSENT", "off")
+	got, err = OnAnswer(gfile, consenttest.Called(t, mem), "ask1", consenttest.Response(t, mem, "acme-brain on, Always on"))
+	if err != nil || !strings.HasSuffix(got, "⚠️ Always on is saved, but `DEMARKUS_MEMORY_CONSENT` is set and overrides it: later sessions follow that variable. Tell the user.") || strings.Contains(got, undo("memory")) {
+		t.Errorf("env off: OnAnswer(Always on) = %q, %v; want the override warning", got, err)
+	}
+	t.Setenv("DEMARKUS_MEMORY_CONSENT", "")
 	if got, err := OnAnswer(gfile, consenttest.Called(t, mem), "ask1", consenttest.Response(t, mem, "Always on, Not now")); err != nil || got != "" {
 		t.Errorf("OnAnswer(Always on, Not now) = %q, %v; want nothing", got, err)
 	}
@@ -180,11 +239,11 @@ func TestOnPrompt(t *testing.T) {
 	if got, err := OnAnswer(kfile, consenttest.Called(t, know), "ask1", consenttest.Response(t, know, "acme-knowledge on")); err != nil || !strings.Contains(got, "The user turned acme-knowledge on") {
 		t.Errorf("OnAnswer(acme-knowledge on) = %q, %v", got, err)
 	}
-	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), "memory on", ""); err != nil || got != "" {
+	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), ""); err != nil || got != "" {
 		t.Errorf("base plugin OnPrompt = %q, %v; want nothing", got, err)
 	}
 	// A directory transcript fails reads; base plugins read none.
-	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), "memory on", t.TempDir()); err != nil || got != "" {
+	if got, err := OnPrompt("memory", filepath.Join(t.TempDir(), "session-guidance.md"), t.TempDir()); err != nil || got != "" {
 		t.Errorf("base plugin read the transcript: OnPrompt = %q, %v", got, err)
 	}
 }
@@ -213,6 +272,7 @@ func TestCursorChatConsent(t *testing.T) {
 	if *probed || !strings.Contains(start.Context, "opt-in per chat") || !strings.Contains(start.Context, "The first refused call carries the question to ask") || !strings.Contains(start.Context, "standing guidance") || strings.Contains(start.Context, "off this session") {
 		t.Errorf("chat start (probed %v):\n%s", *probed, start.Context)
 	}
+	hintsAlways(t, "memory chat start", start.Context, chatAlways)
 	b := &config.Brand{PluginName: "acme-brain", ConsentMode: "opt-in", Surface: "memory"}
 	if err := consent.Prompt(b, &consent.ChatPrompt{Chat: chat, Transcript: consenttest.CursorAsked(t, b), Text: "yes"}); err != nil {
 		t.Fatal(err)
@@ -224,7 +284,9 @@ func TestCursorChatConsent(t *testing.T) {
 	setupHome(t, map[string]string{"knowledge-systems": "acme\n", "knowledge-urls": "acme\thttps://acme.example\n"})
 	stubBroker(t)
 	kfile := optInBrand(t, "acme-knowledge", "knowledge")
-	if k := eval(t, Input{Surface: "knowledge", GuidanceFile: kfile, Chat: chat}); !strings.Contains(k.Context, "Writes are opt-in per chat") || !strings.Contains(k.Context, "The first refused call carries the question to ask") || strings.Contains(k.Context, "off this session") {
+	k := eval(t, Input{Surface: "knowledge", GuidanceFile: kfile, Chat: chat})
+	if !strings.Contains(k.Context, "Writes are opt-in per chat") || !strings.Contains(k.Context, "The first refused call carries the question to ask") || strings.Contains(k.Context, "off this session") {
 		t.Errorf("knowledge chat context:\n%s", k.Context)
 	}
+	hintsAlways(t, "knowledge chat", k.Context, chatAlways)
 }

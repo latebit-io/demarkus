@@ -258,7 +258,7 @@ func optInText(in *nudge.Input) (string, error) {
 	guidanceFile := filepath.Join(filepath.Dir(brandFile), "session-guidance.md")
 	switch in.Event {
 	case "recall":
-		return guidance.OnPrompt(in.Surface, guidanceFile, in.Prompt, in.TranscriptPath)
+		return guidance.OnPrompt(in.Surface, guidanceFile, in.TranscriptPath)
 	case "consent":
 		return guidance.OnAnswer(guidanceFile, in.TranscriptPath, in.ToolUseID, in.ToolResponse)
 	}
@@ -364,12 +364,22 @@ func cmdConsent() {
 func runConsent(args []string, stdin io.Reader) error {
 	fs := flag.NewFlagSet("consent", flag.ContinueOnError)
 	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny) | cursor (permission)")
-	event := fs.String("event", "tool", "tool: a tool call | prompt: a Cursor prompt (continue)")
+	event := fs.String("event", "tool", "tool: a tool call | prompt: a Cursor prompt (continue) | settle: save queued answers")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *event == "prompt" {
+	switch *event {
+	case "prompt":
 		return consentPrompt(stdin)
+	case "settle":
+		b, err := config.HookBrand()
+		if err != nil {
+			return err
+		}
+		if warn := consent.Settle(&b); warn != "" {
+			printJSON(map[string]string{"systemMessage": warn})
+		}
+		return nil
 	}
 	var in gate.Input
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
