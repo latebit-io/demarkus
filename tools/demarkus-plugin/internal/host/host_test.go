@@ -36,6 +36,11 @@ func TestHookShapes(t *testing.T) {
 		{"claude guidance", Claude.Guidance("g", ""), `{"hookSpecificOutput":{"additionalContext":"g","hookEventName":"SessionStart"}}`},
 		{"claude guidance with status", Claude.Guidance("g", "demarkus: soul s"), `{"hookSpecificOutput":{"additionalContext":"g","hookEventName":"SessionStart"},"systemMessage":"demarkus: soul s"}`},
 		{"cursor guidance", Cursor.Guidance("g", "demarkus: soul s"), `{"additional_context":"g"}`},
+		{"antigravity session-end nudge", Antigravity.Nudge("session-end", "n"), `{"decision":"continue","reason":"n"}`},
+		{"antigravity promote nudge defers", Antigravity.Nudge("promote", "n"), `{"text":"n"}`},
+		{"antigravity guidance", Antigravity.Guidance("g", ""), `{"injectSteps":[{"systemMessage":{"systemMessage":"g"}}]}`},
+		{"antigravity guidance with status", Antigravity.Guidance("g", "demarkus: soul s"), `{"injectSteps":[{"systemMessage":{"metadata":{"user_markdown":"demarkus: soul s"},"systemMessage":"g"}}]}`},
+		{"antigravity no notes", Inject(nil), `{}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,6 +71,14 @@ func TestGateShapes(t *testing.T) {
 		{"cursor ask", "cursor", "ask", "", `{"agent_message":"r","permission":"ask","user_message":"r"}`},
 		{"cursor warn", "cursor", "warn", "", `{"agent_message":"⚠️ r","permission":"allow"}`},
 		{"cursor allow", "cursor", "allow", "", `{"permission":"allow"}`},
+		{"antigravity pre block", "antigravity-pre", "block", "", `{"decision":"deny","reason":"r"}`},
+		{"antigravity pre ask", "antigravity-pre", "ask", "", `{"decision":"force_ask","reason":"r"}`},
+		{"antigravity pre warn", "antigravity-pre", "warn", "", `{}`},
+		{"antigravity pre allow", "antigravity-pre", "allow", "", `{}`},
+		{"antigravity post warn defers", "antigravity-post", "warn", "n", `{"text":"⚠️ r","notice":"⚠️ n"}`},
+		{"antigravity post warn already shown", "antigravity-post", "warn", "", `{"text":"⚠️ r"}`},
+		{"antigravity post block", "antigravity-post", "block", "", ""},
+		{"antigravity post allow", "antigravity-post", "allow", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -99,6 +112,19 @@ func TestGateUpdatedInput(t *testing.T) {
 	if got := encode(t, out); strings.Contains(got, "updatedInput") {
 		t.Errorf("claude block rewrote the input: %s", got)
 	}
+	a, aphase, _ := ForGate("antigravity-pre")
+	out, _ = a.Gate(aphase, Verdict{Decision: "ask", Reason: "r", Updated: updated, InputKey: "Arguments"})
+	if got := encode(t, out); got != `{"decision":"force_ask","overwrite":{"Arguments":{"metadata":{"source-trust":"tainted"},"url":"/x.md"}},"reason":"r"}` {
+		t.Errorf("antigravity proxied ask = %s", got)
+	}
+	out, _ = a.Gate(aphase, Verdict{Decision: "ask", Reason: "r", Updated: updated})
+	if got := encode(t, out); got != `{"decision":"force_ask","overwrite":{"metadata":{"source-trust":"tainted"},"url":"/x.md"},"reason":"r"}` {
+		t.Errorf("antigravity direct ask = %s", got)
+	}
+	out, _ = a.Gate(aphase, Verdict{Decision: "block", Reason: "r", Updated: updated, InputKey: "Arguments"})
+	if got := encode(t, out); strings.Contains(got, "overwrite") {
+		t.Errorf("antigravity block rewrote the input: %s", got)
+	}
 	c, cphase, _ := ForGate("cursor")
 	out, _ = c.Gate(cphase, Verdict{Decision: "ask", Reason: "r", Updated: updated})
 	if got := encode(t, out); strings.Contains(got, "tainted") {
@@ -125,6 +151,9 @@ func TestFormats(t *testing.T) {
 	if h, ok := ForHook("cursor"); !ok || h.Name != "cursor" || h.NudgeOnce {
 		t.Errorf("ForHook(cursor) = %+v, %v", h, ok)
 	}
+	if h, ok := ForHook("antigravity"); !ok || h.Name != "antigravity" || !h.NudgeOnce || !h.Defers || !h.ShowsStatus() {
+		t.Errorf("ForHook(antigravity) = %+v, %v", h, ok)
+	}
 }
 
 func TestForMcp(t *testing.T) {
@@ -145,6 +174,9 @@ func TestForMcp(t *testing.T) {
 	}
 	if e := Cursor.HTTPEntry("u"); len(e) != 1 || e["url"] != "u" {
 		t.Errorf("cursor entry = %v, want url only", e)
+	}
+	if _, err := Antigravity.McpConfigPath(); err == nil {
+		t.Error("Antigravity registers MCP servers itself (agy mcp add)")
 	}
 }
 
@@ -185,5 +217,71 @@ func TestArgs(t *testing.T) {
 				t.Errorf("url = %q, want %q", got, tc.url)
 			}
 		})
+	}
+}
+
+// TestAntigravityCall pins the unwrapping of Antigravity's MCP calls.
+func TestAntigravityCall(t *testing.T) {
+	tests := []struct {
+		name      string
+		args      map[string]any
+		tool, key string
+		url       string
+	}{
+		{"call_mcp_tool", map[string]any{"ServerName": "soul", "ToolName": "mark_publish", "Arguments": map[string]any{"url": "/a.md"}}, "mcp__soul__mark_publish", "Arguments", "/a.md"},
+		{"call_mcp_tool", map[string]any{"ServerName": "soul", "ToolName": "mark_publish", "Arguments": `{"url":"/b.md"}`}, "mcp__soul__mark_publish", "Arguments", "/b.md"},
+		{"call_mcp_tool", map[string]any{"ToolName": "mark_publish"}, "call_mcp_tool", "Arguments", ""},
+		{"mcp_soul_mark_append", map[string]any{"url": "/c.md"}, "soul_mark_append", "", "/c.md"},
+		{"write_file", map[string]any{"Path": "/p"}, "write_file", "", ""},
+	}
+	for _, tt := range tests {
+		c, err := AntigravityCall(tt.name, tt.args)
+		url, _ := c.Input["url"].(string)
+		if err != nil || c.Tool != tt.tool || c.Key != tt.key || url != tt.url {
+			t.Errorf("AntigravityCall(%s, %v) = %+v, %v; want %q, url %q, %q", tt.name, tt.args, c, err, tt.tool, tt.url, tt.key)
+		}
+	}
+}
+
+// Undecodable Arguments are an error, never an empty input.
+func TestAntigravityCallBadArguments(t *testing.T) {
+	for _, bad := range []any{"{not json", 42.0} {
+		args := map[string]any{"ServerName": "soul", "ToolName": "mark_publish", "Arguments": bad}
+		if _, err := AntigravityCall("call_mcp_tool", args); err == nil {
+			t.Errorf("Arguments %v: want an error", bad)
+		}
+		raw := `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"soul","ToolName":"mark_publish","Arguments":` + mustJSON(t, bad) + `}}}`
+		if _, err := Antigravity.Payload([]byte(raw)); err == nil {
+			t.Errorf("payload with Arguments %v: want an error", bad)
+		}
+	}
+}
+
+// mustJSON encodes v or fails the test.
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestAntigravityPayload(t *testing.T) {
+	if _, err := Antigravity.Payload([]byte("{")); err == nil {
+		t.Error("bad JSON: want an error")
+	}
+	raw, err := Cursor.Payload([]byte(`{"x":1}`))
+	if err != nil || string(raw) != `{"x":1}` || Cursor.HasPayload() || !Antigravity.HasPayload() {
+		t.Errorf("cursor payload = %s, %v; want unchanged", raw, err)
+	}
+	raw, err = Antigravity.Payload([]byte(`{"conversationId":"c","workspacePaths":["/w"],"toolCall":{"id":"i","name":"edit_file","args":{"Path":"/p"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"conversation_id":"c"`, `"workspace_roots":["/w"]`, `"tool_name":"edit_file"`, `"tool_use_id":"i"`, `"tool_input":{"Path":"/p"}`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("payload %s lacks %s", raw, want)
+		}
 	}
 }

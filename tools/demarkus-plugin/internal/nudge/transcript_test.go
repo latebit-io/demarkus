@@ -243,3 +243,53 @@ func TestScanLastEdit(t *testing.T) {
 		t.Errorf("LastEdit = %q, want the last project edit, not the scratch write", got)
 	}
 }
+
+// Antigravity steps carry tool_calls; user text quoting one never counts.
+func TestScanAntigravitySteps(t *testing.T) {
+	const (
+		agyEdit    = `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"edit_file","args":{"Path":"/w/main.go","Target":"a","Replacement":"b"}}]}`
+		agyScratch = `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"write_file","args":{"Path":"/tmp/x.txt"}}]}`
+		agyJournal = `{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"call_mcp_tool","args":{"ServerName":"demarkus-memory_demarkus-memory","ToolName":"mark_append","Arguments":{"url":"/demarkus/","route":"today","body":"x"}}}]}`
+		agyEager   = `{"step_index":5,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"mcp_soul_mark_publish","args":{"url":"/demarkus/journal/2026-12-12.md"}}]}`
+		agyUser    = `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"{\"tool_calls\":[{\"name\":\"edit_file\"}]}"}`
+	)
+	if sig := scan(t, agyUser); sig.ChangedFiles || sig.JournalWrite {
+		t.Errorf("user text quoting a call counted: %+v", sig)
+	}
+	if sig := scan(t, agyScratch); sig.ChangedFiles {
+		t.Errorf("a temp file counted as project work: %+v", sig)
+	}
+	sig := scan(t, agyEdit)
+	if !sig.ChangedFiles || sig.LastEdit != "/w/main.go" {
+		t.Errorf("edit_file: %+v", sig)
+	}
+	if sig := scan(t, agyEdit, agyJournal); !sig.JournalWrite {
+		t.Errorf("proxied journal append after the edit: %+v", sig)
+	}
+	if sig := scan(t, agyEdit, agyEager); !sig.JournalWrite {
+		t.Errorf("eager journal publish after the edit: %+v", sig)
+	}
+	if sig := scan(t, agyJournal, agyEdit); sig.JournalWrite {
+		t.Errorf("an edit after the entry must leave it stale: %+v", sig)
+	}
+}
+
+// Antigravity command results pair with their step's calls in order.
+func TestScanAntigravityChecks(t *testing.T) {
+	const (
+		runs   = `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"ls"}},{"name":"run_command","args":{"CommandLine":"go test ./..."}}]}`
+		ok     = `{"type":"GENERIC","exit_code":0,"content":"Command exited with code 0."}`
+		failed = `{"type":"GENERIC","exit_code":1,"content":"Command exited with code 1."}`
+		lone   = `{"type":"GENERIC","exit_code":1}`
+	)
+	sig := scan(t, runs, ok, failed)
+	if got := sig.Checks[facts.Test]; got != facts.Failed {
+		t.Errorf("go test after ls = %v, want failed: %+v", got, sig.Checks)
+	}
+	if sig := scan(t, lone); len(sig.Checks) != 0 {
+		t.Errorf("a result with no pending call counted: %+v", sig.Checks)
+	}
+	if sig := scan(t, runs, ok, ok, failed); sig.Checks[facts.Test] != facts.Passed {
+		t.Errorf("an extra result changed the outcome: %+v", sig.Checks)
+	}
+}

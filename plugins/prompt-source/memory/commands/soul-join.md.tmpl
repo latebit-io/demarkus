@@ -27,6 +27,13 @@ Every `<shell-escaped-*>` placeholder: exactly one POSIX-safe shell word (embedd
    ```bash
    claude mcp add --transport http '<slug>' '<mcp-url>' --scope user
    ```
+{{else if eq .Harness "antigravity"}}2. Register the HTTP MCP server in `~/.gemini/config/mcp_config.json` (OAuth runs in {{.Agent}} on first use):
+
+   ```bash
+   agy mcp add '<slug>' <shell-escaped-mcp-url>
+   ```
+
+   Restart {{.Agent}} so the server loads.
 {{else if or (eq .Harness "cursor") (eq .Harness "pi")}}2. Register the HTTP MCP server in `{{if eq .Harness "cursor"}}~/.cursor/mcp.json{{else}}~/.config/mcp/mcp.json{{end}}` (OAuth runs in {{.Agent}} on first use; `mcp-serve` does not apply to broker {{.Stores}}):
 
    ```bash
@@ -83,6 +90,12 @@ Hosted {{.Store}}: skip the QUIC join and MCP-registration steps below, but stil
 {{if eq .Harness "claude"}}   ```bash
     claude mcp add '<slug>' --scope user -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
    ```
+{{else if eq .Harness "antigravity"}}   ```bash
+    agy mcp add '<slug>' -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
+   ```
+
+   Writes `~/.gemini/config/mcp_config.json` (user scope). Restart {{.Agent}} so the server loads.
+
 {{else if eq .Harness "cursor"}}   ```bash
     "$HOME/.demarkus/bin/demarkus-plugin" registry mcp --harness cursor add '<slug>' "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
    ```
@@ -101,7 +114,7 @@ Hosted {{.Store}}: skip the QUIC join and MCP-registration steps below, but stil
 {{end}}
 {{if eq .Harness "claude"}}4.{{else}}3.{{end}} Confirm slug, host, project binding, and whether a token file is used. State: the token is injected by `demarkus-plugin mcp-serve`, not stored in MCP config.
 
-{{if eq .Harness "claude"}}5.{{else}}4.{{end}} Explain removal; do not perform it unasked. Order: (a) remove the MCP entry: {{if eq .Harness "cursor"}}`"$HOME/.demarkus/bin/demarkus-plugin" registry mcp --harness cursor remove '<slug>'`{{else if eq .Harness "claude"}}`claude mcp remove '<slug>'`{{else if eq .Harness "pi"}}`"$HOME/.demarkus/bin/demarkus-plugin" registry mcp remove '<slug>'`{{else}}none in MCP config{{end}}; (b) rebind or remove every matching row in `~/.demarkus/project-souls` (else the destination gate blocks writes); (c) remove the catalog row and token file through the registry tooling. Check each command's exit status in order; on failure surface the exact error, report cleanup incomplete naming what remains, give the command as the retry, and stop.{{if eq .Harness "opencode"}} After (c) require a restart of {{.Agent}}; report cleanup complete only once `<slug>` is no longer connected.{{end}}
+{{if eq .Harness "claude"}}5.{{else}}4.{{end}} Explain removal; do not perform it unasked. Order: (a) remove the MCP entry: {{if eq .Harness "cursor"}}`"$HOME/.demarkus/bin/demarkus-plugin" registry mcp --harness cursor remove '<slug>'`{{else if eq .Harness "claude"}}`claude mcp remove '<slug>'`{{else if eq .Harness "antigravity"}}`agy mcp remove '<slug>'`{{else if eq .Harness "pi"}}`"$HOME/.demarkus/bin/demarkus-plugin" registry mcp remove '<slug>'`{{else}}none in MCP config{{end}}; (b) rebind or remove every matching row in `~/.demarkus/project-souls` (else the destination gate blocks writes); (c) remove the catalog row and token file through the registry tooling. Check each command's exit status in order; on failure surface the exact error, report cleanup incomplete naming what remains, give the command as the retry, and stop.{{if eq .Harness "opencode"}} After (c) require a restart of {{.Agent}}; report cleanup complete only once `<slug>` is no longer connected.{{end}}
 
 ## Don't
 

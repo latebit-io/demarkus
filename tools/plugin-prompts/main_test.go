@@ -169,7 +169,7 @@ func validManifest() manifest {
 		})
 	}
 	for _, surface := range []string{"memory", "knowledge"} {
-		for _, harness := range []string{"claude", "pi", "opencode", "cursor"} {
+		for _, harness := range []string{"claude", "pi", "opencode", "cursor", "antigravity"} {
 			add(surface, harness)
 		}
 	}
@@ -557,9 +557,9 @@ func TestBrandPluginJSONRewritesNameAndDescription(t *testing.T) {
 	}
 }
 
-func TestCursorCommandFrontmatter(t *testing.T) {
+func TestNamedCommandFrontmatter(t *testing.T) {
 	in := []byte("---\ndescription: Do a thing\nargument-hint: <entry text>\n---\n" + generatedMarker + "\nBody.\n")
-	out, err := cursorCommand("soul-journal", in)
+	out, err := namedCommand("soul-journal", in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,7 +567,7 @@ func TestCursorCommandFrontmatter(t *testing.T) {
 	if string(out) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
 	}
-	if _, err := cursorCommand("x", []byte("no frontmatter\n")); err == nil {
+	if _, err := namedCommand("x", []byte("no frontmatter\n")); err == nil {
 		t.Fatal("missing frontmatter should error")
 	}
 }
@@ -619,5 +619,44 @@ func TestRenderTemplateIncludesPartials(t *testing.T) {
 	}
 	if _, err := renderTemplate(path, tgt, nil); err == nil {
 		t.Fatal("an undefined partial must fail the render")
+	}
+}
+
+// Antigravity has no commands: each renders as a skill.
+func TestAntigravityCommandsRenderAsSkills(t *testing.T) {
+	root, err := findRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifacts, err := renderAll(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills := map[string]bool{}
+	for _, a := range artifacts {
+		if a.Target == nil || a.Target.Harness != "antigravity" {
+			continue
+		}
+		rel := filepath.ToSlash(strings.TrimPrefix(a.Path, filepath.Join(root, a.Target.Output)+string(filepath.Separator)))
+		if strings.HasPrefix(rel, "commands/") {
+			t.Errorf("%s: antigravity has no commands directory", a.Path)
+		}
+		dir, file := filepath.Split(rel)
+		if file != "SKILL.md" {
+			continue
+		}
+		name := filepath.Base(dir)
+		if !strings.Contains(string(a.Content), "\nname: "+name+"\n") {
+			t.Errorf("%s: frontmatter name does not match its directory %s", a.Path, name)
+		}
+		if strings.Contains(string(a.Content), "argument-hint:") {
+			t.Errorf("%s: carries argument-hint", a.Path)
+		}
+		skills[a.Target.Surface+"/"+name] = true
+	}
+	for _, want := range []string{"memory/soul-journal", "memory/remember", "memory/soul-join", "knowledge/knowledge-join", "knowledge/knowledge-promote"} {
+		if !skills[want] {
+			t.Errorf("no antigravity skill %s; have %v", want, skills)
+		}
 	}
 }

@@ -2,7 +2,7 @@
 
 Canonical prompt templates for the demarkus agent plugins.
 
-The runtime prompt files shipped by the eight agent plugins (claude-code, claude-code-knowledge, opencode-memory, opencode-knowledge, pi-memory, pi-knowledge, cursor-memory, cursor-knowledge) are generated from the templates here. `memory/` and `knowledge/` hold the `commands/`, `context/`, and `skills/` template trees; `manifest.json` maps each template to its per-surface output targets.
+The runtime prompt files shipped by the ten agent plugins (claude-code, claude-code-knowledge, opencode-memory, opencode-knowledge, pi-memory, pi-knowledge, cursor-memory, cursor-knowledge, antigravity-memory, antigravity-knowledge) are generated from the templates here. `memory/` and `knowledge/` hold the `commands/`, `context/`, and `skills/` template trees; `manifest.json` maps each template to its per-surface output targets. Antigravity has no command files: an `antigravity` target renders each command as `skills/<name>/SKILL.md` with `name: <name>` frontmatter.
 
 ## Workflow
 

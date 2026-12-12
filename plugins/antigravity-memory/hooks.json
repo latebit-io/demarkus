@@ -1,0 +1,29 @@
+{
+  "demarkus-memory": {
+    "SessionStart": [
+      { "command": "bash ./hooks/session-start.sh", "timeout": 900 }
+    ],
+    "PreInvocation": [
+      { "command": "bash ./hooks/recall-nudge.sh", "timeout": 10 }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_.*_mark_(publish|append|archive|curate|promote|graph_publish)",
+        "hooks": [{ "command": "bash ./hooks/gate-pre.sh", "timeout": 20 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_.*_mark_(publish|append|archive|curate|promote|graph_publish)",
+        "hooks": [{ "command": "bash ./hooks/gate-post.sh", "timeout": 20 }]
+      },
+      {
+        "matcher": "call_mcp_tool|mcp_.*_mark_publish",
+        "hooks": [{ "command": "bash ./hooks/promote-nudge.sh", "timeout": 10 }]
+      }
+    ],
+    "Stop": [
+      { "command": "bash ./hooks/session-journal-nudge.sh", "timeout": 10 }
+    ]
+  }
+}

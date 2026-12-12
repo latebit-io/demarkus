@@ -73,6 +73,24 @@
       "tool_form": "the destination server's `mark_*` tools"
     },
     {
+      "name": "antigravity-memory",
+      "surface": "memory",
+      "harness": "antigravity",
+      "agent": "Antigravity",
+      "output": "plugins/antigravity-memory",
+      "repo_instructions": "AGENTS.md or GEMINI.md",
+      "tool_form": "`call_mcp_tool` with `ServerName: <slug>`"
+    },
+    {
+      "name": "antigravity-knowledge",
+      "surface": "knowledge",
+      "harness": "antigravity",
+      "agent": "Antigravity",
+      "output": "plugins/antigravity-knowledge",
+      "repo_instructions": "AGENTS.md or GEMINI.md",
+      "tool_form": "`call_mcp_tool` with `ServerName: <slug>`"
+    },
+    {
       "name": "gateway-memory",
       "surface": "memory",
       "harness": "gateway",

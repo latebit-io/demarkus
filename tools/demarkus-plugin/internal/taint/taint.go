@@ -20,6 +20,7 @@ import (
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/facts"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"
 )
 
@@ -31,6 +32,7 @@ const maxSourceLen = 120
 
 var (
 	toolUseMarker = []byte(`"tool_use"`)
+	toolCalls     = []byte(`"tool_calls"`)
 	downloaders   = [][]string{{"curl"}, {"wget"}, {"aria2c"}, {"gh", "api"}}
 	browserRe     = regexp.MustCompile(`(?i)chrome|browser|playwright|puppeteer|selenium`)
 	webToolRe     = regexp.MustCompile(`(?i)fetch|scrape|crawl|search`)
@@ -121,9 +123,7 @@ func Merge(lists ...[]string) []string {
 	return out
 }
 
-// Transcript scans a Claude Code JSONL transcript and its subagents'
-// (<dir>/<session>/subagents/*.jsonl) for untrusted reads, first seen first,
-// stopping at MaxSources.
+// Transcript lists a Claude or Antigravity transcript's untrusted reads.
 func Transcript(path string) ([]string, error) {
 	s := &scanner{ids: map[string]string{}}
 	if err := s.file(path); err != nil {
@@ -178,6 +178,8 @@ type line struct {
 			Call
 		} `json:"content"`
 	} `json:"message"`
+	// ToolCalls are an Antigravity model step's calls.
+	ToolCalls []host.ToolCall `json:"tool_calls"`
 }
 
 // scan reads tool_use blocks only: tool results carry the untrusted text
@@ -186,7 +188,7 @@ func (s *scanner) scan(r io.Reader) error {
 	br := bufio.NewReaderSize(r, 64*1024)
 	for !s.full() {
 		raw, err := br.ReadBytes('\n')
-		if bytes.Contains(raw, toolUseMarker) {
+		if bytes.Contains(raw, toolUseMarker) || bytes.Contains(raw, toolCalls) {
 			s.line(raw, err == nil)
 		}
 		if errors.Is(err, io.EOF) {
@@ -219,6 +221,33 @@ func (s *scanner) line(raw []byte, complete bool) {
 			s.add(Of(&b.Call, s.memoryID))
 		}
 	}
+	for _, c := range l.ToolCalls {
+		s.add(antigravity(c.Name, c.Args, s.memoryID))
+	}
+}
+
+// antigravity names the untrusted read one Antigravity call is.
+func antigravity(name string, args host.Args, memoryID func(string) string) string {
+	var c Call
+	switch name {
+	case "search_web":
+		return name
+	case "read_url_content", "read_url":
+		return Clean(name + " " + publicURL(args.First("Url", "URL", "url")))
+	case host.RunCommand:
+		c.Name = "Bash"
+		c.Input.Command = args.First(host.CommandLineArg)
+	default:
+		if browserRe.MatchString(name) {
+			return Clean(name)
+		}
+		call, _ := host.AntigravityCall(name, args) //nolint:errcheck // undecodable Arguments: Input nil, classify by name
+		if _, mark := toolname.Parse(call.Tool); !mark && call.Eager && webToolRe.MatchString(call.Tool) {
+			return Clean(name)
+		}
+		c.Name, c.Input.URL = call.Tool, call.Input.First("url")
+	}
+	return Of(&c, memoryID)
 }
 
 func (s *scanner) add(source string) {

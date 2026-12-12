@@ -22,6 +22,8 @@ pairs=(
   "plugins/claude-code/scripts/bootstrap.sh|plugins/opencode-knowledge/scripts/bootstrap.sh"
   "plugins/claude-code/scripts/bootstrap.sh|plugins/pi-memory/scripts/bootstrap.sh"
   "plugins/claude-code/scripts/bootstrap.sh|plugins/pi-knowledge/scripts/bootstrap.sh"
+  "plugins/claude-code/scripts/bootstrap.sh|plugins/antigravity-memory/scripts/bootstrap.sh"
+  "plugins/claude-code/scripts/bootstrap.sh|plugins/antigravity-knowledge/scripts/bootstrap.sh"
   "plugins/claude-code/hooks/gate-post.sh|plugins/claude-code-knowledge/hooks/gate-post.sh"
   "plugins/claude-code/hooks/gate-pre.sh|plugins/claude-code-knowledge/hooks/gate-pre.sh"
   "plugins/claude-code/hooks/consent-pre.sh|plugins/claude-code-knowledge/hooks/consent-pre.sh"
@@ -30,11 +32,15 @@ pairs=(
   "plugins/cursor-memory/hooks/gate.sh|plugins/cursor-knowledge/hooks/gate.sh"
   "plugins/cursor-memory/hooks/consent.sh|plugins/cursor-knowledge/hooks/consent.sh"
   "plugins/cursor-memory/hooks/consent-prompt.sh|plugins/cursor-knowledge/hooks/consent-prompt.sh"
+  "plugins/antigravity-memory/hooks/gate-pre.sh|plugins/antigravity-knowledge/hooks/gate-pre.sh"
+  "plugins/antigravity-memory/hooks/gate-post.sh|plugins/antigravity-knowledge/hooks/gate-post.sh"
+  "plugins/antigravity-memory/hooks/static-guidance.sh|plugins/antigravity-knowledge/hooks/static-guidance.sh"
 )
 
 # memory hook|knowledge hook, identical once the surface flag is normalized
 labeled_pairs=(
   "plugins/claude-code/hooks/recall-nudge.sh|plugins/claude-code-knowledge/hooks/recall-nudge.sh"
+  "plugins/antigravity-memory/hooks/recall-nudge.sh|plugins/antigravity-knowledge/hooks/recall-nudge.sh"
 )
 
 # canonical|copy|function, the named TS function block identical

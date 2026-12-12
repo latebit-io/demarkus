@@ -34,6 +34,13 @@ Customize → Add Marketplace → Import from GitHub → https://github.com/late
 demarkus-memory → Add
 ```
 
+**Antigravity**
+
+```bash
+git clone https://github.com/latebit-io/demarkus
+agy plugin install "$PWD/demarkus/plugins/antigravity-memory"
+```
+
 **OpenCode**
 
 ```bash
@@ -48,7 +55,7 @@ pi install git:github.com/latebit-io/demarkus-pi-memory
 
 On pi before 0.99, run `pi install npm:pi-mcp-adapter` first.
 
-All plugins share `~/.demarkus`: one memory across every agent on the machine. Details per host: [Claude Code](plugins/claude-code/README.md), [Cursor](plugins/cursor-memory/), [OpenCode](plugins/opencode-memory/), [pi](plugins/pi-memory/).
+All plugins share `~/.demarkus`: one memory across every agent on the machine. Details per host: [Claude Code](plugins/claude-code/README.md), [Cursor](plugins/cursor-memory/), [Antigravity](plugins/antigravity-memory/), [OpenCode](plugins/opencode-memory/), [pi](plugins/pi-memory/).
 
 ## Join a knowledge base
 
@@ -59,7 +66,7 @@ Install the knowledge plugin beside the memory plugin, then join your system and
 /knowledge-join https://knowledge.example.com
 ```
 
-No server to run, no token to copy. Same plugin for [Cursor](plugins/cursor-knowledge/), [OpenCode](plugins/opencode-knowledge/), and [pi](plugins/pi-knowledge/). Try the live system: `/knowledge-join https://knowledge.demarkus.io`.
+No server to run, no token to copy. Same plugin for [Cursor](plugins/cursor-knowledge/), [Antigravity](plugins/antigravity-knowledge/), [OpenCode](plugins/opencode-knowledge/), and [pi](plugins/pi-knowledge/). Try the live system: `/knowledge-join https://knowledge.demarkus.io`.
 
 ## How it works
 

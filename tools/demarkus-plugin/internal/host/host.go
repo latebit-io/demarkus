@@ -14,6 +14,16 @@ import (
 // Args is tool arguments: an object or JSON text.
 type Args map[string]any
 
+// First is the first non-empty string value among keys.
+func (a Args) First(keys ...string) string {
+	for _, k := range keys {
+		if v, ok := a[k].(string); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 // UnmarshalJSON decodes an object, or a string holding one.
 func (a *Args) UnmarshalJSON(raw []byte) error {
 	var text string
@@ -29,8 +39,8 @@ func (a *Args) UnmarshalJSON(raw []byte) error {
 
 // gate phases of the two Claude Code gate hooks; Cursor has one pre-call hook.
 const (
-	gatePre  = "pre"
-	gatePost = "post"
+	GatePre  = "pre"
+	GatePost = "post"
 )
 
 // Host is one harness's contract with the plugin binary. A nil shape means
@@ -51,6 +61,10 @@ type Host struct {
 	httpAuthMarker bool
 	// noStatus: the harness shows the user no status line at session start.
 	noStatus bool
+	// Defers: post-call notes wait for the next model call.
+	Defers bool
+	// payload rewrites a hook payload to the snake_case fields.
+	payload  func(raw []byte) ([]byte, error)
 	nudge    func(event, text string) any
 	guidance func(text, status string) any
 	gate     func(phase string, v Verdict) (any, bool)
@@ -76,19 +90,29 @@ var (
 	}
 	OpenCode = Host{Name: "opencode"}
 	Pi       = Host{Name: "pi", mcpConfig: filepath.Join(".config", "mcp", "mcp.json"), httpAuthMarker: true}
+	// Antigravity: post-call text waits for the next model call.
+	Antigravity = Host{
+		Name: "antigravity", NudgeOnce: true, Defers: true,
+		payload:  antigravityPayload,
+		nudge:    antigravityNudge,
+		guidance: antigravityGuidance,
+		gate:     antigravityGate,
+	}
 )
 
 // hookFormats are the nudge and guidance --format values naming a payload
 // shape; gateFormats the gate's, where Claude's phase is part of the name.
 var (
-	hookFormats = map[string]Host{"claude": Claude, "cursor": Cursor}
+	hookFormats = map[string]Host{"claude": Claude, "cursor": Cursor, "antigravity": Antigravity}
 	gateFormats = map[string]struct {
 		host  Host
 		phase string
 	}{
-		"claude-pre":  {Claude, gatePre},
-		"claude-post": {Claude, gatePost},
-		"cursor":      {Cursor, ""},
+		"claude-pre":       {Claude, GatePre},
+		"claude-post":      {Claude, GatePost},
+		"cursor":           {Cursor, ""},
+		"antigravity-pre":  {Antigravity, GatePre},
+		"antigravity-post": {Antigravity, GatePost},
 	}
 )
 
@@ -148,6 +172,17 @@ func (h Host) HTTPEntry(url string) map[string]any {
 	return map[string]any{"url": url}
 }
 
+// HasPayload reports a host whose payload needs Payload.
+func (h Host) HasPayload() bool { return h.payload != nil }
+
+// Payload maps raw to snake_case hook fields.
+func (h Host) Payload(raw []byte) ([]byte, error) {
+	if h.payload == nil {
+		return raw, nil
+	}
+	return h.payload(raw)
+}
+
 // Nudge wraps a nudge for the hook that raised event.
 func (h Host) Nudge(event, text string) any { return h.nudge(event, text) }
 
@@ -165,6 +200,8 @@ type Verdict struct {
 	Notice string
 	// Updated, when set, replaces the tool input on a host that can.
 	Updated map[string]any
+	// InputKey: call argument holding Updated; "" means all arguments.
+	InputKey string
 }
 
 // Gate wraps a gate decision for phase; emit is false when this hook says
@@ -210,7 +247,7 @@ func cursorNudge(event, text string) any {
 // approves the call as stamped, never an allow that skips the prompt.
 func claudeGate(phase string, v Verdict) (any, bool) {
 	switch phase {
-	case gatePre:
+	case GatePre:
 		fields := map[string]any{"permissionDecisionReason": v.Reason}
 		switch v.Decision {
 		case "block":

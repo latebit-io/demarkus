@@ -12,6 +12,7 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent/consenttest"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/nudge"
 )
 
@@ -137,8 +138,20 @@ func TestHookSession(t *testing.T) {
 		`{"conversation_id":"c1","transcript_path":null}`:                      {"", "c1"},
 		"{": {},
 	} {
-		if tr, chat := hookSession(strings.NewReader(raw)); tr != want[0] || chat != want[1] {
-			t.Errorf("hookSession(%q) = %q, %q, want %q", raw, tr, chat, want)
+		if s := readSession(host.Host{}, strings.NewReader(raw)); s.TranscriptPath != want[0] || s.ConversationID != want[1] {
+			t.Errorf("readSession(%q) = %q, %q, want %q", raw, s.TranscriptPath, s.ConversationID, want)
+		}
+	}
+}
+
+func TestHookSessionAntigravity(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"conversationId":"c","cwd":"/w/sub","workspacePaths":["/w"]}`: "/w/sub",
+		`{"conversationId":"c"}`: "",
+	} {
+		s := readSession(host.Antigravity, strings.NewReader(raw))
+		if got := s.Cwd; got != want || s.ConversationID != "c" {
+			t.Errorf("readSession(%s) = dir %q chat %q, want %q", raw, got, s.ConversationID, want)
 		}
 	}
 }

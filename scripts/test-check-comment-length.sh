@@ -113,6 +113,18 @@ quote_in_block() { printf '\nvar x = 1 /* it'\''s */ // %s\n' "$ten" >> a.go; }
 multibyte() { if [ -n "$utf8" ]; then export LC_ALL=$utf8; fi; printf 'package a\n\nvar π = 3\n' > m.go; }
 example_output() { printf 'package a\n\nfunc ExampleA() {\n\t// Output:\n\t// %s\n}\n' "$long" > a_test.go; }
 output_mid_block() { printf 'package a\n\n// %s\n// Output: seven eight nine ten eleven\nfunc TestX() {}\n' "$six" > a_test.go; }
+two_lines() { printf '\n// one\n// two\nfunc C() {}\n' >> a.go; }
+blank_doc_line() { printf '\n// one\n//\nfunc C() {}\n' >> a.go; }
+block_two_lines() { printf '\n/* one\ntwo */\nfunc C() {}\n' >> a.go; }
+directive_after_line() { printf '\n// one\n//go:noinline\nfunc C() {}\n' >> a.go; }
+adjacent_blocks() { printf '\n/* one */\n/* two */\nfunc C() {}\n' >> a.go; }
+line_then_block() { printf '\n// one\n/* two */\nfunc C() {}\n' >> a.go; }
+block_then_line() { printf '\n/* one */\n// two\nfunc C() {}\n' >> a.go; }
+adjacent_templates() { printf '{{/* one */}}\n{{/* two */}}\nk: v\n' > ch/templates/b.yaml; }
+block_directive_close() { printf '\n/* note\n*/ //nolint:revive\nfunc C() {}\n' >> a.go; }
+block_then_directive() { printf '\n/* one */\n//go:noinline\nfunc C() {}\n' >> a.go; }
+untouched_block() { printf 'func C2() {}\n' >> b.go; }
+shell_two_lines() { printf '# one\n# two\n' >> a.sh; }
 output_non_test() { printf '\n// Output: %s\nfunc C() {}\n' "$long" >> a.go; }
 touch_block() { printf 'package a\n\n// %s changed\nfunc A() {}\n' "$long" > a.go; }
 touch_beside() { printf 'package a\n\n// %s\nfunc A2() {}\n' "$long" > a.go; }
@@ -160,7 +172,7 @@ shell_directive() { printf '# shellcheck disable=SC2034 %s\n' "$long" >> a.sh; }
 shell_directive_reason() { printf '# shellcheck disable=SC2046 # %s\n' "$long" >> a.sh; }
 yaml_long() { printf '# %s\nk: v\n' "$long" > c.yaml; }
 yaml_trailing() { printf 'k: v # %s\n' "$long" > d.yaml; }
-yaml_crlf() { printf '# %s\r\n#\r\n# seven eight nine ten\r\nk: v\r\n' "$six" > e.yaml; }
+yaml_crlf() { printf '# %s\r\nk: v\r\n' "$ten" > e.yaml; }
 helm_inline() { printf '{{- /* %s */}}\nk: v\n' "$long" > ch/templates/t.yaml; }
 helm_tpl() { printf '{{/*\n%s\n*/}}\n\n# not a comment %s\n' "$long" "$long" > _h.tpl; }
 script_no_ext() { printf '#!/bin/sh\n# %s\n' "$long" > hook; }
@@ -468,6 +480,18 @@ expect 1 "a.go:6" "quote inside block comment" quote_in_block
 expect 0 "" "non-ASCII identifier" multibyte
 expect 0 "" "example output" example_output
 expect 1 "a_test.go:3" "Output: inside a block" output_mid_block
+expect 1 "a.go:6" "two-line comment" two_lines
+expect 1 "a.go:6" "blank doc comment line" blank_doc_line
+expect 1 "a.go:6" "two-line block comment" block_two_lines
+expect 0 "" "directive after one-line comment" directive_after_line
+expect 0 "" "untouched multi-line comment" untouched_block
+expect 0 "" "adjacent one-line block comments" adjacent_blocks
+expect 0 "" "line comment then block comment" line_then_block
+expect 0 "" "block comment then line comment" block_then_line
+expect 0 "" "adjacent one-line template comments" adjacent_templates
+expect 1 "a.go:6" "block closed beside a directive" block_directive_close
+expect 0 "" "directive after one-line block comment" block_then_directive
+expect 1 "a.sh:3" "two-line shell comment" shell_two_lines
 expect 1 "a.go:6" "Output: outside a test" output_non_test
 expect 1 "a.go:3" "edited line in long block" touch_block
 expect 0 "" "edit beside long block" touch_beside
@@ -519,7 +543,7 @@ expect 0 "" "TypeScript non-ASCII regex" ts_multibyte
 expect 0 "" "deleted commented field beside long comment" delete_decl
 expect 0 "" "deleted line starting with *" delete_star
 expect 1 "d.go:3" "deleted block comment at block end" delete_block_end
-expect 1 "ch/templates/h.yaml:1" "deleted template comment at block end" delete_tpl_end
+expect 0 "" "deleted template comment leaves separate blocks" delete_tpl_end
 expect 0 "" "deleted note below a trailing comment" delete_note_below_trailing
 expect 0 "" "deleted note above a trailing comment" delete_note_above_trailing
 expect 0 "" "generated Go file after a block license" generated_after_license
@@ -579,9 +603,9 @@ expect 1 "ch/templates/g.yaml:3" "quote inside template comment" helm_quote_in_t
 expect 0 "" "Helm action starting inside a block scalar" helm_action_from_scalar
 expect 0 "" "only files without comment syntax changed" other_only
 expect 1 "ch/templates/_n.tpl:3" "action closed beside a template comment" action_closed_beside_comment
-expect 1 "ch/templates/r.yaml:5" "raw string inside a template comment" raw_in_template_comment
+expect 1 "ch/templates/r.yaml:1 ch/templates/r.yaml:5" "raw string inside a template comment" raw_in_template_comment
 expect 1 "ch/templates/w.yaml:5" "spaced template comment openers" gap_template_comment
-expect 1 "ch/templates/o.yaml:4" "raw string on a template comment opener" raw_on_comment_opener
+expect 1 "ch/templates/o.yaml:1 ch/templates/o.yaml:4" "raw string on a template comment opener" raw_on_comment_opener
 expect 1 "a2/util.go:3" "rename pairing matches name-status" rename_pairing
 expect 1 "a.go:6" "tracked generated file" generated_tracked
 expect 1 "c2.sh:1" "deleted reasoned directive before a plain one" delete_reasoned_before_plain_sh
