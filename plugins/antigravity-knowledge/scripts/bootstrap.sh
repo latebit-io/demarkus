@@ -13,7 +13,6 @@ version_at_least() {
   IFS=. read -r have_major have_minor have_patch <<<"$1"
   IFS=. read -r need_major need_minor need_patch <<<"$2"
   [[ "${have_major}" =~ ^[0-9]+$ && "${have_minor}" =~ ^[0-9]+$ && "${have_patch}" =~ ^[0-9]+$ ]] || return 1
-  # 10#: a leading-zero component would otherwise parse as octal.
   ((10#${have_major} > 10#${need_major})) ||
     ((10#${have_major} == 10#${need_major} && 10#${have_minor} > 10#${need_minor})) ||
     ((10#${have_major} == 10#${need_major} && 10#${have_minor} == 10#${need_minor} && 10#${have_patch} >= 10#${need_patch}))
@@ -67,7 +66,6 @@ fi
 [[ "${expected}" == "${actual}" ]] || { echo "[demarkus] bootstrap: checksum mismatch for ${arc}" >&2; exit 1; }
 
 tar -xzf "${tmp}/${arc}" -C "${tmp}"
-# Atomic install; a directory at BIN would swallow the mv.
 if [ -d "${BIN}" ]; then echo "[demarkus] bootstrap: ${BIN} is a directory; remove it and retry" >&2; exit 1; fi
 install -m 0755 "${tmp}/demarkus-plugin" "${BIN}.new.$$"
 mv -f "${BIN}.new.$$" "${BIN}"

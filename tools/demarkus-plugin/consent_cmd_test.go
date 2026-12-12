@@ -144,7 +144,6 @@ func TestHookSession(t *testing.T) {
 	}
 }
 
-// Antigravity names the project in its payload, not the environment.
 func TestHookSessionAntigravity(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{"conversationId":"c","cwd":"/w/sub","workspacePaths":["/w"]}`: "/w/sub",

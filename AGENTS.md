@@ -41,24 +41,28 @@ touches follows them strictly.
   hold up — disagreement backed by reasoning is expected.
 - Never silently swallow errors. Every error is explicitly handled — logged or
   surfaced. No `_ = fn()` without a comment saying what is dropped.
-- Comments document, never justify. A comment says what a symbol, field or step
-  does: inputs, outputs, errors, and the order, locking and concurrency a caller
-  relies on. It never defends a design choice, argues against an alternative,
-  answers a review, cites another project, or explains why the code is right;
-  rationale goes in the PR, the commit message or an ADR. A comment is at most
-  10 words, counting the whole block (`//`, `/* */`, `#` or `{{/* */}}`,
-  trailing ones included); what does not fit goes in `docs/`. Not counted: tool
-  directives (`//go:`, `//nolint`, `# shellcheck`, `# syntax=`), `// Output:`
-  blocks in `_test.go` files, and `Code generated` files. A
-  `//nolint:x // reason` reason counts and names what is suppressed. Rewrite a
-  justifying or longer comment in any line you change; untouched code keeps its
-  comments until touched. Move files with `git mv`, or the check treats them as
-  new.
-  `scripts/check-comment-length.sh` (pre-commit and CI) fails on a touched
-  comment over 10 words in Go, TypeScript, JavaScript, scripts, configs and Helm
-  templates; CodeRabbit's two comment checks cover justification and the rest.
-  Locally it reads the working tree, not the index: restage before
-  committing. CI checks the pull request merged into main.
+- No comments: the code states its intent. Names, types, small functions and
+  tests say what a comment would. Before writing one, rename, extract or type
+  the thing instead.
+  - Allowed, one line of at most 10 words each:
+    - a doc comment the linter requires (revive `exported`, package comments);
+    - a shell script's header line under the shebang;
+    - what a `_ = fn()` drops, or a `//nolint:x // reason`.
+  - Never: rationale, history, justification, review answers, step narration
+    inside a body, or a restatement of the code. Rationale goes in the PR, the
+    commit message or an ADR.
+  - An invariant a comment would state (one timeout under another, an order, a
+    lock held) becomes a test or a type.
+  - Not counted: tool directives (`//go:`, `//nolint`, `# shellcheck`,
+    `# syntax=`), `// Output:` blocks in `_test.go` files, and `Code generated`
+    files.
+  - Lazy migration: no sweeps of untouched code. In any code you change, delete
+    its comments, or cut each to one line when one is still needed.
+  - Move files with `git mv`, or the check treats every line as new.
+  - `scripts/check-comment-length.sh` (pre-commit and CI) fails on a touched
+    comment over one line or 10 words in Go, TypeScript, JavaScript, scripts,
+    configs and Helm templates. It reads the working tree, not the index:
+    restage before committing. CI checks the pull request merged into main.
 - After each implementation, run tests and `bash pre-commit.sh`.
 - Builds go to `<module>/bin/`: `make`, or `go build -o bin/<name>`. Never a bare
   `go build` of a main package or `go test -c` in the tree; `scripts/check-no-binaries.sh`

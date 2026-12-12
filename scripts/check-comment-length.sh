@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fails on touched working-tree comment blocks over 10 words.
+# Fails on touched comments over one line or 10 words.
 set -euo pipefail
 
 export LC_ALL=C
@@ -205,8 +205,9 @@ NR == FNR {
   next
 }
 function flush() {
-  if (words > max && marked) printf "%s:%d: comment has %d words, limit %d\n", fname, start, words, max
-  words = 0; start = 0; skip = 0; marked = 0; pend = 0
+  if (marked && words > max) printf "%s:%d: comment has %d words, limit %d\n", fname, start, words, max
+  else if (marked && lines > 1) printf "%s:%d: comment has %d lines, limit 1\n", fname, start, lines
+  words = 0; lines = 0; start = 0; skip = 0; marked = 0; pend = 0
 }
 function count(s,    n, i, p) {
   n = split(s, p, " ")
@@ -233,7 +234,7 @@ function add() {
   if (ehi[fname, FNR] && !alone && !(yaml && wd >= 0 && hind[fname, FNR] >= wd)) marked = 1
   if (test && start == 0 && text ~ /^[ \t]*(Unordered output|Output):/) skip = 1
   if (start == 0) start = FNR
-  if (!skip) count(text)
+  if (!skip) { count(text); lines++ }
   if (alone && !open) flush()
 }
 END { eof(); flush() }
@@ -464,6 +465,6 @@ if [ -n "$slash_out$hash_out" ]; then
   for o in "$slash_out" "$hash_out"; do
     if [ -n "$o" ]; then echo "$o"; fi
   done
-  echo "check-comment-length: touched comments over $max words (AGENTS.md)" >&2
+  echo "check-comment-length: touched comments over one line or $max words (AGENTS.md)" >&2
   exit 1
 fi

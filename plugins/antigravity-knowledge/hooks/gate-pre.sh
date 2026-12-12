@@ -2,7 +2,6 @@
 # PreToolUse gate: deny, force_ask or {}; crash denies writes.
 set -uo pipefail
 BIN="${HOME}/.demarkus/bin/demarkus-plugin"
-# TERM after this many seconds; under the 20s hook timeout.
 GATE_SECS=12
 payload=""
 [[ -t 0 ]] || IFS= read -r -d '' payload || true

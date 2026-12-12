@@ -57,7 +57,6 @@ for plugin in claude-code claude-code-knowledge cursor-memory cursor-knowledge; 
   [ ! -s "$TMP/out" ] || fail "$plugin: stdout not empty after a failed guidance"
 done
 
-# Antigravity reads stdout as JSON: a failed guidance prints {}.
 for plugin in antigravity-memory antigravity-knowledge; do
   run_hook "$plugin" 0 guidance
   [ "$HOOK_STATUS" = 0 ] || fail "$plugin: guidance failure exited $HOOK_STATUS"
