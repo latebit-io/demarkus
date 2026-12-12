@@ -222,7 +222,7 @@ function begin() { eof(); flush(); fname = FILENAME; sub(/^\.\//, "", fname) }
 # add counts one comment line; alone lines are own blocks.
 function add() {
   if (!has) { flush(); return }
-  if (dir && text ~ /^[ \t]*$/) {
+  if (dir && !cont && text ~ /^[ \t]*$/) {
     if (!full) flush()
     else if (start && (hit[fname, FNR] || gap[fname, FNR - 1])) pend = 1
     return

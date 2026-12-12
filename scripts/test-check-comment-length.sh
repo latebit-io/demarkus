@@ -121,6 +121,8 @@ adjacent_blocks() { printf '\n/* one */\n/* two */\nfunc C() {}\n' >> a.go; }
 line_then_block() { printf '\n// one\n/* two */\nfunc C() {}\n' >> a.go; }
 block_then_line() { printf '\n/* one */\n// two\nfunc C() {}\n' >> a.go; }
 adjacent_templates() { printf '{{/* one */}}\n{{/* two */}}\nk: v\n' > ch/templates/b.yaml; }
+block_directive_close() { printf '\n/* note\n*/ //nolint:revive\nfunc C() {}\n' >> a.go; }
+block_then_directive() { printf '\n/* one */\n//go:noinline\nfunc C() {}\n' >> a.go; }
 untouched_block() { printf 'func C2() {}\n' >> b.go; }
 shell_two_lines() { printf '# one\n# two\n' >> a.sh; }
 output_non_test() { printf '\n// Output: %s\nfunc C() {}\n' "$long" >> a.go; }
@@ -487,6 +489,8 @@ expect 0 "" "adjacent one-line block comments" adjacent_blocks
 expect 0 "" "line comment then block comment" line_then_block
 expect 0 "" "block comment then line comment" block_then_line
 expect 0 "" "adjacent one-line template comments" adjacent_templates
+expect 1 "a.go:6" "block closed beside a directive" block_directive_close
+expect 0 "" "directive after one-line block comment" block_then_directive
 expect 1 "a.sh:3" "two-line shell comment" shell_two_lines
 expect 1 "a.go:6" "Output: outside a test" output_non_test
 expect 1 "a.go:3" "edited line in long block" touch_block
