@@ -92,6 +92,8 @@ jobs:
               - 'plugins/cursor-memory/**'
               - 'plugins/cursor-knowledge/**'
               - '.cursor-plugin/**'
+              - 'plugins/antigravity-memory/**'
+              - 'plugins/antigravity-knowledge/**'
               - 'tools/plugin-prompts/**'
               - 'knowledge/internal/broker/gateway/prompts/**'
               - 'client/cmd/demarkus-mcp/prompts/**'
@@ -467,7 +469,7 @@ jobs:
         run: |
           jq empty .cursor-plugin/marketplace.json
           for p in cursor-memory cursor-knowledge; do
-            bash -n plugins/$p/hooks/*.sh plugins/$p/scripts/bootstrap.sh
+            for f in plugins/$p/hooks/*.sh plugins/$p/scripts/bootstrap.sh; do bash -n "$f"; done
             shellcheck -S warning plugins/$p/hooks/*.sh plugins/$p/scripts/bootstrap.sh
             for f in plugins/$p/.cursor-plugin/plugin.json plugins/$p/hooks/hooks.json; do
               jq empty "$f"
@@ -475,6 +477,15 @@ jobs:
             bash plugins/$p/hooks/test.sh
           done
           jq empty plugins/cursor-memory/mcp.json
+      - name: Check the Antigravity plugins
+        run: |
+          for p in antigravity-memory antigravity-knowledge; do
+            for f in plugins/$p/hooks/*.sh plugins/$p/scripts/*.sh; do bash -n "$f"; done
+            shellcheck -S warning plugins/$p/hooks/*.sh plugins/$p/scripts/*.sh
+            jq empty plugins/$p/plugin.json plugins/$p/hooks.json
+            bash plugins/$p/hooks/test.sh
+          done
+          jq empty plugins/antigravity-memory/mcp_config.json
       - name: Check the Claude Code memory plugin manifests
         run: jq empty plugins/claude-code/.claude-plugin/plugin.json plugins/claude-code/.mcp.json
 

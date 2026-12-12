@@ -63,6 +63,8 @@ jobs:
                   plugins/opencode-knowledge/package.json \
                   plugins/cursor-memory/.cursor-plugin/plugin.json \
                   plugins/cursor-knowledge/.cursor-plugin/plugin.json \
+                  plugins/antigravity-memory/plugin.json \
+                  plugins/antigravity-knowledge/plugin.json \
                   .claude-plugin/marketplace.json \
                   .cursor-plugin/marketplace.json
           git commit -m "chore(plugins): bump managed binaries to latest release" \

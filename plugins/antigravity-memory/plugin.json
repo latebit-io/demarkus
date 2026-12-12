@@ -1,0 +1,13 @@
+{
+  "name": "demarkus-memory",
+  "version": "0.13.287",
+  "description": "Local, versioned memory for Antigravity via demarkus. Zero-config install: spawns a local demarkus-server, auto-generates a token, wires MCP tools for fetch/publish/append/graph/lookup, injects standing guidance so sessions self-document to your soul, and enforces a publish tag-gate so documents stay findable via lookup.",
+  "author": {
+    "name": "latebit",
+    "url": "https://github.com/latebit-io"
+  },
+  "homepage": "https://github.com/latebit-io/demarkus/tree/main/plugins/antigravity-memory",
+  "repository": "https://github.com/latebit-io/demarkus",
+  "license": "MIT",
+  "keywords": ["memory", "demarkus", "mark-protocol", "local-first", "mcp"]
+}

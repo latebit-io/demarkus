@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/facts"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"
 )
 
@@ -43,7 +45,7 @@ type Scan struct {
 var (
 	notifiedIDRe        = regexp.MustCompile(`<tool-use-id>([^<]+)</tool-use-id>`)
 	taskNotificationTag = []byte("<task-notification>")
-	toolBlockMarkers    = [][]byte{[]byte(`"tool_use"`), []byte(`"tool_result"`)}
+	toolBlockMarkers    = [][]byte{[]byte(`"tool_use"`), []byte(`"tool_result"`), []byte(`"tool_calls"`), []byte(`"exit_code"`)}
 )
 
 // transcriptLine is the slice of a Claude Code JSONL record the scan reads.
@@ -63,6 +65,17 @@ type transcriptLine struct {
 		IsAsync          bool   `json:"isAsync"`
 		BackgroundTaskID string `json:"backgroundTaskId"`
 	} `json:"toolUseResult"`
+	// ToolCalls are an Antigravity model step's calls.
+	ToolCalls []host.ToolCall `json:"tool_calls"`
+	// ExitCode is an Antigravity command result's exit status.
+	ExitCode *int `json:"exit_code"`
+}
+
+// agyEdits are Antigravity's file-changing tools.
+var agyEdits = map[string]bool{
+	"write_file": true, "edit_file": true, "delete_file": true, "apply_patch": true,
+	"notebook_edit": true, "write_to_file": true, "replace_file_content": true,
+	"multi_replace_file_content": true,
 }
 
 type contentBlock struct {
@@ -81,9 +94,7 @@ type contentBlock struct {
 	} `json:"input"`
 }
 
-// ScanTranscript derives the session-end signals from a Claude Code JSONL
-// transcript plus its subagents' (<dir>/<session>/subagents/*.jsonl): edits and
-// journal writes only, and a subagent's current journal counts (order unknown).
+// ScanTranscript derives session-end signals from a Claude or Antigravity transcript.
 func ScanTranscript(path string) (Scan, error) {
 	sig, err := scanFile(path)
 	if err != nil {
@@ -120,6 +131,7 @@ type scanner struct {
 	sig     Scan
 	pending map[string]bool          // background tool_use ids without a task-notification yet
 	checks  map[string]facts.Command // Bash tool_use ids running a recognized check, awaiting a result
+	agyRuns []facts.Command          // latest Antigravity step's commands, awaiting results in order
 }
 
 func scanTranscript(r io.Reader) (Scan, error) {
@@ -163,6 +175,14 @@ func (s *scanner) line(line []byte) {
 			delete(s.pending, m[1])
 		}
 	}
+	if len(tl.ToolCalls) > 0 {
+		s.agyCalls(tl.ToolCalls)
+		return
+	}
+	if tl.ExitCode != nil {
+		s.agyResult(*tl.ExitCode)
+		return
+	}
 	if len(tl.Message.Content) == 0 || tl.Message.Content[0] != '[' {
 		return // string content carries no tool blocks
 	}
@@ -177,11 +197,7 @@ func (s *scanner) line(line []byte) {
 		case "tool_use":
 			switch b.Name {
 			case "Edit", "MultiEdit", "Write", "NotebookEdit":
-				if !isScratchPath(b.Input.FilePath) && !isScratchPath(b.Input.NotebookPath) {
-					s.sig.ChangedFiles = true
-					s.sig.JournalWrite = false // an edit after the entry leaves it stale
-					s.sig.LastEdit = cmp.Or(b.Input.FilePath, b.Input.NotebookPath)
-				}
+				s.edit(b.Input.FilePath, b.Input.NotebookPath)
 			case "Bash":
 				if cmd := facts.Classify(b.Input.Command); len(cmd.Checks) > 0 {
 					s.checks[b.ID] = cmd
@@ -197,6 +213,54 @@ func (s *scanner) line(line []byte) {
 			s.checkResult(b, background)
 		}
 	}
+}
+
+// edit records a project edit; scratch paths are skipped.
+func (s *scanner) edit(paths ...string) {
+	if slices.ContainsFunc(paths, isScratchPath) {
+		return
+	}
+	s.sig.ChangedFiles = true
+	s.sig.JournalWrite = false // an edit after the entry leaves it stale
+	s.sig.LastEdit = cmp.Or(paths...)
+}
+
+// record sets each of cmd's checks to its outcome.
+func (s *scanner) record(cmd facts.Command, exitOK bool) {
+	outcome := cmd.Outcome(exitOK)
+	for _, c := range cmd.Checks {
+		s.sig.Checks[c] = outcome
+	}
+}
+
+// agyCalls reads one Antigravity step's edits, commands and journal writes.
+func (s *scanner) agyCalls(calls []host.ToolCall) {
+	s.agyRuns = s.agyRuns[:0]
+	for i := range calls {
+		c := &calls[i]
+		if c.Name == host.RunCommand {
+			s.agyRuns = append(s.agyRuns, facts.Classify(c.Args.First(host.CommandLineArg)))
+		}
+		if agyEdits[c.Name] {
+			s.edit(c.Args.First("Path", "TargetFile"))
+		}
+		call, err := host.AntigravityCall(c.Name, c.Args)
+		if err != nil {
+			continue // undecodable Arguments: not a journal write
+		}
+		if toolname.IsJournalWrite(call.Tool, call.Input.First("url"), call.Input.First("route")) {
+			s.sig.JournalWrite = true
+		}
+	}
+}
+
+// agyResult records the next pending command's check outcome.
+func (s *scanner) agyResult(code int) {
+	if len(s.agyRuns) == 0 {
+		return
+	}
+	s.record(s.agyRuns[0], code == 0)
+	s.agyRuns = s.agyRuns[1:]
 }
 
 // exitCodeContent decodes a tool_result's content only to whether it starts
@@ -223,10 +287,7 @@ func (s *scanner) checkResult(b *contentBlock, background bool) {
 	if b.IsError && !bool(b.ExitCode) {
 		return
 	}
-	outcome := cmd.Outcome(!b.IsError)
-	for _, c := range cmd.Checks {
-		s.sig.Checks[c] = outcome
-	}
+	s.record(cmd, !b.IsError)
 }
 
 // notificationText: the harness-written prompt carrying a task-notification

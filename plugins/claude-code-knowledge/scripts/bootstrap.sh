@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# bootstrap.sh — the ONE bash script the demarkus plugins retain. It ensures the
-# shared demarkus-plugin binary is at the pinned version or newer, then exits.
-# Everything else (provisioning the server, gates, nudges, guidance, registry)
-# lives in that binary. A harness's session-start runs this, then calls
-# `demarkus-plugin provision` (memory) / `demarkus-plugin guidance` (knowledge).
-#
-# Chicken-and-egg: you need the binary to run the binary, so this tiny installer
-# is irreducible. It carries only the demarkus-plugin version pin; the binary
-# itself pins + downloads the server/mcp/token.
+# Installs demarkus-plugin at the pinned version or newer.
 
 set -euo pipefail
 
@@ -15,8 +7,7 @@ TOOLS_VERSION="0.98.1"   # demarkus-plugin ships in the tools/ release
 BIN_DIR="${HOME}/.demarkus/bin"
 BIN="${BIN_DIR}/demarkus-plugin"
 
-# The binary is shared by every installed demarkus plugin. The pin is a minimum:
-# an older plugin must never downgrade a helper a newer one installed.
+# version_at_least: true when $1 >= $2 (major.minor.patch).
 version_at_least() {
   local have_major have_minor have_patch need_major need_minor need_patch
   IFS=. read -r have_major have_minor have_patch <<<"$1"
@@ -51,8 +42,7 @@ case "$(uname -m)" in
 esac
 plat="${os}_${arch}"
 
-# Preflight every tool the install path needs, BEFORE any network I/O, so a host
-# missing one fails with an actionable message instead of a bare error mid-way.
+# Preflight required tools before any download.
 command -v curl    >/dev/null 2>&1 || { echo "[demarkus] bootstrap: curl required" >&2; exit 1; }
 command -v tar     >/dev/null 2>&1 || { echo "[demarkus] bootstrap: tar required" >&2; exit 1; }
 command -v install >/dev/null 2>&1 || { echo "[demarkus] bootstrap: install(1) required" >&2; exit 1; }
@@ -77,8 +67,7 @@ fi
 [[ "${expected}" == "${actual}" ]] || { echo "[demarkus] bootstrap: checksum mismatch for ${arc}" >&2; exit 1; }
 
 tar -xzf "${tmp}/${arc}" -C "${tmp}"
-# Two concurrent bootstraps must not let a reader exec a half-written binary;
-# a directory at ${BIN} would silently swallow the mv (file moved inside it).
+# Atomic install; a directory at BIN would swallow the mv.
 if [ -d "${BIN}" ]; then echo "[demarkus] bootstrap: ${BIN} is a directory; remove it and retry" >&2; exit 1; fi
 install -m 0755 "${tmp}/demarkus-plugin" "${BIN}.new.$$"
 mv -f "${BIN}.new.$$" "${BIN}"

@@ -196,6 +196,7 @@ if [[ "$memory_changed" == true ]]; then
   _=$(bump_json_version plugins/opencode-memory/package.json)
   cv_ver="$(bump_json_version plugins/cursor-memory/.cursor-plugin/plugin.json)"
   set_marketplace_version "$cursor_marketplace" "plugins/cursor-memory" "$cv_ver"
+  _=$(bump_json_version plugins/antigravity-memory/plugin.json)
   emit memory_version "$mv_ver"
 fi
 if [[ "$knowledge_changed" == true ]]; then
@@ -208,6 +209,7 @@ if [[ "$knowledge_changed" == true ]]; then
   fi
   ck_ver="$(bump_json_version plugins/cursor-knowledge/.cursor-plugin/plugin.json)"
   set_marketplace_version "$cursor_marketplace" "plugins/cursor-knowledge" "$ck_ver"
+  _=$(bump_json_version plugins/antigravity-knowledge/plugin.json)
   emit knowledge_version "$kv_ver"
 fi
 

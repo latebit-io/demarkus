@@ -47,6 +47,8 @@ type Input struct {
 	GenerationID string `json:"generation_id"`
 	// ToolUseID is Claude's id of the call, the same for every hook on it.
 	ToolUseID string `json:"tool_use_id"`
+	// InputKey is the call argument nesting the tool input.
+	InputKey string `json:"tool_input_key"`
 	// SessionID is Claude's session, the scope of a warning shown once.
 	SessionID string `json:"session_id"`
 	// Taint lists untrusted reads an adapter that sees every tool tracked

@@ -52,6 +52,8 @@ type Input struct {
 	SessionID      string `json:"session_id"`
 	TranscriptPath string `json:"transcript_path"`
 	StopHookActive bool   `json:"stop_hook_active"`
+	// Aborted: the turn ended without finishing; no nudge.
+	Aborted bool `json:"aborted"`
 	// Cwd locates the repo for the session facts; "" falls back to the host's
 	// project dir, then the process cwd.
 	Cwd string `json:"cwd"`
@@ -120,6 +122,9 @@ func Evaluate(in *Input) (Output, error) {
 }
 
 func recall(in *Input) (Output, error) {
+	if in.Prompt == "" {
+		return Output{}, nil
+	}
 	lc := strings.ToLower(in.Prompt)
 	if in.Surface == "knowledge" {
 		present, err := config.KnowledgePresent()
@@ -191,8 +196,8 @@ func promote(in *Input) (Output, error) {
 }
 
 func sessionEnd(in *Input) (Output, error) {
-	if in.StopHookActive {
-		return Output{}, nil // already blocked once this turn
+	if in.StopHookActive || in.Aborted {
+		return Output{}, nil // blocked once this turn, or turn aborted
 	}
 	present, err := config.LocalMemoryPresent()
 	if err != nil || !present {

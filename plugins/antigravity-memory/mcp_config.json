@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "demarkus-memory": {
+      "command": "bash",
+      "args": ["${PLUGIN_ROOT}/scripts/mcp-launch.sh", "mcp-serve"]
+    }
+  }
+}

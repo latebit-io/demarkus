@@ -22,6 +22,9 @@ run_hook() {
   HOOK_HOME="$tree/home"
   mkdir -p "$tree/hooks" "$tree/scripts" "$tree/context" "$HOOK_HOME/.demarkus/bin"
   cp "$ROOT/plugins/$plugin/hooks/session-start.sh" "$tree/hooks/"
+  if [ -f "$ROOT/plugins/$plugin/hooks/static-guidance.sh" ]; then
+    cp "$ROOT/plugins/$plugin/hooks/static-guidance.sh" "$tree/hooks/"
+  fi
   cp "$ROOT/plugins/$plugin/context/session-guidance.md" "$tree/context/"
   printf '#!/usr/bin/env bash\necho bootstrap >> "%s/calls"\nexit %s\n' "$HOOK_HOME" "$bootstrap_exit" > "$tree/scripts/bootstrap.sh"
   cat > "$HOOK_HOME/.demarkus/bin/demarkus-plugin" <<STUB
@@ -41,7 +44,7 @@ static_guidance() {
 
 calls() { tr '\n' ' ' < "$HOOK_HOME/calls"; }
 
-for plugin in claude-code-knowledge cursor-memory cursor-knowledge; do
+for plugin in claude-code-knowledge cursor-memory cursor-knowledge antigravity-memory antigravity-knowledge; do
   run_hook "$plugin" 1 none
   [ "$HOOK_STATUS" = 0 ] || fail "$plugin: bootstrap failure exited $HOOK_STATUS"
   grep -q "bootstrap failed" "$TMP/err" || fail "$plugin: bootstrap failure not reported"
@@ -54,8 +57,16 @@ for plugin in claude-code claude-code-knowledge cursor-memory cursor-knowledge; 
   [ ! -s "$TMP/out" ] || fail "$plugin: stdout not empty after a failed guidance"
 done
 
+# Antigravity reads stdout as JSON: a failed guidance prints {}.
+for plugin in antigravity-memory antigravity-knowledge; do
+  run_hook "$plugin" 0 guidance
+  [ "$HOOK_STATUS" = 0 ] || fail "$plugin: guidance failure exited $HOOK_STATUS"
+  grep -q "guidance exited 7" "$TMP/err" || fail "$plugin: guidance failure not reported"
+  [ "$(cat "$TMP/out")" = '{}' ] || fail "$plugin: stdout after a failed guidance: $(cat "$TMP/out")"
+done
+
 # Only the memory plugins provision a server.
-for plugin in claude-code cursor-memory; do
+for plugin in claude-code cursor-memory antigravity-memory; do
   run_hook "$plugin" 0 provision
   [ "$HOOK_STATUS" = 0 ] || fail "$plugin: provision failure exited $HOOK_STATUS"
   grep -q "provision exited 7" "$TMP/err" || fail "$plugin: provision failure not reported"
@@ -69,8 +80,13 @@ run_hook cursor-memory 0 none
 run_hook claude-code 0 none
 [ "$(calls)" = "provision if-configured guidance " ] || fail "claude-code: ran $(calls)"
 
+run_hook antigravity-memory 0 none
+[ "$(calls)" = "bootstrap provision if-configured guidance " ] || fail "antigravity-memory: ran $(calls)"
+
 run_hook claude-code-knowledge 0 none
 [ "$(calls)" = "bootstrap guidance " ] || fail "claude-code-knowledge: ran $(calls)"
+run_hook antigravity-knowledge 0 none
+[ "$(calls)" = "bootstrap guidance " ] || fail "antigravity-knowledge: ran $(calls)"
 
 # No usable binary and no claude CLI (a sandbox, or the memory launcher's first
 # run): the static guidance stands in, without the generator's marker lines.
@@ -78,6 +94,16 @@ for plugin in claude-code claude-code-knowledge; do
   HOOK_PATH="/usr/bin:/bin" run_hook "$plugin" 0 none no-bin
   [ "$HOOK_STATUS" = 0 ] || fail "$plugin: no-bin run exited $HOOK_STATUS"
   [ ! -e "$HOOK_HOME/calls" ] || fail "$plugin: no-bin ran $(calls)"
+  static_guidance "$plugin" || fail "$plugin: no-bin output is not the static guidance"
+done
+
+# Antigravity without a binary injects the static guidance as JSON.
+for plugin in antigravity-memory antigravity-knowledge; do
+  run_hook "$plugin" 0 none no-bin
+  [ "$HOOK_STATUS" = 0 ] || fail "$plugin: no-bin run exited $HOOK_STATUS"
+  [ "$(calls)" = "bootstrap " ] || fail "$plugin: no-bin ran $(calls)"
+  jq -r '.injectSteps[0].systemMessage.systemMessage' "$TMP/out" > "$TMP/text" || fail "$plugin: no-bin output is not JSON"
+  cp "$TMP/text" "$TMP/out"
   static_guidance "$plugin" || fail "$plugin: no-bin output is not the static guidance"
 done
 

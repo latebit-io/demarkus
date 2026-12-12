@@ -30,6 +30,7 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/hosttools"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/nudge"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/pending"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/release"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/update"
 )
@@ -93,15 +94,27 @@ func printUsage() {
 
 var sentinelSafeRe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
-// readNudgeInput decodes the hook payload; empty input is a zero Input.
-func readNudgeInput(r io.Reader) (nudge.Input, error) {
-	var in nudge.Input
+// readHook reads a hook payload in h's snake_case fields.
+func readHook(h host.Host, r io.Reader) ([]byte, error) {
 	raw, err := io.ReadAll(r)
 	if err != nil {
-		return in, fmt.Errorf("read input: %w", err)
+		return nil, fmt.Errorf("read input: %w", err)
 	}
 	if strings.TrimSpace(string(raw)) == "" {
-		return in, nil
+		return nil, nil
+	}
+	if raw, err = h.Payload(raw); err != nil {
+		return nil, fmt.Errorf("parse input: %w", err)
+	}
+	return raw, nil
+}
+
+// readNudgeInput decodes the payload; empty input is zero.
+func readNudgeInput(h host.Host, r io.Reader) (nudge.Input, error) {
+	var in nudge.Input
+	raw, err := readHook(h, r)
+	if err != nil || raw == nil {
+		return in, err
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return in, fmt.Errorf("parse input: %w", err)
@@ -109,12 +122,10 @@ func readNudgeInput(r io.Reader) (nudge.Input, error) {
 	return in, nil
 }
 
-// cmdNudge reads a nudge request as JSON on stdin and emits the reminder in
-// the adapter's --format shape (json | claude | cursor). Empty nudge → no
-// output; fails silent.
+// cmdNudge prints stdin's nudge in --format's shape; fails silent.
 func cmdNudge() {
 	fs := flag.NewFlagSet("nudge", flag.ExitOnError)
-	format := fs.String("format", "json", "output format: json | claude | cursor")
+	format := fs.String("format", "json", "output format: json | claude | cursor | antigravity")
 	event := fs.String("event", "", "override event: recall | promote | session-end | consent")
 	surface := fs.String("surface", "", "override surface: memory | knowledge")
 	changed := fs.Bool("changed-files", false, "session-end: the session changed files")
@@ -126,7 +137,8 @@ func cmdNudge() {
 		return
 	}
 
-	in, err := readNudgeInput(os.Stdin)
+	h, hosted := host.ForHook(*format)
+	in, err := readNudgeInput(h, os.Stdin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: "+err.Error())
 		return
@@ -152,28 +164,43 @@ func cmdNudge() {
 		in.MemoryWrite = *memoryWrite
 	}
 
-	h, hosted := host.ForHook(*format)
-	if text, err := optInText(&in); err != nil {
+	out := evalNudge(h, hosted, &in)
+	if h.Defers && in.Event == "recall" {
+		injectPending(in.ConversationID, out.Nudge)
+		return
+	}
+	if out.Nudge == "" {
+		return
+	}
+	if !hosted {
+		printJSON(out)
+		return
+	}
+	emitHook(in.ConversationID, h.Nudge(in.Event, out.Nudge))
+}
+
+// evalNudge is in's nudge; empty Nudge for none, errors logged.
+func evalNudge(h host.Host, hosted bool, in *nudge.Input) nudge.Output {
+	if text, err := optInText(in); err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: opt-in: "+err.Error())
 	} else if text != "" {
-		emitNudge(h, hosted, in.Event, nudge.Output{Nudge: text})
-		return
+		return nudge.Output{Nudge: text}
 	}
 	// A once-per-session nudge is a sentinel keyed on session_id in the temp dir.
 	var sentinel string
 	if hosted && h.NudgeOnce && in.Event == "session-end" && in.SessionID != "" {
 		sentinel = filepath.Join(os.TempDir(), "demarkus-memory-nudge-"+sentinelSafeRe.ReplaceAllString(in.SessionID, "_"))
 		if _, err := os.Stat(sentinel); err == nil {
-			return
+			return nudge.Output{}
 		}
 	}
-	out, err := nudge.Evaluate(&in)
+	out, err := nudge.Evaluate(in)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: evaluate: "+err.Error())
-		return
+		return nudge.Output{}
 	}
 	if out.Nudge == "" {
-		return // nothing to surface
+		return out // nothing to surface
 	}
 	if sentinel != "" {
 		// O_EXCL: concurrent Stops race to one nudge; a pre-existing path or
@@ -181,29 +208,44 @@ func cmdNudge() {
 		f, err := os.OpenFile(sentinel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			if os.IsExist(err) {
-				return
+				return nudge.Output{}
 			}
 			fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: sentinel: "+err.Error())
 		} else if err := f.Close(); err != nil {
 			fmt.Fprintln(os.Stderr, "[demarkus-plugin] nudge: sentinel close: "+err.Error())
 		}
 	}
-	emitNudge(h, hosted, in.Event, out)
+	return out
 }
 
-// emitNudge prints a nudge in the hook's shape.
-func emitNudge(h host.Host, hosted bool, event string, out nudge.Output) {
-	if hosted {
-		printJSON(h.Nudge(event, out.Nudge))
+// emitHook prints a hook output, or queues a deferred one.
+func emitHook(conversation string, out any) {
+	d, ok := out.(host.Deferred)
+	if !ok {
+		printJSON(out)
 		return
 	}
-	printJSON(out)
+	if err := pending.Push(conversation, host.Note(d)); err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] note dropped: "+err.Error())
+	}
+}
+
+// injectPending prints deferred notes plus text as one injection.
+func injectPending(conversation, text string) {
+	notes, err := pending.Drain(conversation)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] pending notes: "+err.Error())
+	}
+	if text != "" {
+		notes = append(notes, host.Note{Text: text})
+	}
+	printJSON(host.Inject(notes))
 }
 
 // cmdJournalWrite answers by exit status so shell adapters need no JSON
 // parsing: 0 a journal write, 1 not, 2 unreadable payload.
 func cmdJournalWrite() {
-	in, err := readNudgeInput(os.Stdin)
+	in, err := readNudgeInput(host.Host{}, os.Stdin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] journal-write: "+err.Error())
 		os.Exit(2)
@@ -265,16 +307,24 @@ func optInText(in *nudge.Input) (string, error) {
 	return "", nil
 }
 
-// hookSession is the payload's transcript path and Cursor chat id.
-func hookSession(r io.Reader) (transcript, chat string) {
-	var payload struct {
-		TranscriptPath string `json:"transcript_path"`
-		ConversationID string `json:"conversation_id"`
+// hookSession is the payload's session fields and project directory.
+type hookSession struct {
+	TranscriptPath string `json:"transcript_path"`
+	ConversationID string `json:"conversation_id"`
+	Cwd            string `json:"cwd"`
+}
+
+// readSession decodes h's hook payload; errors are logged.
+func readSession(h host.Host, r io.Reader) hookSession {
+	var s hookSession
+	raw, err := readHook(h, r)
+	if err == nil && raw != nil {
+		err = json.Unmarshal(raw, &s)
 	}
-	if err := json.NewDecoder(r).Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: hook payload: "+err.Error())
 	}
-	return payload.TranscriptPath, payload.ConversationID
+	return s
 }
 
 // cmdGuidance emits the session-start context for a surface. --format json
@@ -285,20 +335,26 @@ func cmdGuidance() {
 	surface := fs.String("surface", "memory", "memory | knowledge")
 	guidanceFile := fs.String("guidance-file", "", "path to the plugin's static guidance markdown")
 	projectDir := fs.String("project-dir", "", "project directory for the slug and binding header (default: harness environment)")
-	format := fs.String("format", "json", "output format: json | claude | cursor")
+	format := fs.String("format", "json", "output format: json | claude | cursor | antigravity")
 	consentBrand := fs.Bool(consentBrandFlag, false, consentBrandUsage+"; reads the hook payload on stdin")
 	if err := fs.Parse(os.Args[2:]); err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: "+err.Error())
 		return
 	}
 
-	var transcript, chat string
-	if *consentBrand {
-		transcript, chat = hookSession(os.Stdin)
-	}
 	h, hooked := host.ForHook(*format)
-	out, err := guidance.Evaluate(guidance.Input{Surface: *surface, GuidanceFile: *guidanceFile, ProjectDir: *projectDir,
-		NoStatus: hooked && !h.ShowsStatus(), TranscriptPath: transcript, Chat: chat})
+	var session hookSession
+	// A payload-only host names the project in its payload.
+	fromPayload := h.HasPayload()
+	if *consentBrand || fromPayload {
+		session = readSession(h, os.Stdin)
+	}
+	dir := *projectDir
+	if dir == "" && fromPayload {
+		dir = session.Cwd
+	}
+	out, err := guidance.Evaluate(guidance.Input{Surface: *surface, GuidanceFile: *guidanceFile, ProjectDir: dir,
+		NoStatus: hooked && !h.ShowsStatus(), TranscriptPath: session.TranscriptPath, Chat: session.ConversationID})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: "+err.Error())
 		return
@@ -321,7 +377,7 @@ func cmdGate() {
 // runGate prints the decision; on errors, only json prints allow.
 func runGate(args []string, stdin io.Reader) {
 	fs := flag.NewFlagSet("gate", flag.ExitOnError)
-	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny/ask) | claude-post (warn) | cursor (permission; warn = allow + agent_message)")
+	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny/ask) | claude-post (warn) | cursor (permission; warn = allow + agent_message) | antigravity-pre (decision) | antigravity-post (deferred warn)")
 	fail := func(msg string) {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: "+msg+"; deferring")
 		if *format == "json" {
@@ -333,9 +389,14 @@ func runGate(args []string, stdin io.Reader) {
 		return
 	}
 
-	raw, err := io.ReadAll(stdin)
+	h, phase, ok := host.ForGate(*format)
+	if !ok && *format != "json" {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: unknown --format "+*format)
+		os.Exit(2)
+	}
+	raw, err := readHook(h, stdin)
 	if err != nil {
-		fail(fmt.Sprintf("read stdin: %v", err))
+		fail(err.Error())
 		return
 	}
 	var in gate.Input
@@ -343,7 +404,7 @@ func runGate(args []string, stdin io.Reader) {
 		fail(fmt.Sprintf("parse input: %v", err))
 		return
 	}
-	in.Post = *format == "claude-post"
+	in.Post = phase == host.GatePost
 	d, err := gate.Evaluate(&in)
 	if err != nil {
 		fail(fmt.Sprintf("evaluate: %v", err))
@@ -417,7 +478,7 @@ func emitDecision(d gate.Decision, format string, in *gate.Input) {
 	}
 	// A post hook only advises, and both plugins' hooks advise alike: one
 	// shows it. Pre hooks all answer, since they enforce.
-	v := host.Verdict{Decision: d.Decision, Reason: d.Reason, Updated: d.UpdatedInput}
+	v := host.Verdict{Decision: d.Decision, Reason: d.Reason, Updated: d.UpdatedInput, InputKey: in.InputKey}
 	if in.Post {
 		var ok bool
 		if v.Notice, ok = gate.Report(d, in); !ok {
@@ -425,7 +486,7 @@ func emitDecision(d gate.Decision, format string, in *gate.Input) {
 		}
 	}
 	if out, emit := h.Gate(phase, v); emit {
-		printJSON(out)
+		emitHook(in.ConversationID, out)
 	}
 }
 

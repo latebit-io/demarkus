@@ -101,6 +101,7 @@ tools/demarkus-plugin/internal/gate             surface
 tools/demarkus-plugin/internal/guidance         surface
 tools/demarkus-plugin/internal/host             surface
 tools/demarkus-plugin/internal/nudge            surface
+tools/demarkus-plugin/internal/pending          surface
 tools/demarkus-plugin/internal/registry/mcpconfig  surface  # edits a harness's config file
 tools/demarkus-plugin/internal/taint            surface
 tools/demarkus-plugin/internal/toolname         surface  # harness tool-name grammar and call routing

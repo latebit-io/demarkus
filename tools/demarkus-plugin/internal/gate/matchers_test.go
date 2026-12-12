@@ -26,6 +26,10 @@ func TestHookMatchersNameTheStoreWrites(t *testing.T) {
 		"plugins/claude-code-knowledge/.claude-plugin/plugin.json",
 		"plugins/cursor-memory/hooks/hooks.json",
 		"plugins/cursor-knowledge/hooks/hooks.json",
+		"plugins/antigravity-memory/hooks.json",
+		"plugins/antigravity-knowledge/hooks.json",
+		"plugins/antigravity-memory/hooks/gate-pre.sh",
+		"plugins/antigravity-knowledge/hooks/gate-pre.sh",
 		"plugins/opencode-memory/src/taint.ts",
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))

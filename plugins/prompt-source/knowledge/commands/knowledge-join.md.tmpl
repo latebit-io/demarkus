@@ -26,7 +26,7 @@ Before any Bash, the entire argument must match `https://` plus a DNS hostname, 
 {{if eq .Harness "cursor"}}   "$HOME/.demarkus/bin/demarkus-plugin" registry mcp --harness cursor list
 {{else if eq .Harness "pi"}}   "$HOME/.demarkus/bin/demarkus-plugin" registry mcp list
 {{end}}   "$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-list
-   {{if eq .Harness "claude"}}claude mcp list{{else if eq .Harness "opencode"}}opencode mcp list{{else if eq .Harness "cursor"}}# Also check MCP settings in {{.Agent}} for a server named <slug>.{{else}}# Inspect the connected MCP servers through the harness's MCP command.{{end}}
+   {{if eq .Harness "claude"}}claude mcp list{{else if eq .Harness "antigravity"}}agy mcp list{{else if eq .Harness "opencode"}}opencode mcp list{{else if eq .Harness "cursor"}}# Also check MCP settings in {{.Agent}} for a server named <slug>.{{else}}# Inspect the connected MCP servers through the harness's MCP command.{{end}}
    ```
 
    Any check fails, or `<slug>` is already an MCP endpoint: stop. Never overwrite or remove existing state; to replace, the user must ask for explicit removal first. `<slug>` only in `knowledge-list`: continue; `knowledge-register` is idempotent for the same broker and refuses another.
@@ -36,6 +36,10 @@ Before any Bash, the entire argument must match `https://` plus a DNS hostname, 
 {{if eq .Harness "claude"}}   ```bash
    "$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-register '<slug>' '<url>' && \
    claude mcp add -s user --transport http <slug> <mcp-url>
+   ```
+{{else if eq .Harness "antigravity"}}   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-register '<slug>' '<url>' && \
+   agy mcp add '<slug>' '<mcp-url>'
    ```
 {{else if eq .Harness "cursor"}}   ```bash
    "$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-register '<slug>' '<url>' && \
@@ -59,6 +63,7 @@ In a later session, verify the exact slug is connected, call its read-only `mark
 Separate, user-requested. Require a slug matching `[a-z0-9][a-z0-9-]*`, reject local-memory names, confirm the shared-registry impact before changing state.
 
 {{if eq .Harness "claude"}}Run `claude mcp remove '<slug>'`, then `"$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-unregister '<slug>'`.
+{{else if eq .Harness "antigravity"}}Run `agy mcp remove '<slug>'`, then `"$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-unregister '<slug>'`. Tell the user to restart {{.Agent}}.
 {{else if eq .Harness "opencode"}}Run `opencode mcp logout '<slug>'`, then `registry mcp remove '<slug>'`, then `registry knowledge-unregister '<slug>'`. Tell the user to restart {{.Agent}}.
 {{else if eq .Harness "cursor"}}Run `registry mcp --harness cursor remove '<slug>'`, then `registry knowledge-unregister '<slug>'`. {{.Agent}} drops the server when `~/.cursor/mcp.json` changes.
 {{else}}Run `registry mcp remove '<slug>'`, then `registry knowledge-unregister '<slug>'`. Reconnect MCP servers through the harness after removal.
