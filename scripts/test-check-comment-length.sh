@@ -117,6 +117,10 @@ two_lines() { printf '\n// one\n// two\nfunc C() {}\n' >> a.go; }
 blank_doc_line() { printf '\n// one\n//\nfunc C() {}\n' >> a.go; }
 block_two_lines() { printf '\n/* one\ntwo */\nfunc C() {}\n' >> a.go; }
 directive_after_line() { printf '\n// one\n//go:noinline\nfunc C() {}\n' >> a.go; }
+adjacent_blocks() { printf '\n/* one */\n/* two */\nfunc C() {}\n' >> a.go; }
+line_then_block() { printf '\n// one\n/* two */\nfunc C() {}\n' >> a.go; }
+block_then_line() { printf '\n/* one */\n// two\nfunc C() {}\n' >> a.go; }
+adjacent_templates() { printf '{{/* one */}}\n{{/* two */}}\nk: v\n' > ch/templates/b.yaml; }
 untouched_block() { printf 'func C2() {}\n' >> b.go; }
 shell_two_lines() { printf '# one\n# two\n' >> a.sh; }
 output_non_test() { printf '\n// Output: %s\nfunc C() {}\n' "$long" >> a.go; }
@@ -479,6 +483,10 @@ expect 1 "a.go:6" "blank doc comment line" blank_doc_line
 expect 1 "a.go:6" "two-line block comment" block_two_lines
 expect 0 "" "directive after one-line comment" directive_after_line
 expect 0 "" "untouched multi-line comment" untouched_block
+expect 0 "" "adjacent one-line block comments" adjacent_blocks
+expect 0 "" "line comment then block comment" line_then_block
+expect 0 "" "block comment then line comment" block_then_line
+expect 0 "" "adjacent one-line template comments" adjacent_templates
 expect 1 "a.sh:3" "two-line shell comment" shell_two_lines
 expect 1 "a.go:6" "Output: outside a test" output_non_test
 expect 1 "a.go:3" "edited line in long block" touch_block
@@ -531,7 +539,7 @@ expect 0 "" "TypeScript non-ASCII regex" ts_multibyte
 expect 0 "" "deleted commented field beside long comment" delete_decl
 expect 0 "" "deleted line starting with *" delete_star
 expect 1 "d.go:3" "deleted block comment at block end" delete_block_end
-expect 1 "ch/templates/h.yaml:1" "deleted template comment at block end" delete_tpl_end
+expect 0 "" "deleted template comment leaves separate blocks" delete_tpl_end
 expect 0 "" "deleted note below a trailing comment" delete_note_below_trailing
 expect 0 "" "deleted note above a trailing comment" delete_note_above_trailing
 expect 0 "" "generated Go file after a block license" generated_after_license

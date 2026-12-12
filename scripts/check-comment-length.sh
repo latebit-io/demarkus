@@ -228,14 +228,15 @@ function add() {
     return
   }
   alone = !full || dir
-  if (alone && !cont) flush()
+  own = alone || blk || cont
+  if (own && !cont) flush()
   if (hit[fname, FNR] || (start && gap[fname, FNR - 1]) || pend) marked = 1
   if (elo[fname, FNR] && !alone && !(yaml && ad >= 0 && lind[fname, FNR] >= ad)) marked = 1
   if (ehi[fname, FNR] && !alone && !(yaml && wd >= 0 && hind[fname, FNR] >= wd)) marked = 1
   if (test && start == 0 && text ~ /^[ \t]*(Unordered output|Output):/) skip = 1
   if (start == 0) start = FNR
   if (!skip) { count(text); lines++ }
-  if (alone && !open) flush()
+  if (own && !open) flush()
 }
 END { eof(); flush() }
 '
@@ -253,7 +254,7 @@ scan() {
 slash_prog=$common'
 # scan sets text, has, full, dir, cont, open per line.
 function scan(line,    i, c, two, n, rest, p, pc, w, lw, wdot, gap, ctl) {
-  n = length(line); text = ""; code = 0; dir = 0; pc = ""; w = ""; lw = ""; wdot = 0; gap = 0; ctl = 0
+  n = length(line); text = ""; code = 0; dir = 0; blk = 0; pc = ""; w = ""; lw = ""; wdot = 0; gap = 0; ctl = 0
   cont = (state == "block"); has = cont
   for (i = 1; i <= n; i++) {
     c = substr(line, i, 1); two = substr(line, i, 2)
@@ -283,7 +284,7 @@ function scan(line,    i, c, two, n, rest, p, pc, w, lw, wdot, gap, ctl) {
       text = text " " rest
       break
     }
-    if (two == "/*") { has = 1; state = "block"; i++; continue }
+    if (two == "/*") { has = 1; blk = 1; state = "block"; i++; continue }
     if (c == " " || c == "\t") { gap = 1; continue }
     code = 1
     if (c == "\\") { i++; continue }
@@ -331,7 +332,7 @@ function tscan(line,    p, rest) {
     return
   }
   if (!match(line, /[{][{]-?[ \t]*\/[*]/)) return
-  has = 1; full = (substr(line, 1, RSTART - 1) ~ /^[ \t]*$/)
+  has = 1; blk = 1; full = (substr(line, 1, RSTART - 1) ~ /^[ \t]*$/)
   rest = substr(line, RSTART + RLENGTH); p = index(rest, "*/")
   if (!p) { text = rest; tblock = 1; open = 1; return }
   text = substr(rest, 1, p - 1)
@@ -440,7 +441,7 @@ FNR == 1 {
 FNR == 1 && /^#!/ { next }
 {
   sub(/\r$/, "")
-  has = 0; full = 0; text = ""; dir = 0; cont = 0; open = 0; hpos = 0
+  has = 0; full = 0; text = ""; dir = 0; blk = 0; cont = 0; open = 0; hpos = 0
   wd = (sind < 0 || shell) ? -1 : (cind >= 0 ? cind : sind + 1)
   data = yaml && inscalar($0)
   wasblk = tblock
