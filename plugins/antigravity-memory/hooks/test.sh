@@ -16,6 +16,7 @@ echo "stdin=\${in}" >> "${CALLS}"
 [[ -z "\${FAKE_SILENT:-}" ]] || exit 0
 [[ -z "\${FAKE_SLOW:-}" ]] || exec sleep 30
 [[ -z "\${FAKE_ALLOW:-}" ]] || { echo '{"decision":"allow"}'; exit 0; }
+[[ -z "\${FAKE_DECISION:-}" ]] || { echo "{\"decision\":\"\${FAKE_DECISION}\"}"; exit 0; }
 case "\$1" in
   gate) case "\$*" in *pre*) echo '{"decision":"deny","reason":"r"}' ;; esac ;;
   nudge) case "\$*" in *session-end*) echo '{"decision":"continue","reason":"journal?"}' ;;
@@ -62,6 +63,8 @@ out="$(FAKE_CRASH=1 run gate-pre "${payload}")"
 grep -q 'gate crashed (exit 3)' "${HOME}/err" || fail "gate crash not logged"
 [[ "$(FAKE_SILENT=1 run gate-pre "${payload}")" == '{}' ]] || fail "silent gate-pre must print {}"
 [[ "$(FAKE_ALLOW=1 run gate-pre "${payload}")" == '{}' ]] || fail "an allow must not pass through"
+[[ "$(FAKE_DECISION=force_ask run gate-pre "${payload}")" == '{"decision":"force_ask"}' ]] || fail "force_ask must pass through"
+[[ "$(FAKE_DECISION=ask run gate-pre "${payload}")" == '{}' ]] || fail "a plain ask must not pass through"
 [[ "$(FAKE_CRASH=1 run gate-pre "${other}")" == '{}' ]] || fail "a crash must not block other servers"
 [[ "$(FAKE_CRASH=1 run gate-pre "${eager}")" == *'"decision":"deny"'* ]] || fail "a crash must deny an eager write"
 sed -i.bak 's/^GATE_SECS=12$/GATE_SECS=1/' "${plugin}/hooks/gate-pre.sh"

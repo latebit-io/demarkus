@@ -42,7 +42,7 @@ The install copies the plugin to `~/.gemini/config/plugins/demarkus-memory`. The
 | Claude Code hook | Antigravity |
 |---|---|
 | `SessionStart` (provision, guidance) | `SessionStart` → `injectSteps` system message |
-| `PreToolUse` publish/dest gate (deny, ask) | `PreToolUse` on `call_mcp_tool` → `decision: deny` or `ask` (an `ask` that rewrites the input sets `overwrite`) |
+| `PreToolUse` publish/dest gate (deny, ask) | `PreToolUse` on `call_mcp_tool` → `decision: deny` or `force_ask` (prompts despite Always Allow; a rewrite sets `overwrite`) |
 | gate `warn` (PostToolUse) | `PostToolUse` queues the warning under `~/.demarkus/pending-notes`; the next `PreInvocation` injects it (PostToolUse cannot speak to the model) |
 | `PostToolUse` promote-nudge | same queue |
 | `UserPromptSubmit` recall-nudge | `PreInvocation` at the turn's first model call → `injectSteps` |

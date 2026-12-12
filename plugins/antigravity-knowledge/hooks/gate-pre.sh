@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse gate: deny, ask or {}; a crash denies writes.
+# PreToolUse gate: deny, force_ask or {}; crash denies writes.
 set -uo pipefail
 BIN="${HOME}/.demarkus/bin/demarkus-plugin"
 # TERM after this many seconds; under the 20s hook timeout.
@@ -59,5 +59,5 @@ if [[ "${rc}" -ne 0 ]]; then
   fi
   exit 0
 fi
-# Passes deny and ask only; anything else prints {}.
-if grep -Eq '^\{"decision":"(deny|ask)"' "${out}"; then cat "${out}"; else echo '{}'; fi
+# Passes deny and force_ask only; anything else prints {}.
+if grep -Eq '^\{"decision":"(deny|force_ask)"' "${out}"; then cat "${out}"; else echo '{}'; fi

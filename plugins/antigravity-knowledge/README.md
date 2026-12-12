@@ -54,7 +54,7 @@ This plugin runs no local demarkus server. It bootstraps the shared `demarkus-pl
 | Claude Code hook | Antigravity |
 |---|---|
 | `SessionStart` (bootstrap, guidance) | `SessionStart` → `injectSteps` system message |
-| `PreToolUse` publish gate (deny, ask) | `PreToolUse` on `call_mcp_tool` → `decision: deny` or `ask` |
+| `PreToolUse` publish gate (deny, ask) | `PreToolUse` on `call_mcp_tool` → `decision: deny` or `force_ask` (prompts despite Always Allow) |
 | gate `warn` (PostToolUse) | `PostToolUse` queues it; the next `PreInvocation` injects it |
 | `UserPromptSubmit` recall-nudge | `PreInvocation` at the turn's first model call |
 | `claude mcp add --transport http` | `agy mcp add <slug> <mcp-url>` |

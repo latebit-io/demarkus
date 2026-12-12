@@ -158,7 +158,7 @@ func antigravityGate(phase string, v Verdict) (any, bool) {
 	case "block":
 		return map[string]any{"decision": "deny", "reason": v.Reason}, true
 	case "ask":
-		out := map[string]any{"decision": "ask", "reason": v.Reason}
+		out := map[string]any{"decision": "force_ask", "reason": v.Reason}
 		if v.Updated != nil {
 			out["overwrite"] = v.Updated
 			if v.InputKey != "" {

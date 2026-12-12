@@ -72,7 +72,7 @@ func TestGateShapes(t *testing.T) {
 		{"cursor warn", "cursor", "warn", "", `{"agent_message":"⚠️ r","permission":"allow"}`},
 		{"cursor allow", "cursor", "allow", "", `{"permission":"allow"}`},
 		{"antigravity pre block", "antigravity-pre", "block", "", `{"decision":"deny","reason":"r"}`},
-		{"antigravity pre ask", "antigravity-pre", "ask", "", `{"decision":"ask","reason":"r"}`},
+		{"antigravity pre ask", "antigravity-pre", "ask", "", `{"decision":"force_ask","reason":"r"}`},
 		{"antigravity pre warn", "antigravity-pre", "warn", "", `{}`},
 		{"antigravity pre allow", "antigravity-pre", "allow", "", `{}`},
 		{"antigravity post warn defers", "antigravity-post", "warn", "n", `{"text":"⚠️ r","notice":"⚠️ n"}`},
@@ -114,11 +114,11 @@ func TestGateUpdatedInput(t *testing.T) {
 	}
 	a, aphase, _ := ForGate("antigravity-pre")
 	out, _ = a.Gate(aphase, Verdict{Decision: "ask", Reason: "r", Updated: updated, InputKey: "Arguments"})
-	if got := encode(t, out); got != `{"decision":"ask","overwrite":{"Arguments":{"metadata":{"source-trust":"tainted"},"url":"/x.md"}},"reason":"r"}` {
+	if got := encode(t, out); got != `{"decision":"force_ask","overwrite":{"Arguments":{"metadata":{"source-trust":"tainted"},"url":"/x.md"}},"reason":"r"}` {
 		t.Errorf("antigravity proxied ask = %s", got)
 	}
 	out, _ = a.Gate(aphase, Verdict{Decision: "ask", Reason: "r", Updated: updated})
-	if got := encode(t, out); got != `{"decision":"ask","overwrite":{"metadata":{"source-trust":"tainted"},"url":"/x.md"},"reason":"r"}` {
+	if got := encode(t, out); got != `{"decision":"force_ask","overwrite":{"metadata":{"source-trust":"tainted"},"url":"/x.md"},"reason":"r"}` {
 		t.Errorf("antigravity direct ask = %s", got)
 	}
 	out, _ = a.Gate(aphase, Verdict{Decision: "block", Reason: "r", Updated: updated, InputKey: "Arguments"})
