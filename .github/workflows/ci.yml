@@ -92,6 +92,11 @@ jobs:
               - 'plugins/cursor-memory/**'
               - 'plugins/cursor-knowledge/**'
               - '.cursor-plugin/**'
+              - 'scripts/test-codex-plugins.sh'
+              - 'scripts/build-codex-helper.sh'
+              - '.agents/plugins/marketplace.json'
+              - 'plugins/codex-memory/**'
+              - 'plugins/codex-knowledge/**'
               - 'plugins/antigravity-memory/**'
               - 'plugins/antigravity-knowledge/**'
               - 'tools/plugin-prompts/**'
@@ -477,6 +482,8 @@ jobs:
             bash plugins/$p/hooks/test.sh
           done
           jq empty plugins/cursor-memory/mcp.json
+      - name: Check the Codex plugins
+        run: bash scripts/test-codex-plugins.sh
       - name: Check the Antigravity plugins
         run: |
           for p in antigravity-memory antigravity-knowledge; do

@@ -37,10 +37,12 @@ type Input struct {
 	ToolInput host.Args `json:"tool_input"`
 	// Cursor reports the server apart from the tool and the project as
 	// workspace_roots instead of cwd.
-	McpServerName  string   `json:"mcp_server_name"`
-	WorkspaceRoots []string `json:"workspace_roots"`
-	// TranscriptPath is Claude's session JSONL, scanned for untrusted reads.
-	TranscriptPath string `json:"transcript_path"`
+	McpServerName     string   `json:"mcp_server_name"`
+	WorkspaceRoots    []string `json:"workspace_roots"`
+	TranscriptPath    string   `json:"transcript_path"`
+	RequireTranscript bool     `json:"-"`
+
+	VerifyDestination func(server string, registered bool) error `json:"-"`
 	// ConversationID is Cursor's chat, the consent key there.
 	ConversationID string `json:"conversation_id"`
 	// GenerationID is the Cursor prompt this call serves.
@@ -238,7 +240,7 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 		return nil, nil, err
 	}
 	var found []string
-	if in.TranscriptPath != "" {
+	if in.TranscriptPath != "" || in.RequireTranscript {
 		if found, err = taint.Transcript(in.TranscriptPath); err != nil {
 			unreadable := Ask
 			if in.Post {
@@ -294,8 +296,16 @@ func Evaluate(in *Input) (Decision, error) {
 	}
 
 	d, ours, err := route(pt, tool, args, in)
-	if err != nil || !ours {
+	if err != nil {
 		return d, err
+	}
+	if in.VerifyDestination != nil && d.Decision != "block" && writes(pt, args) {
+		if err := in.VerifyDestination(pt.Server, ours); err != nil {
+			return Decision{Decision: "block", Reason: err.Error()}, nil
+		}
+	}
+	if !ours {
+		return d, nil
 	}
 	t, sources, err := taintDecision(pt, args, in, d)
 	if err != nil || t == nil {
@@ -315,10 +325,22 @@ func Evaluate(in *Input) (Decision, error) {
 	return combined, nil
 }
 
-// route runs the target's own guards; ours is false (allow) for a server the
-// gate does not hold.
 func route(pt toolname.Parsed, tool string, args map[string]any, in *Input) (d Decision, ours bool, err error) {
 	memoryID, err := toolname.MemoryTargetID(tool)
+	if err != nil {
+		return Decision{}, false, err
+	}
+	ksSlug, err := toolname.KnowledgeScope(tool)
+	if memoryID != "" && writes(pt, args) {
+		if err != nil {
+			return Decision{Decision: "block", Reason: fmt.Sprintf(
+				"Cannot check knowledge registration for %q: %v", pt.Server, err)}, true, nil
+		}
+		if ksSlug != "" {
+			return Decision{Decision: "block", Reason: fmt.Sprintf(
+				"MCP server %q names both a soul and a knowledge system. Resolve the registry conflict before writing.", pt.Server)}, true, nil
+		}
+	}
 	if err != nil {
 		return Decision{}, false, err
 	}
@@ -332,9 +354,8 @@ func route(pt toolname.Parsed, tool string, args map[string]any, in *Input) (d D
 		d, err = evalMemory(pt, args, cwd, memoryID, ambiguous)
 		return d, true, err
 	}
-	ksSlug, err := toolname.KnowledgeScope(tool)
-	if err != nil || ksSlug == "" {
-		return allow(), false, err // unrelated server — not ours to gate
+	if ksSlug == "" {
+		return allow(), false, nil
 	}
 	d, err = evalKnowledge(pt, args, ksSlug)
 	return d, true, err

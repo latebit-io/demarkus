@@ -2,11 +2,11 @@ A demarkus **knowledge system** is the organization's shared, versioned knowledg
 
 ## Consult first
 
-Use the joined system's own tools ({{.ToolForm}}); the server's instructions carry the read contract. `/knowledge` lists joined systems and hubs and carries the fallback for an older broker without `mark_lookup_all`. Never fabricate organizational {{.Store}}.
+Use the joined system's own tools ({{.ToolForm}}); the server's instructions carry the read contract. {{.Cmd "knowledge" ""}} lists joined systems and hubs and carries the fallback for an older broker without `mark_lookup_all`. Never fabricate organizational {{.Store}}.
 
 ## Record
 
-Publish only when the user asks or confirms, through the `knowledge-promote` skill, never a direct `mark_publish` during a read task. Write-time gates (tags, required axes, retention, style, secrets, near-duplicate) say what to fix; follow them. A near-duplicate refusal names the document that already holds it: update or append to that one; `near-duplicate-override` with a reason keeps both.
+Publish only when the user asks or confirms, through the `{{.Skill "knowledge-promote"}}` skill, never a direct `mark_publish` during a read task. Write-time gates (tags, required axes, retention, style, secrets, near-duplicate) say what to fix; follow them. A near-duplicate refusal names the document that already holds it: update or append to that one; `near-duplicate-override` with a reason keeps both.
 
 ## Repo drift
 

@@ -3,7 +3,7 @@ description: "Audit an organizational demarkus knowledge system (broker-fronted,
 argument-hint: "[slug | mark://<world>/ | blank = every joined system, all worlds]"
 ---
 
-Read-only health check over an organizational demarkus knowledge system, the counterpart of `/soul-doctor` (local {{.Store}}): report findings and fixes, **never write**.
+Read-only health check over an organizational demarkus knowledge system, the counterpart of {{.Cmd "soul-doctor" ""}} (local {{.Store}}): report findings and fixes, **never write**.
 
 Same `mark_*` tools over the broker (`mark_worlds`, `mark_graph`, `mark_backlinks`, `mark_list`, `mark_lookup`, `mark_fetch`, `mark_versions`); three differences shape every step:
 
@@ -13,7 +13,7 @@ Same `mark_*` tools over the broker (`mark_worlds`, `mark_graph`, `mark_backlink
 
 ## Scope
 
-From `$ARGUMENTS`:
+From `{{.Arguments}}`:
 
 - **blank**: every joined system, all worlds. {{template "joined.tmpl" .}}
 - **a slug**: that system, all its worlds.
@@ -89,4 +89,4 @@ Every other check follows the same bullet shape with its fix; a fix that writes 
 - Write to any world; a requested fix is a separate, explicit step against a writable world.
 - Fabricate: nothing readable from `mark_worlds`, a hub `not-found`, or an empty registry: say so, stop.
 - Imply coverage you lack: disclose worlds, document counts and deep-check sample size.
-- Confuse with `/soul-doctor`: this audits the shared, broker-fronted systems.
+- Confuse with {{.Cmd "soul-doctor" ""}}: this audits the shared, broker-fronted systems.

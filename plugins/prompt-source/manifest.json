@@ -91,6 +91,24 @@
       "tool_form": "`call_mcp_tool` with `ServerName: <slug>`"
     },
     {
+      "name": "codex-memory",
+      "surface": "memory",
+      "harness": "codex",
+      "agent": "Codex",
+      "output": "plugins/codex-memory",
+      "repo_instructions": "AGENTS.md",
+      "tool_form": "the MCP server named `<slug>`"
+    },
+    {
+      "name": "codex-knowledge",
+      "surface": "knowledge",
+      "harness": "codex",
+      "agent": "Codex",
+      "output": "plugins/codex-knowledge",
+      "repo_instructions": "AGENTS.md",
+      "tool_form": "the MCP server named `<slug>`"
+    },
+    {
       "name": "gateway-memory",
       "surface": "memory",
       "harness": "gateway",

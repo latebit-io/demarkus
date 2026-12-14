@@ -31,6 +31,8 @@ var canonicalOutputs = map[string]string{
 	"knowledge/opencode":    "plugins/opencode-knowledge",
 	"memory/cursor":         "plugins/cursor-memory",
 	"knowledge/cursor":      "plugins/cursor-knowledge",
+	"memory/codex":          "plugins/codex-memory",
+	"knowledge/codex":       "plugins/codex-knowledge",
 	"memory/antigravity":    "plugins/antigravity-memory",
 	"knowledge/antigravity": "plugins/antigravity-knowledge",
 	"memory/gateway":        "knowledge/internal/broker/gateway/prompts/memory",
@@ -359,7 +361,7 @@ func validateTarget(target *target) error {
 			target.PluginName = target.KnowledgePluginName
 		}
 	}
-	if !slices.Contains([]string{"claude", "pi", "opencode", "cursor", "antigravity", "gateway", "mcp"}, target.Harness) {
+	if !slices.Contains([]string{"claude", "pi", "opencode", "cursor", "antigravity", "codex", "gateway", "mcp"}, target.Harness) {
 		return fmt.Errorf("manifest target %s: invalid harness %q", target.Name, target.Harness)
 	}
 	if target.ServesPrompts() != (len(target.Commands) > 0) {
@@ -370,7 +372,7 @@ func validateTarget(target *target) error {
 
 // commandsAsSkills: each command renders as a skill.
 func (t *target) commandsAsSkills() bool {
-	return t.Harness == "antigravity"
+	return t.Harness == "antigravity" || t.Harness == "codex"
 }
 
 // ServesPrompts reports a harness whose commands become MCP prompts on a
@@ -388,11 +390,38 @@ func (t *target) PromptRoot() string {
 	return "/"
 }
 
-// Cmd names the command name in prose with its args: the slash command in a
-// plugin, the prompt of that name on a prompt target, which must serve it.
+// Skill names a plugin skill in prose.
+func (t *target) Skill(name string) string {
+	if t.Harness != "codex" {
+		return name
+	}
+	plugin := t.MemoryPluginName
+	if strings.HasPrefix(name, "knowledge") {
+		plugin = t.KnowledgePluginName
+	}
+	return "$" + plugin + ":" + name
+}
+
+// Invoke names a command in unquoted text.
+func (t *target) Invoke(name string) string {
+	if t.Harness == "codex" {
+		return t.Skill(name)
+	}
+	return "/" + name
+}
+
+// Arguments names the input supplied with the invocation.
+func (t *target) Arguments() string {
+	if t.Harness == "codex" {
+		return "user-supplied skill input"
+	}
+	return "$ARGUMENTS"
+}
+
+// Cmd references a command or served prompt.
 func (t *target) Cmd(name, args string) (string, error) {
 	if !t.ServesPrompts() {
-		return "`/" + strings.TrimSpace(name+" "+args) + "`", nil
+		return "`" + strings.TrimSpace(t.Invoke(name)+" "+args) + "`", nil
 	}
 	if !slices.Contains(t.Commands, name) {
 		return "", fmt.Errorf("%s does not serve %s", t.Name, name)
@@ -583,6 +612,8 @@ func forbiddenTerms(harness string) []string {
 		return append(common, "OpenCode", "opencode", "CLAUDE_PROJECT_DIR", "AskUserQuestion", "mcp__", "Claude Code")
 	case "cursor":
 		return append(common, "OpenCode", "opencode", "CLAUDE_PROJECT_DIR", "AskUserQuestion", "mcp__", "Claude Code", "pi-mcp-adapter")
+	case "codex":
+		return append(forbiddenTerms("antigravity"), "Antigravity", "agy mcp", "$ARGUMENTS", "registry mcp ")
 	case "antigravity":
 		return append(forbiddenTerms("cursor"), "~/.cursor", "CLAUDE_PLUGIN_ROOT")
 	case "gateway", "mcp":

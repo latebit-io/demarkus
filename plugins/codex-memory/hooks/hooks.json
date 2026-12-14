@@ -1,0 +1,61 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/scripts/codex.sh\" memory SessionStart",
+            "timeout": 650
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/scripts/codex.sh\" memory UserPromptSubmit",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/scripts/codex.sh\" memory PreToolUse || exit 2",
+            "timeout": 20
+          }
+        ],
+        "matcher": "^mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)$"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/scripts/codex.sh\" memory PostToolUse",
+            "timeout": 20
+          }
+        ],
+        "matcher": "^mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)$"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/scripts/codex.sh\" memory Stop",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

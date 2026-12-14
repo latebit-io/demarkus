@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "demarkus-memory": {
+      "command": "bash",
+      "args": ["-c", "helper=\"$HOME/.demarkus/bin/demarkus-plugin\"; if [[ ! -x $helper ]]; then helper=\"$helper-codex\"; fi; exec \"$helper\" mcp-serve"],
+      "startup_timeout_sec": 60
+    }
+  }
+}

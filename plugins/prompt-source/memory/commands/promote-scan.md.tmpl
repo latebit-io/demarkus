@@ -1,10 +1,10 @@
 ---
-description: Sweep the {{.Store}} for promotion candidates (high-signal, durable, not-yet-promoted docs worth lifting to the knowledge system) and present them for {{if .ServesPrompts}}the promote prompt{{else}}/promote{{end}}
+description: Sweep the {{.Store}} for promotion candidates (high-signal, durable, not-yet-promoted docs worth lifting to the knowledge system) and present them for {{if .ServesPrompts}}the promote prompt{{else}}{{.Invoke "promote"}}{{end}}
 ---
 
 Ranked shortlist of {{.Store}} docs worth {{.Cmd "promote" ""}}; never promotes here.
 
-`$ARGUMENTS` optionally scopes to one project slug; empty means the whole {{.Store}}.
+`{{.Arguments}}` optionally scopes to one project slug; empty means the whole {{.Store}}.
 
 {{template "host.tmpl" .}}{{template "store.tmpl" .}}
 
@@ -25,7 +25,7 @@ Ranked shortlist of {{.Store}} docs worth {{.Cmd "promote" ""}}; never promotes 
    2. /<slug>/architecture.md: <…>
    ...
 
-   Already promoted (excluded): N docs.   Run {{if .ServesPrompts}}the promote prompt with <path>{{else}}/promote <path>{{end}} on any of the above.
+   Already promoted (excluded): N docs.   Run {{if .ServesPrompts}}the promote prompt with <path>{{else}}{{.Invoke "promote"}} <path>{{end}} on any of the above.
    ```
 
    Nothing qualifies and Coverage was `complete`: say so plainly; an empty sweep is healthy. A partial scan or an unassessed path is reported as such, never as a healthy empty result.

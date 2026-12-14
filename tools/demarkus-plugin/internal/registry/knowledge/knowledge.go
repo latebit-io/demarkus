@@ -39,9 +39,7 @@ func checkURL(slug, url string) error {
 	return nil
 }
 
-// Register adds SLUG and its broker URL to the registry in one atomic write.
-// Idempotent for the same url; another url is refused, since every harness
-// shares the registry and a silent replacement would strand their endpoints.
+// Register records a knowledge system and its broker.
 func Register(slug, url string) error {
 	if err := checkSlug(slug); err != nil {
 		return err
@@ -53,40 +51,57 @@ func Register(slug, url string) error {
 	if err != nil {
 		return err
 	}
-	return statefile.WithLock(p, func() error {
-		rows, err := config.Records("knowledge-systems")
+	souls, err := config.StatePath("souls")
+	if err != nil {
+		return err
+	}
+	return statefile.WithLock(souls, func() error {
+		memories, err := config.ListRemoteMemories()
 		if err != nil {
 			return err
 		}
-		var mutations []statefile.Mutation
-		if !slices.Contains(rows, slug) {
-			if err := catalog.RejectLocalName(slug); err != nil {
-				return err
+		for _, name := range memories {
+			if config.SameName(name, slug) {
+				return fmt.Errorf("slug %q already names a remote soul", slug)
 			}
-			m, err := statefile.Put(p, []byte(strings.Join(append(rows, slug), "\n")+"\n"), 0o644)
+		}
+		return statefile.WithLock(p, func() error { return registerLocked(p, slug, url) })
+	})
+}
+
+func registerLocked(p, slug, url string) error {
+	rows, err := config.Records("knowledge-systems")
+	if err != nil {
+		return err
+	}
+	var mutations []statefile.Mutation
+	if !slices.Contains(rows, slug) {
+		if err := catalog.RejectLocalName(slug); err != nil {
+			return err
+		}
+		m, err := statefile.Put(p, []byte(strings.Join(append(rows, slug), "\n")+"\n"), 0o644)
+		if err != nil {
+			return err
+		}
+		mutations = append(mutations, m)
+	}
+	if url != "" {
+		current, err := URL(slug)
+		if err != nil {
+			return err
+		}
+		if current != "" && current != url {
+			return fmt.Errorf("knowledge system '%s' is joined at %s; run `registry knowledge-unregister %s` before joining %s", slug, current, slug, url)
+		}
+		if current == "" {
+			m, err := urlMutation(slug, url)
 			if err != nil {
 				return err
 			}
 			mutations = append(mutations, m)
 		}
-		if url != "" {
-			current, err := URL(slug)
-			if err != nil {
-				return err
-			}
-			if current != "" && current != url {
-				return fmt.Errorf("knowledge system '%s' is joined at %s; run `registry knowledge-unregister %s` before joining %s", slug, current, slug, url)
-			}
-			if current == "" {
-				m, err := urlMutation(slug, url)
-				if err != nil {
-					return err
-				}
-				mutations = append(mutations, m)
-			}
-		}
-		return statefile.Apply(mutations)
-	})
+	}
+	return statefile.Apply(mutations)
 }
 
 // Unregister drops the slug and its url from the registry, so the publish

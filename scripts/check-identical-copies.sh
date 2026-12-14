@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 
 # canonical|copy, byte identical
 pairs=(
+  "plugins/claude-code/scripts/bootstrap.sh|plugins/codex-memory/scripts/bootstrap.sh"
+  "plugins/claude-code/scripts/bootstrap.sh|plugins/codex-knowledge/scripts/bootstrap.sh"
+  "plugins/codex-memory/scripts/codex.sh|plugins/codex-knowledge/scripts/codex.sh"
   "plugins/opencode-memory/src/package.ts|plugins/opencode-knowledge/src/package.ts"
   "plugins/opencode-memory/src/host-ask.ts|plugins/opencode-knowledge/src/host-ask.ts"
   "plugins/opencode-memory/src/taint.ts|plugins/opencode-knowledge/src/taint.ts"

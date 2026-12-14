@@ -4,13 +4,13 @@ description: "Refresh promoted {{.Store}} documents from the knowledge system: t
 
 Keep promoted {{.Store}} documents fresh as their published copies evolve. **Downward** counterpart to {{.Cmd "promote" ""}}: once promoted, the authoritative copy lives in the knowledge system and may move on. Always **directional**: knowledge is the base of truth, the {{.Store}} refreshes *from* it, local edits re-enter *upward* through {{.Cmd "promote" ""}}'s gate, never a silent two-way merge.
 
-`$ARGUMENTS` optionally narrows to one {{.Store}} path; empty means all promoted docs under `<root>`.
+`{{.Arguments}}` optionally narrows to one {{.Store}} path; empty means all promoted docs under `<root>`.
 
 {{template "host.tmpl" .}}{{template "store.tmpl" .}}
 
 ## Steps
 
-1. **Inventory.** `mark_promote` with `url: <root>`, `phase: refresh`, no `body`. `refresh needs body` (older server): say so, stop. Other failure: exact error, stop. `status: inventory` carries rows `- <path>: promoted-via <via>; promoted <target>@v<N>` and `coverage:` lines, one per document listed but not read; a coverage line is a skipped-error row. `$ARGUMENTS` names a document: pass it as `url`, its own row answers. No row of either kind: nothing promoted in that scope, name it, stop.
+1. **Inventory.** `mark_promote` with `url: <root>`, `phase: refresh`, no `body`. `refresh needs body` (older server): say so, stop. Other failure: exact error, stop. `status: inventory` carries rows `- <path>: promoted-via <via>; promoted <target>@v<N>` and `coverage:` lines, one per document listed but not read; a coverage line is a skipped-error row. `{{.Arguments}}` names a document: pass it as `url`, its own row answers. No row of either kind: nothing promoted in that scope, name it, stop.
 
 2. **Destinations.** {{template "destinations.tmpl" .}} `NONE`: say so, stop; earlier promotions need their destination {{if .ServesPrompts}}connected{{else}}re-added{{end}} first.
 

@@ -27,6 +27,18 @@ Give your agent memory. The plugin brings its own binaries: nothing to configure
 
 **Claude Cowork**: add this repository as a marketplace (Customize, Plugins) and install `demarkus-memory`. What differs in Cowork: [Claude Cowork](plugins/claude-code/README.md#claude-cowork).
 
+**Codex**
+
+From the repository root, build the Go helper for this checkout and install the plugin.
+
+```bash
+bash scripts/build-codex-helper.sh
+codex plugin marketplace add "$PWD"
+bash plugins/codex-memory/scripts/install.sh
+```
+
+Review and trust the hooks in `/hooks`, then start a new session. See [Codex Memory](plugins/codex-memory/) for first-run setup and verification.
+
 **Cursor**
 
 ```text
@@ -66,7 +78,7 @@ Install the knowledge plugin beside the memory plugin, then join your system and
 /knowledge-join https://knowledge.example.com
 ```
 
-No server to run, no token to copy. Same plugin for [Cursor](plugins/cursor-knowledge/), [Antigravity](plugins/antigravity-knowledge/), [OpenCode](plugins/opencode-knowledge/), and [pi](plugins/pi-knowledge/). Try the live system: `/knowledge-join https://knowledge.demarkus.io`.
+No server to run, no token to copy. For Codex, follow the [standalone setup](plugins/codex-knowledge/) and use `$demarkus-knowledge:knowledge-join <broker-url>`. Same plugin for [Cursor](plugins/cursor-knowledge/), [Antigravity](plugins/antigravity-knowledge/), [OpenCode](plugins/opencode-knowledge/), and [pi](plugins/pi-knowledge/). Try the live system: `/knowledge-join https://knowledge.demarkus.io`.
 
 ## How it works
 

@@ -1,0 +1,32 @@
+{
+  "name": "demarkus",
+  "interface": {
+    "displayName": "Demarkus"
+  },
+  "plugins": [
+    {
+      "name": "demarkus-memory",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-memory"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "demarkus-knowledge",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-knowledge"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_USE"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

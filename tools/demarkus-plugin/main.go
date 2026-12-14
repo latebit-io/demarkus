@@ -47,6 +47,11 @@ func main() {
 		os.Exit(1)
 	}
 	switch os.Args[1] {
+	case "codex":
+		if err := cmdCodex(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "[demarkus-plugin] codex:", err)
+			os.Exit(1)
+		}
 	case "gate":
 		cmdGate()
 	case "consent":
@@ -80,6 +85,7 @@ func main() {
 func printUsage() {
 	fmt.Fprintf(os.Stderr, "usage: demarkus-plugin <command>\n\n")
 	fmt.Fprintf(os.Stderr, "Commands:\n")
+	fmt.Fprintf(os.Stderr, "  codex     Handle a Codex hook or verify an MCP endpoint\n")
 	fmt.Fprintf(os.Stderr, "  gate      Decide whether a mark_publish/mark_append should proceed (reads JSON on stdin)\n")
 	fmt.Fprintf(os.Stderr, "  consent   Refuse a consent brand's call the session has not opted into (reads JSON on stdin)\n")
 	fmt.Fprintf(os.Stderr, "  nudge     Decide a recall/promote/session-end nudge (reads JSON on stdin)\n")

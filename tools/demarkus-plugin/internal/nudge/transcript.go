@@ -162,6 +162,10 @@ func scanTranscript(r io.Reader) (Scan, error) {
 // line reads tool_use blocks and harness metadata only, so tool output, pasted
 // text, and the system-prompt snapshot cannot fake a signal.
 func (s *scanner) line(line []byte) {
+	if item, err := host.CodexRecord(line); err == nil && item.Type != "" {
+		s.codex(&item)
+		return
+	}
 	hasNotification := bytes.Contains(line, taskNotificationTag)
 	if !hasNotification && !containsAny(line, toolBlockMarkers) {
 		return // fast reject; the parse below stays authoritative
@@ -211,6 +215,27 @@ func (s *scanner) line(line []byte) {
 				s.pending[b.ToolUseID] = true
 			}
 			s.checkResult(b, background)
+		}
+	}
+}
+
+func (s *scanner) codex(item *host.CodexItem) {
+	switch item.Type {
+	case "CommandExecution":
+		if item.ExitCode != nil {
+			s.record(facts.Classify(item.ShellCommand()), *item.ExitCode == 0)
+		}
+	case "FileChange":
+		if item.Status == "completed" {
+			for path := range item.Changes {
+				s.edit(path)
+			}
+		}
+	case "McpToolCall":
+		name := toolname.Qualify(item.Tool, item.Server)
+		if item.Status == "completed" && !item.Result.Failed() &&
+			toolname.IsJournalWrite(name, item.Arguments.First("url"), item.Arguments.First("route")) {
+			s.sig.JournalWrite = true
 		}
 	}
 }

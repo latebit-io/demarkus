@@ -123,8 +123,11 @@ func Merge(lists ...[]string) []string {
 	return out
 }
 
-// Transcript lists a Claude or Antigravity transcript's untrusted reads.
+// Transcript lists the session's untrusted reads.
 func Transcript(path string) ([]string, error) {
+	if path == "" {
+		return nil, errors.New("missing transcript path")
+	}
 	s := &scanner{ids: map[string]string{}}
 	if err := s.file(path); err != nil {
 		return nil, err
@@ -188,6 +191,12 @@ func (s *scanner) scan(r io.Reader) error {
 	br := bufio.NewReaderSize(r, 64*1024)
 	for !s.full() {
 		raw, err := br.ReadBytes('\n')
+		item, parseErr := host.CodexRecord(raw)
+		if parseErr != nil && err == nil {
+			s.add("unparseable transcript line")
+		} else if item.Type != "" {
+			s.codex(&item)
+		}
 		if bytes.Contains(raw, toolUseMarker) || bytes.Contains(raw, toolCalls) {
 			s.line(raw, err == nil)
 		}
@@ -199,6 +208,27 @@ func (s *scanner) scan(r io.Reader) error {
 		}
 	}
 	return nil
+}
+
+func (s *scanner) codex(item *host.CodexItem) {
+	var c Call
+	switch item.Type {
+	case "WebSearch":
+		c.Name = "WebSearch"
+	case "Extension":
+		if item.Kind != "web.search" {
+			return
+		}
+		c.Name = "WebSearch"
+	case "CommandExecution":
+		c.Name, c.Input.Command = "Bash", item.ShellCommand()
+	case "McpToolCall":
+		c.Name = toolname.Qualify(item.Tool, item.Server)
+		c.Input.URL = item.Arguments.First("url")
+	default:
+		return
+	}
+	s.add(Of(&c, s.memoryID))
 }
 
 // line adds one transcript line's untrusted reads. A field of an unexpected
