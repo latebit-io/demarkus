@@ -40,6 +40,9 @@ bash scripts/test-session-start-hooks.sh
 echo "Checking hook commands under a spaced plugin root..."
 bash scripts/test-hook-commands.sh
 
+echo "Checking Codex plugins..."
+bash scripts/test-codex-plugins.sh
+
 echo "Checking consent hooks..."
 bash scripts/test-consent-hooks.sh
 

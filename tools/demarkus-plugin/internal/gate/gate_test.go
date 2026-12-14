@@ -663,3 +663,27 @@ func TestDestinationGateOnAnUnidentifiedCheckout(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoteWriteRequiresReadableKnowledgeRegistry(t *testing.T) {
+	home := setupHome(t, map[string]string{"souls": "team\tmark://team.example.org\t0\t-\n"})
+	if err := os.Mkdir(filepath.Join(home, ".demarkus", "knowledge-systems"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := mustEval(t, &Input{Tool: "mcp__team__mark_publish", Input: map[string]any{"url": "/test.md"}})
+	if d.Decision != "block" || !strings.Contains(d.Reason, "knowledge-systems") {
+		t.Fatalf("unreadable knowledge registry: %+v", d)
+	}
+}
+
+func TestAmbiguousRegisteredServerBlocksWrites(t *testing.T) {
+	setupHome(t, map[string]string{
+		"souls":             "Team_One\tmark://team-one.example.org\t0\t-\n",
+		"knowledge-systems": "team-one\n",
+	})
+	for _, name := range []string{"team-one", "team_one"} {
+		d := mustEval(t, &Input{Tool: "mcp__" + name + "__mark_publish", Input: map[string]any{"url": "/test.md"}})
+		if d.Decision != "block" || !strings.Contains(d.Reason, "registry conflict") {
+			t.Fatalf("%s ambiguous write: %+v", name, d)
+		}
+	}
+}

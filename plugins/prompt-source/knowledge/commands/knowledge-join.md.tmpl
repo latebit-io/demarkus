@@ -20,7 +20,7 @@ Before any Bash, the entire argument must match `https://` plus a DNS hostname, 
 
    Continue only when exit is zero, first line is exactly `OK`, and exactly one nonempty `url=`, `slug=`, and `mcp-url=` line follows. Reject unexpected output, a slug outside `[a-z0-9][a-z0-9-]*`, a non-HTTPS URL, or an MCP URL other than `<url>/mcp`. Reject `demarkus-memory` and names ending in `-demarkus-memory`: local-memory names.
 
-2. Check registration state before changing it:
+{{if eq .Harness "codex"}}{{template "codex-knowledge-join.tmpl" .}}{{else}}2. Check registration state before changing it:
 
    ```bash
 {{if eq .Harness "cursor"}}   "$HOME/.demarkus/bin/demarkus-plugin" registry mcp --harness cursor list
@@ -54,15 +54,18 @@ Before any Bash, the entire argument must match `https://` plus a DNS hostname, 
 
 4. Report local registration complete and stop. Tell the user to restart {{.Agent}} and complete OAuth when prompted. Do not wait for OAuth, invoke MCP tools, or continue across the restart.
 
-## After Restart
+{{end}}## After Restart
 
-In a later session, verify the exact slug is connected, call its read-only `mark_worlds`, then `/knowledge`.
+In a later session, verify the exact slug is connected, call its read-only `mark_worlds`, then {{.Cmd "knowledge" ""}}.
 
 ## Remove
 
 Separate, user-requested. Require a slug matching `[a-z0-9][a-z0-9-]*`, reject local-memory names, confirm the shared-registry impact before changing state.
 
 {{if eq .Harness "claude"}}Run `claude mcp remove '<slug>'`, then `"$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-unregister '<slug>'`.
+{{else if eq .Harness "codex"}}Run the endpoint check from step 2 with only the slug, no URL. `unregistered`: nothing to remove, stop. Missing broker URL, mismatched transport or URL, or failed check: preserve both entries, report the issue and stop. Require separate explicit confirmation before any manual cleanup of a mismatch.
+
+Only `match` (exact registered broker URL plus `/mcp`): run `codex mcp remove '<slug>'`. Failure: stop, keep the gate. Recheck and require `absent`. Already `absent`: skip endpoint removal. Only then run `"$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-unregister '<slug>'`. Restart Codex.
 {{else if eq .Harness "antigravity"}}Run `agy mcp remove '<slug>'`, then `"$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-unregister '<slug>'`. Tell the user to restart {{.Agent}}.
 {{else if eq .Harness "opencode"}}Run `opencode mcp logout '<slug>'`, then `registry mcp remove '<slug>'`, then `registry knowledge-unregister '<slug>'`. Tell the user to restart {{.Agent}}.
 {{else if eq .Harness "cursor"}}Run `registry mcp --harness cursor remove '<slug>'`, then `registry knowledge-unregister '<slug>'`. {{.Agent}} drops the server when `~/.cursor/mcp.json` changes.
@@ -74,5 +77,5 @@ Stop on first failure, list remaining endpoint and gate state, give the repair c
 
 - No continuing after validation failure or slug collision.
 - No requesting, reading, pasting, or storing OAuth tokens.
-- Not for direct `mark://` {{.Stores}}; use `/soul-join`.
+- Not for direct `mark://` {{.Stores}}; use {{.Cmd "soul-join" ""}}.
 - Never run automatically.

@@ -5,7 +5,7 @@ argument-hint: "<{{.Store}} path or directory/>"
 
 Archived: fetches as `archived`, every version kept, no unarchive tool (the operator restores). `mark_archive` archives and drops, in each ancestor hub, the bullets that only linked what was archived. Read-only until step 4.
 
-`$ARGUMENTS`: one path; trailing `/` means directory. Empty: ask. Never `/index.md` or the store root; a project hub only inside its own directory target.
+`{{.Arguments}}`: one path; trailing `/` means directory. Empty: ask. Never `/index.md` or the store root; a project hub only inside its own directory target.
 
 {{template "store.tmpl" .}}
 

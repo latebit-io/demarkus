@@ -3,13 +3,13 @@ description: "Audit the {{.Store}} (or a single project) for catalog hygiene: or
 argument-hint: "[project-slug | blank = whole {{.Store}}] [--deep]"
 ---
 
-Read-only health check over the project's {{.Store}}: one `mark_doctor` call runs every check and returns the report. **Never writes.**{{if not .ServesPrompts}} An organizational knowledge system is `/knowledge-doctor`'s territory ({{.KnowledgePluginName}} plugin).{{end}}
+Read-only health check over the project's {{.Store}}: one `mark_doctor` call runs every check and returns the report. **Never writes.**{{if not .ServesPrompts}} An organizational knowledge system is {{.Cmd "knowledge-doctor" ""}}'s territory ({{.KnowledgePluginName}} plugin).{{end}}
 
 {{template "store.tmpl" .}}
 
 ## Run
 
-`$ARGUMENTS`: an optional project slug and `--deep` (metadata lost across versions).
+`{{.Arguments}}`: an optional project slug and `--deep` (metadata lost across versions).
 
 `mark_doctor` through the store's server: `url` is {{if .ServesPrompts}}`<root>`{{else}}`/<slug>/` for one project (this project: `<root>`), `/` for the whole {{.Store}} (a broker store: `mark://<world>/` from `mark_worlds`, then the path under it){{end}}; `deep: true` with `--deep`. An invalid slug or scope is the tool's own refusal.{{if not .ServesPrompts}} Whole local {{.Store}} on the host: also run `"$HOME/.demarkus/bin/demarkus-plugin" provision verify-auth` via Bash and relay its verdict as one line after the report; a non-zero exit is a coverage gap, not a finding.{{if eq .Harness "claude"}} A sandbox (exit 127 above): no verify-auth, report auth as not checked.{{end}}{{end}}
 

@@ -158,6 +158,15 @@ func (p *joinPlan) mutations() ([]statefile.Mutation, string, error) {
 	if err := catalog.RejectLocalName(p.row.Slug); err != nil {
 		return nil, "", err
 	}
+	systems, err := config.ListKnowledgeSystems()
+	if err != nil {
+		return nil, "", err
+	}
+	for _, name := range systems {
+		if config.SameName(name, p.row.Slug) {
+			return nil, "", fmt.Errorf("slug %q already names a knowledge system", p.row.Slug)
+		}
+	}
 	existing, exists, err := catalog.RemoteRow(p.row.Slug)
 	if err != nil {
 		return nil, "", err

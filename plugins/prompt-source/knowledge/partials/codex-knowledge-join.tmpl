@@ -1,0 +1,21 @@
+2. {{template "codex-servers.tmpl" .}}
+   On every join check append `'<url>'` from step 1 to verify the requested broker. Check now. Only `unregistered` (no gate or endpoint) or `absent` (gate only) permits registration. Existing `match`: stop, endpoint already registered. A remote {{.Store}} using this name blocks registration even if missing from Codex.
+
+3. Register the shared gate entry first:
+
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-register '<slug>' '<url>'
+   ```
+
+   Require zero exit and `OK: registered knowledge system '<slug>'`. Otherwise report failure, stop before adding. No speculative rollback. Check endpoint again; require `absent`, else report gate committed and stop.
+
+4. Add once:
+
+   ```bash
+   codex mcp add '<slug>' --url '<mcp-url>'
+   ```
+
+   Check endpoint once after add, including non-zero exit. Any failure: relay error, report gate committed and registration incomplete. `absent`: give the exact add command for manual repair. `match` after add error: report endpoint registered; if OAuth pending give `codex mcp login '<slug>'`. Failed check or `unregistered`: report state unverified. Stop on all failures; no automatic retry.
+
+   Only successful add and `match`: report local registration complete. Restart Codex, complete OAuth if prompted. Stop until a later session.
+

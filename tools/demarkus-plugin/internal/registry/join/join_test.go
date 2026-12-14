@@ -401,3 +401,50 @@ func TestMemoryJoinFromAWorktreeBindsTheMainCheckout(t *testing.T) {
 		t.Fatalf("project-souls = %q, want %q", rows, want)
 	}
 }
+
+func TestMemoryAndKnowledgeNamesAreExclusive(t *testing.T) {
+	t.Run("memory first", func(t *testing.T) {
+		registrytest.SetupHome(t)
+		if _, err := Memory("mcp.team-one.example.org", "", false, ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, slug := range []string{"team-one", "Team_One"} {
+			if err := knowledge.Register(slug, "https://other.example.org"); err == nil || !strings.Contains(err.Error(), "remote soul") {
+				t.Fatalf("register %q: %v", slug, err)
+			}
+			if url, err := knowledge.URL(slug); err != nil || url != "" {
+				t.Fatalf("broker URL %q, %v", url, err)
+			}
+		}
+		if systems, err := config.ListKnowledgeSystems(); err != nil || len(systems) != 0 {
+			t.Fatalf("systems %v, %v", systems, err)
+		}
+	})
+	t.Run("knowledge first", func(t *testing.T) {
+		home := registrytest.SetupHome(t)
+		if err := knowledge.Register("Team_One", "https://team-one.example.org"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Memory("team-one.example.net", "secret", false, home); err == nil || !strings.Contains(err.Error(), "knowledge system") {
+			t.Fatalf("join: %v", err)
+		}
+		for _, name := range []string{"project-souls", "souls", "soul-team-one.token"} {
+			if _, err := os.Stat(filepath.Join(home, ".demarkus", name)); !os.IsNotExist(err) {
+				t.Fatalf("%s: expected absent, got %v", name, err)
+			}
+		}
+	})
+}
+
+func TestConcurrentMemoryAndKnowledgeRegistration(t *testing.T) {
+	registrytest.SetupHome(t)
+	results := make(chan error, 2)
+	go func() {
+		_, err := Memory("team.example.org", "", false, "")
+		results <- err
+	}()
+	go func() { results <- knowledge.Register("team", "https://team.example.net") }()
+	if first, second := <-results, <-results; (first == nil) == (second == nil) {
+		t.Fatalf("exactly one registration must succeed: %v, %v", first, second)
+	}
+}

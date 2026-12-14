@@ -2,17 +2,17 @@
 description: Join a remote demarkus {{.Store}}, register its MCP server, and bind it to this project; a tokened QUIC join also stores the token in a 0600 file (broker joins use OAuth, no token file).
 ---
 
-Connect to a remote demarkus {{.Store}}: a direct-QUIC {{.Store}} server, or an HTTPS demarkus-memory-broker (hosted personal {{.Store}} behind OAuth). `/soul-init` manages a local {{.Store}}; `/knowledge-join` joins an organizational knowledge system.
+Connect to a remote demarkus {{.Store}}: a direct-QUIC {{.Store}} server, or an HTTPS demarkus-memory-broker (hosted personal {{.Store}} behind OAuth). {{.Cmd "soul-init" ""}} manages a local {{.Store}}; {{.Cmd "knowledge-join" ""}} joins an organizational knowledge system.
 
 {{template "host.tmpl" .}}## Secret Boundary
 
 A join URL's `#token=` fragment and `--token` value are secrets. Never echo one or put one in process arguments (visible via process inspection). Tokened {{.Store}}: print the exact command with `<TOKEN>` on stdin; the user runs it in their own terminal and returns only non-secret `key=value` output. Public read-only {{.Store}}: no token, join directly. If the user already pasted a token-bearing join URL, do not repeat its fragment; extract the host and write the token as `<TOKEN>`.
 
-No host supplied: ask. Token requirements unclear: ask before proceeding. Accept `mark://host[:port]` or bare host for QUIC, or an `https://` URL for a {{.Store}} broker (see "Hosted {{.Store}}"; never pass a token with it, OAuth owns auth). An HTTPS ORGANIZATIONAL knowledge system belongs to `/knowledge-join`. `--insecure` is explicit and only for self-signed QUIC endpoints.
+No host supplied: ask. Token requirements unclear: ask before proceeding. Accept `mark://host[:port]` or bare host for QUIC, or an `https://` URL for a {{.Store}} broker ({{if ne .Harness "codex"}}see "Hosted {{.Store}}"; {{end}}never pass a token with it, OAuth owns auth). An HTTPS ORGANIZATIONAL knowledge system belongs to {{.Cmd "knowledge-join" ""}}. `--insecure` is explicit and only for self-signed QUIC endpoints.
 
 Every `<shell-escaped-*>` placeholder: exactly one POSIX-safe shell word (embedded apostrophes included); never wrap a raw value in literal single quotes.
 
-## Hosted {{.Store}} (https:// broker URL)
+{{if eq .Harness "codex"}}{{template "codex-soul-join.tmpl" .}}{{else}}## Hosted {{.Store}} (https:// broker URL)
 
 1. Validate, register the catalog row, bind the project:
 
@@ -67,19 +67,7 @@ Hosted {{.Store}}: skip the QUIC join and MCP-registration steps below, but stil
 
    Tokened {{.Store}}: the user runs this variant in their terminal so the token never appears in argv:
 
-   ```bash
-   (
-   printf 'Memory token: ' >&2
-   trap 'stty echo; unset DEMARKUS_TOKEN' EXIT HUP INT TERM
-   stty -echo || exit
-   IFS= read -r DEMARKUS_TOKEN; read_status=$?
-   if ! stty echo; then printf '\nFailed to restore terminal echo; retrying on exit. Run `stty echo` manually if needed.\n' >&2; exit 1; fi
-   trap - EXIT HUP INT TERM; printf '\n' >&2
-   [ "$read_status" -eq 0 ] || { unset DEMARKUS_TOKEN; exit "$read_status"; }
-   printf '%s' "$DEMARKUS_TOKEN" | "$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host> --token-stdin --bind <shell-escaped-absolute-project-dir>
-   join_status=$?; unset DEMARKUS_TOKEN; exit "$join_status"
-   )
-   ```
+{{template "token-join.tmpl" .}}
 
    Add `--insecure` before `--bind` only when the user explicitly selected it. {{if eq .Harness "claude"}}Use `CLAUDE_PROJECT_DIR` for a public {{.Store}} executed through Bash; for the user-terminal token command, shell-escape its current absolute value rather than relying on that variable outside Claude.{{else}}Use the shell-escaped literal absolute project directory, not a variable a separate terminal may expand from the wrong cwd.{{end}}
 
@@ -115,10 +103,10 @@ Hosted {{.Store}}: skip the QUIC join and MCP-registration steps below, but stil
 {{if eq .Harness "claude"}}4.{{else}}3.{{end}} Confirm slug, host, project binding, and whether a token file is used. State: the token is injected by `demarkus-plugin mcp-serve`, not stored in MCP config.
 
 {{if eq .Harness "claude"}}5.{{else}}4.{{end}} Explain removal; do not perform it unasked. Order: (a) remove the MCP entry: {{if eq .Harness "cursor"}}`"$HOME/.demarkus/bin/demarkus-plugin" registry mcp --harness cursor remove '<slug>'`{{else if eq .Harness "claude"}}`claude mcp remove '<slug>'`{{else if eq .Harness "antigravity"}}`agy mcp remove '<slug>'`{{else if eq .Harness "pi"}}`"$HOME/.demarkus/bin/demarkus-plugin" registry mcp remove '<slug>'`{{else}}none in MCP config{{end}}; (b) rebind or remove every matching row in `~/.demarkus/project-souls` (else the destination gate blocks writes); (c) remove the catalog row and token file through the registry tooling. Check each command's exit status in order; on failure surface the exact error, report cleanup incomplete naming what remains, give the command as the retry, and stop.{{if eq .Harness "opencode"}} After (c) require a restart of {{.Agent}}; report cleanup complete only once `<slug>` is no longer connected.{{end}}
-
+{{end}}
 ## Don't
 
 - No MCP server registration after failed join output.
 - Never read, echo, log, or store the token yourself.
-- Not for an HTTPS organizational knowledge system; that is /knowledge-join's lane (an HTTPS {{.Store}} broker IS this command's lane).
+- Not for an HTTPS organizational knowledge system; that is {{.Invoke "knowledge-join"}}'s lane (an HTTPS {{.Store}} broker IS this command's lane).
 - Never conflate local {{.Stores}}, remote {{.Stores}}, and organizational knowledge systems.

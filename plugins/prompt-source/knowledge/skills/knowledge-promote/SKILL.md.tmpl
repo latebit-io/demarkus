@@ -1,11 +1,11 @@
 ---
 name: knowledge-promote
-description: "The curation cascade that lands a staged document in a shared knowledge system: triage, distill, route, dry run, human gate, apply with provenance. Invoked by the {{.MemoryPluginName}} plugin's /promote command ({{.Store}} to knowledge), and reusable for any external inflow distilled into a staging tier."
+description: "The curation cascade that lands a staged document in a shared knowledge system: triage, distill, route, dry run, human gate, apply with provenance. Invoked by the {{.MemoryPluginName}} plugin's {{.Invoke "promote"}} command ({{.Store}} to knowledge), and reusable for any external inflow distilled into a staging tier."
 ---
 
 # Knowledge Promote: the curation cascade
 
-Knowledge-side half of the promote bridge: takes a staged source document (a {{.Store}} document via `/promote`, or any external inflow distilled into a staging tier) and lands it in a shared knowledge system as curated, deduped, well-tagged content, or correctly rejects it. `mark_promote` on the destination checks the draft (`dry_run`) and publishes it (`apply`); this skill decides whether and what, and holds the gate. High bar: **reject most staged content**; a shared catalog is not a {{.Store}} mirror.
+Knowledge-side half of the promote bridge: takes a staged source document (a {{.Store}} document via {{.Cmd "promote" ""}}, or any external inflow distilled into a staging tier) and lands it in a shared knowledge system as curated, deduped, well-tagged content, or correctly rejects it. `mark_promote` on the destination checks the draft (`dry_run`) and publishes it (`apply`); this skill decides whether and what, and holds the gate. High bar: **reject most staged content**; a shared catalog is not a {{.Store}} mirror.
 
 ## Inputs
 

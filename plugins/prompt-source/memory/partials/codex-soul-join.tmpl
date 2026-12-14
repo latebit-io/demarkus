@@ -1,0 +1,44 @@
+## Join
+
+{{template "codex-servers.tmpl" .}}
+1. Before any changes, run `bash <check> endpoint preview <shell-escaped-address>` with the hosted URL or QUIC host, never credentials. Require zero exit and one line, slug matching `[a-z0-9][a-z0-9-]*`:
+
+   - `<slug>`: new {{.Store}}, continue to step 2.
+   - `existing <slug>`: shared catalog already matches. Preserve credentials and TLS settings. Skip step 2. Use the requested address (QUIC with `mark://`, HTTPS without trailing slash) as host in step 3. Hosted MCP URL: `<host>/mcp`.
+   - Otherwise report and stop. For an existing Codex endpoint, {{.Cmd "soul-default" ""}} verifies the catalog match before binding.
+
+2. Catalog only. Never bind during `memory-join`. Choose one:
+
+   - Hosted: `"$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-url>`. OAuth only.
+   - Public QUIC: `"$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host>`.
+   - Tokened QUIC: user terminal only:
+
+{{template "token-join.tmpl" .}}
+
+   QUIC: append `--insecure` only on explicit request. Require zero exit, `OK`, one each of `slug=` matching step 1, expected `host=`, `insecure=` and `token-file=`. Hosted also requires `broker=1` and `mcp-url=<host>/mcp`. Failure or malformed output: relay error, stop.
+
+3. For every endpoint check in steps 3 and 4 append the shell-escaped host from step 1 or 2. Until binding, report catalog entry present and binding unchanged on any stop. Check now. Require `absent` before adding; otherwise stop.
+
+   Hosted:
+   ```bash
+   codex mcp add '<slug>' --url <shell-escaped-mcp-url>
+   ```
+
+   QUIC:
+   ```bash
+   codex mcp add '<slug>' -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
+   ```
+
+   Add fails: relay error, check endpoint once. `absent`: give exact add command for manual retry. `match`: report registered; for pending OAuth give `codex mcp login '<slug>'`. Stop, never repeat add automatically.
+
+4. Check endpoint again. Require `match` (registered broker URL or exact QUIC launcher and slug); otherwise stop. Bind the absolute project directory (worktrees share the main checkout):
+
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --set '<slug>' --bind <shell-escaped-absolute-project-dir>
+   ```
+
+   Only zero exit and exact `OK <slug>`: confirm slug, host, binding and auth (existing settings, OAuth, helper-managed token file, or public). Otherwise relay error, report endpoint registered and binding unconfirmed, give bind command for repair, stop. Restart Codex, complete OAuth if prompted. Reachability unverified until first MCP call.
+
+## Removal
+
+Explain only unless explicitly requested. Confirm shared impact. Check endpoint: `match` permits `codex mcp remove '<slug>'`; `absent` skips it. Rebind or remove matching project bindings, then remove catalog row and token file through registry tooling. Stop on first error, report remaining state and repair command.

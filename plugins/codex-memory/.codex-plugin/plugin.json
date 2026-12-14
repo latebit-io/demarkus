@@ -1,0 +1,28 @@
+{
+  "name": "demarkus-memory",
+  "version": "0.13.290",
+  "description": "Recall decisions, journal project changes and promote notes from a versioned local or remote soul.",
+  "author": {
+    "name": "latebit",
+    "url": "https://github.com/latebit-io"
+  },
+  "homepage": "https://github.com/latebit-io/demarkus/tree/main/plugins/codex-memory",
+  "repository": "https://github.com/latebit-io/demarkus",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "demarkus",
+    "mark-protocol",
+    "local-first",
+    "mcp"
+  ],
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Demarkus Memory",
+    "shortDescription": "Recall decisions, journal project changes and promote notes from a versioned local or remote soul.",
+    "developerName": "latebit",
+    "category": "Productivity"
+  },
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}

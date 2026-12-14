@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "demarkus-memory": {
+      "command": "bash",
+      "args": ["-c", "exec \"$HOME/.demarkus/bin/demarkus-plugin\" mcp-serve"],
+      "startup_timeout_sec": 60
+    }
+  }
+}

@@ -169,7 +169,7 @@ func validManifest() manifest {
 		})
 	}
 	for _, surface := range []string{"memory", "knowledge"} {
-		for _, harness := range []string{"claude", "pi", "opencode", "cursor", "antigravity"} {
+		for _, harness := range []string{"claude", "pi", "opencode", "cursor", "antigravity", "codex"} {
 			add(surface, harness)
 		}
 	}
@@ -658,5 +658,68 @@ func TestAntigravityCommandsRenderAsSkills(t *testing.T) {
 		if !skills[want] {
 			t.Errorf("no antigravity skill %s; have %v", want, skills)
 		}
+	}
+}
+
+func TestCodexSkills(t *testing.T) {
+	root, err := findRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifacts, err := renderAll(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills := map[string]string{}
+	for _, a := range artifacts {
+		if a.Target == nil || a.Target.Harness != "codex" {
+			continue
+		}
+		if filepath.Base(a.Path) == "session-guidance.md" {
+			continue
+		}
+		name := filepath.Base(filepath.Dir(a.Path))
+		body := string(a.Content)
+		if !strings.HasSuffix(a.Path, filepath.Join("skills", name, "SKILL.md")) ||
+			!strings.Contains(body, "\nname: "+name+"\n") || strings.Contains(body, "argument-hint:") {
+			t.Errorf("invalid Codex skill %s", a.Path)
+		}
+		skills[name] = body
+	}
+	for name, refs := range map[string][]string{
+		"soul-join":      {"codex mcp add '<slug>' --url", "mcp-serve --memory", "codex mcp remove", "$demarkus-knowledge:knowledge-join"},
+		"knowledge-join": {"codex mcp add '<slug>' --url", "codex mcp login", "codex mcp remove", "$demarkus-memory:soul-join"},
+		"promote":        {"$demarkus-knowledge:knowledge-promote"},
+		"remember":       {"$demarkus-memory:soul-journal"},
+	} {
+		for _, ref := range refs {
+			if !strings.Contains(skills[name], ref) {
+				t.Errorf("%s missing %q", name, ref)
+			}
+		}
+	}
+	soul := skills["soul-join"]
+	preview := strings.Index(soul, "<check> endpoint preview ")
+	if preview < 0 || preview > strings.Index(soul, "registry memory-join ") ||
+		!strings.Contains(soul, "existing <slug>") || !strings.Contains(soul, "Skip step 2") {
+		t.Error("Codex must check endpoint collisions before changing the catalog")
+	}
+	choose := skills["soul-default"]
+	verify := strings.Index(choose, "<check> endpoint memory '<slug>'")
+	if verify < 0 || verify > strings.Index(choose, "registry memory-default --set") {
+		t.Error("Codex must verify the selected remote endpoint before binding")
+	}
+	if strings.Count(soul, "registry memory-join ") != 3 || strings.Count(soul, "--bind") != 1 ||
+		!strings.Contains(soul, "registry memory-default --set '<slug>' --bind") ||
+		strings.Index(soul, "--bind") < strings.LastIndex(soul, "codex mcp add") {
+		t.Error("Codex must register before binding any soul")
+	}
+	knowledge := skills["knowledge-join"]
+	if strings.Count(knowledge, "codex mcp add") != 1 || !strings.Contains(knowledge, "no automatic retry") ||
+		!strings.Contains(knowledge, "scripts/codex.sh") || !strings.Contains(knowledge, "skip endpoint removal") {
+		t.Error("Codex must verify ownership and stop after one registration attempt")
+	}
+	if strings.Contains(skills["soul-journal"], "Entry: ") {
+		t.Error("Codex cannot expand a literal journal entry")
 	}
 }

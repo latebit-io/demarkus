@@ -2,7 +2,7 @@
 
 Canonical prompt templates for the demarkus agent plugins.
 
-The runtime prompt files shipped by the ten agent plugins (claude-code, claude-code-knowledge, opencode-memory, opencode-knowledge, pi-memory, pi-knowledge, cursor-memory, cursor-knowledge, antigravity-memory, antigravity-knowledge) are generated from the templates here. `memory/` and `knowledge/` hold the `commands/`, `context/`, and `skills/` template trees; `manifest.json` maps each template to its per-surface output targets. Antigravity has no command files: an `antigravity` target renders each command as `skills/<name>/SKILL.md` with `name: <name>` frontmatter.
+The runtime prompt files shipped by the twelve agent plugins (claude-code, claude-code-knowledge, opencode-memory, opencode-knowledge, pi-memory, pi-knowledge, cursor-memory, cursor-knowledge, antigravity-memory, antigravity-knowledge, codex-memory, codex-knowledge) are generated from the templates here. `memory/` and `knowledge/` hold the `commands/`, `context/`, and `skills/` template trees; `manifest.json` maps each template to its per-surface output targets. Antigravity and Codex use skills for commands. Each renders each command as `skills/<name>/SKILL.md` with `name: <name>` frontmatter.
 
 ## Workflow
 
@@ -22,7 +22,7 @@ Surface partial: `partials/<name>.tmpl`. Include with `{{template "<name>.tmpl" 
 
 ## Prompt targets
 
-Two targets serve listed `commands` as MCP prompts of the same names: `gateway-memory` (the memory gateway, `knowledge/internal/broker/gateway/prompts/memory/`) and `mcp-memory` (`demarkus-mcp` with `-host` and the full profile, `client/cmd/demarkus-mcp/prompts/memory/`). Each surface embeds its directory and serves every file through `mcpfmt.LoadPrompts`, so the manifest list is the only list; a body holding `$ARGUMENTS` takes one `arguments` argument. Command references: `{{.Cmd "<name>" "<args>"}}`, a slash command in a plugin and the prompt on a prompt target. Project and addressing rules (`{{.PromptRoot}}`) live in `partials/store.tmpl`; plugin-only text in a command sits in `{{if not .ServesPrompts}}`, and a step that differs whole branches on `{{.ServesPrompts}}`.
+Two targets serve listed `commands` as MCP prompts of the same names: `gateway-memory` (the memory gateway, `knowledge/internal/broker/gateway/prompts/memory/`) and `mcp-memory` (`demarkus-mcp` with `-host` and the full profile, `client/cmd/demarkus-mcp/prompts/memory/`). Each surface embeds its directory and serves every file through `mcpfmt.LoadPrompts`, so the manifest list is the only list; a body holding `$ARGUMENTS` takes one `arguments` argument. Command references: `{{.Cmd "<name>" "<args>"}}`, a qualified skill in Codex, a slash command in other plugins and a prompt on prompt targets. Use `{{.Invoke "<name>"}}` outside backticks, `{{.Skill "<name>"}}` for skill names and `{{.Arguments}}` for user input. Project and addressing rules (`{{.PromptRoot}}`) live in `partials/store.tmpl`; plugin-only text in a command sits in `{{if not .ServesPrompts}}`, and a step that differs whole branches on `{{.ServesPrompts}}`.
 
 ## Store noun
 

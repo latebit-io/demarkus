@@ -3,7 +3,7 @@ description: List the joined demarkus knowledge systems and show each available 
 argument-hint: "[slug | mark://<world>/ | blank = list everything joined]"
 ---
 
-Orient in the joined organizational demarkus knowledge system(s). Knowledge-system counterpart to `/soul` (local {{.Store}} index).
+Orient in the joined organizational demarkus knowledge system(s). Knowledge-system counterpart to {{.Cmd "soul" ""}} (local {{.Store}} index).
 
 ## Scope
 
@@ -15,7 +15,7 @@ Orient in the joined organizational demarkus knowledge system(s). Knowledge-syst
 
 1. **Find the joined systems.** {{template "joined.tmpl" .}}
 
-   If `$ARGUMENTS` is a `mark://<world>/` URL, call `mark_worlds` through each in-scope system's own MCP server to locate that readable world. Every directory call must succeed before deciding uniqueness or absence; on any failure, surface it and stop with scope resolution incomplete. No complete directory contains the world: report it unavailable to the current identity. More than one system has the same world name: ask which system.
+   If `{{.Arguments}}` is a `mark://<world>/` URL, call `mark_worlds` through each in-scope system's own MCP server to locate that readable world. Every directory call must succeed before deciding uniqueness or absence; on any failure, surface it and stop with scope resolution incomplete. No complete directory contains the world: report it unavailable to the current identity. More than one system has the same world name: ask which system.
 
 2. **Show each system's entry points.** Per slug in scope, use that slug's own MCP tools through {{.ToolForm}}; `mark://root/...` resolves inside the selected broker, so never reuse one system's tool for another system's root. Then:
 
@@ -30,9 +30,9 @@ Orient in the joined organizational demarkus knowledge system(s). Knowledge-syst
    - Blank/slug broker scope: `mark_lookup_all`, the system-wide card catalog. Tool error: surface and stop. Partial: disclose failed worlds and keep successful rows; empty partial results are inconclusive. Older broker: require a successful, complete `mark_worlds` directory first; malformed/failed directory means stop, empty directory means no readable scope. Request the same chosen global limit from each readable world's `mark_lookup`, qualify paths, merge by row ordinal ascending, importance descending, world name and path, then truncate once. Some failed worlds: disclose partial coverage; all fail: aggregate error and stop. Never reuse a stale world set.
    - Plain endpoint: `mark_lookup` directly; surface errors and stop.
    - `mark_fetch` the best `#anchor`; choose a section from an outline, or read a short unanchored document whole. The world's `index.md` is the backstop for untagged content. Surface every fetch failure; never invent a missing hub or turn errors into absence.
-   - `/knowledge-join` adds and removes systems.
+   - {{.Cmd "knowledge-join" ""}} adds and removes systems.
 
 ## Don't
 
 - Don't fabricate hub or policy content; absent is absent.
-- Don't confuse with `/soul` (personal, local {{.Store}}). `/knowledge` is the shared, broker-fronted system(s): different stores, different audiences.
+- Don't confuse with {{.Cmd "soul" ""}} (personal, local {{.Store}}). {{.Cmd "knowledge" ""}} is the shared, broker-fronted system(s): different stores, different audiences.
