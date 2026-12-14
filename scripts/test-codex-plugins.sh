@@ -165,4 +165,11 @@ expect_silence PreToolUse "$remote"
 printf 'work\tmark://new.example.org\t0\t-\n' > "$state/souls"
 codex_hook SessionStart '{"session_id":"remote","source":"compact"}' >/dev/null
 codex_hook PreToolUse "$remote" | jq -e '.hookSpecificOutput | .permissionDecision=="deny" and (.permissionDecisionReason|contains("new Codex session"))' >/dev/null
+codex_hook SessionStart '{"session_id":"remote","source":"clear"}' >/dev/null
+codex_hook PreToolUse "$remote" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null
+cleared=$(jq -c '.session_id="cleared"' <<< "$remote")
+codex_hook SessionStart '{"session_id":"cleared","source":"compact"}' >/dev/null
+codex_hook PreToolUse "$cleared" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null
+codex_hook SessionStart '{"session_id":"cleared","source":"clear"}' >/dev/null
+expect_silence PreToolUse "$cleared"
 echo "PASS Codex memory and knowledge hooks"

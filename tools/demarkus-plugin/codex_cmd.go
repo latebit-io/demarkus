@@ -72,7 +72,7 @@ func codexHook(surface, event string, stdin io.Reader) (any, error) {
 		if root == "" || in.Cwd == "" {
 			return nil, errors.New("missing plugin root or project directory")
 		}
-		if in.Source != "compact" && in.Source != "clear" {
+		if in.Source != "compact" {
 			if err := mcpconfig.PinCodexEndpoints(in.SessionID); err != nil {
 				fmt.Fprintln(os.Stderr, "[demarkus] remote writes unavailable:", err)
 			}
