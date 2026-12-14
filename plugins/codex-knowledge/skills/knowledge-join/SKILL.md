@@ -25,7 +25,7 @@ Before any Bash, the entire argument must match `https://` plus a DNS hostname, 
 
 2. Endpoint check: `bash <check> endpoint knowledge '<slug>'`. Replace `<check>` with the shell-escaped absolute path to `../../scripts/codex.sh` relative to this SKILL.md. It compares `codex mcp list --json` privately against the shared registries (including remote souls and the broker URL in `knowledge-urls`). Never print raw MCP config. Any check error, collision or unexpected output: report it, stop; never overwrite or remove an unverified endpoint.
 
-   On every join check append `'<url>'` from step 1 to verify the requested broker. Check now. Only `unregistered` (no gate or endpoint) or `absent` (gate only) permits registration. Existing `match`: stop, endpoint already registered. A remote soul using this name blocks registration even if missing from Codex.
+   On every join check append `'<url>'` from step 1. Check now. A remote soul using this name blocks registration even if missing from Codex. `match`: already registered, stop. `unregistered`: no gate or endpoint, use step 3. `absent`: reuse the verified shared gate unchanged, skip to step 4.
 
 3. Register the shared gate entry first:
 
@@ -33,9 +33,9 @@ Before any Bash, the entire argument must match `https://` plus a DNS hostname, 
    "$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-register '<slug>' '<url>'
    ```
 
-   Require zero exit and `OK: registered knowledge system '<slug>'`. Otherwise report failure, stop before adding. No speculative rollback. Check endpoint again; require `absent`, else report gate committed and stop.
+   Require zero exit and `OK: registered knowledge system '<slug>'`. Otherwise report failure, stop before adding. No speculative rollback.
 
-4. Add once:
+4. Recheck the endpoint. Require `absent`, else report the shared gate and stop. Add once:
 
    ```bash
    codex mcp add '<slug>' --url '<mcp-url>'
@@ -43,7 +43,7 @@ Before any Bash, the entire argument must match `https://` plus a DNS hostname, 
 
    Check endpoint once after add, including non-zero exit. Any failure: relay error, report gate committed and registration incomplete. `absent`: give the exact add command for manual repair. `match` after add error: report endpoint registered; if OAuth pending give `codex mcp login '<slug>'`. Failed check or `unregistered`: report state unverified. Stop on all failures; no automatic retry.
 
-   Only successful add and `match`: report local registration complete. Restart Codex, complete OAuth if prompted. Stop until a later session.
+   Only successful add and `match`: report local registration complete. Restart Codex, complete OAuth if prompted. Stop until a new thread.
 
 ## After Restart
 
@@ -51,13 +51,15 @@ In a later session, verify the exact slug is connected, call its read-only `mark
 
 ## Remove
 
-Separate, user-requested. Require a slug matching `[a-z0-9][a-z0-9-]*`, reject local-memory names, confirm the shared-registry impact before changing state.
+Only on explicit request. Require a slug matching `[a-z0-9][a-z0-9-]*`, reject local-memory names.
 
-Run the endpoint check from step 2 with only the slug, no URL. `unregistered`: nothing to remove, stop. Missing broker URL, mismatched transport or URL, or failed check: preserve both entries, report the issue and stop. Require separate explicit confirmation before any manual cleanup of a mismatch.
+1. Check as in step 2 with only the slug, no URL. `unregistered`: nothing to remove, stop. Missing broker URL, mismatch or failure: preserve both entries, report and stop. Manual cleanup of a mismatch needs separate confirmation.
+2. Detach from Codex only. `absent`: skip endpoint removal. `match` (exact broker URL plus `/mcp`): run `codex mcp remove '<slug>'`, then recheck for `absent`. On error or unexpected state, keep the shared gate, report the remaining state and stop.
+3. Keep the shared gate and policy files. Report Codex detached, restart Codex and stop. Retiring the broker across all harnesses is a separate operation.
 
-Only `match` (exact registered broker URL plus `/mcp`): run `codex mcp remove '<slug>'`. Failure: stop, keep the gate. Recheck and require `absent`. Already `absent`: skip endpoint removal. Only then run `"$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-unregister '<slug>'`. Restart Codex.
+## Retire across all harnesses
 
-Stop on first failure, list remaining endpoint and gate state, give the repair command. A manually configured endpoint is removed through the mechanism that created it.
+Only on a separate explicit request. Confirm no other harness or running session still uses the broker. Explain the shared policy removal and obtain confirmation. Repeat the removal check with only the slug. Require `absent`, else report and stop. Run `"$HOME/.demarkus/bin/demarkus-plugin" registry knowledge-unregister '<slug>'`. Recheck for `unregistered`. On any failure report the remaining state, stop without retry.
 
 ## Don't
 

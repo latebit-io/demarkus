@@ -3,6 +3,7 @@ package host
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -70,7 +71,7 @@ type CodexItem struct {
 	Server    string                     `json:"server"`
 	Tool      string                     `json:"tool"`
 	Arguments Args                       `json:"arguments"`
-	Result    CodexResult                `json:"result"`
+	Result    CodexResult                `json:"-"`
 }
 
 // CodexResult holds MCP error fields.
@@ -103,15 +104,29 @@ func CodexRecord(line []byte) (CodexItem, error) {
 		return CodexItem{}, nil
 	}
 	var item CodexItem
-	err := json.Unmarshal(event.Payload.Item, &item)
-	return item, err
+	if err := json.Unmarshal(event.Payload.Item, &item); err != nil {
+		return CodexItem{}, err
+	}
+	if item.Type == "McpToolCall" {
+		var call struct {
+			Result CodexResult `json:"result"`
+		}
+		if err := json.Unmarshal(event.Payload.Item, &call); err != nil {
+			return CodexItem{}, err
+		}
+		item.Result = call.Result
+	}
+	return item, nil
 }
 
 // ShellCommand unwraps a shell's argument vector.
 func (item *CodexItem) ShellCommand() string {
 	cmd := item.Command
 	if len(cmd) == 3 && (cmd[1] == "-lc" || cmd[1] == "-c") {
-		return cmd[2]
+		switch filepath.Base(cmd[0]) {
+		case "sh", "bash", "zsh", "dash", "ksh", "ash":
+			return cmd[2]
+		}
 	}
 	return strings.Join(cmd, " ")
 }

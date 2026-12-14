@@ -35,7 +35,7 @@ Explicit reads from a *different* joined soul stay unrestricted: call the MCP se
    "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --set '<slug>' --bind <shell-escaped-absolute-project-dir>
    ```
 
-   - Only on exact `OK <chosen-slug>`, returned slug matching the selection, confirm: "This project now writes to soul **`<slug>`** by default." If a server was joined mid-session, note its MCP tools appear only after a restart; the binding itself is live immediately.
+   - Only on exact `OK <chosen-slug>`, returned slug matching the selection, confirm: "This project now writes to soul **`<slug>`** by default." If the endpoint was added or changed mid-session, restart Codex and start a new thread before writing.
    - Any other result (non-zero exit, `FAIL: <message>`, mismatched slug, malformed zero-exit output) → show it verbatim and stop without confirming the binding.
 
 ## Don't

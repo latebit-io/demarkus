@@ -26,4 +26,6 @@ This validates the broker and registers its HTTP MCP endpoint. An existing Demar
 
 Run `$demarkus-knowledge:knowledge` to list joined systems and inspect their hubs. `$demarkus-knowledge:knowledge-doctor` audits the catalog. `$demarkus-knowledge:knowledge-promote` checks a staged draft and requires approval before publication.
 
+Start a new thread after adding or changing an endpoint. The write hook checks its address against the session's original registration. Removing the Codex endpoint keeps the broker registered for other harnesses. Request retirement separately once all clients have disconnected to remove the shared write policy.
+
 The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. Once the shared helper supports Codex, the plugin uses it automatically. After updating the checkout, rebuild the helper, rerun `codex plugin add demarkus-knowledge@demarkus`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/).

@@ -67,11 +67,11 @@ Endpoint check: `bash <check> endpoint memory '<slug>'`. Replace `<check>` with 
    "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --set '<slug>' --bind <shell-escaped-absolute-project-dir>
    ```
 
-   Only zero exit and exact `OK <slug>`: confirm slug, host, binding and auth (existing settings, OAuth, helper-managed token file, or public). Otherwise relay error, report endpoint registered and binding unconfirmed, give bind command for repair, stop. Restart Codex, complete OAuth if prompted. Reachability unverified until first MCP call.
+   Only zero exit and exact `OK <slug>`: confirm slug, host, binding and auth (existing settings, OAuth, helper-managed token file, or public). Otherwise relay error, report endpoint registered and binding unconfirmed, give bind command for repair, stop. Restart Codex, complete OAuth if prompted, start a new thread before writing. Reachability unverified until first MCP call.
 
 ## Removal
 
-Explain only unless explicitly requested. Confirm shared impact. Check endpoint: `match` permits `codex mcp remove '<slug>'`; `absent` skips it. Rebind or remove matching project bindings, then remove catalog row and token file through registry tooling. Stop on first error, report remaining state and repair command.
+Only on explicit request. Check endpoint. `match`: run `codex mcp remove '<slug>'`, recheck for `absent`. Already `absent`: skip removal. On failure report remaining state and stop. Keep shared bindings, catalog and credentials. Restart Codex. Before retiring the shared entry or reusing its name, require separate confirmation that all clients using the old endpoint have disconnected.
 
 ## Don't
 

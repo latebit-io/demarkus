@@ -61,17 +61,33 @@ func CodexEndpoint(surface, target, expected string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if expected != "" && address != "" && address != expected {
+	if expected != "" && address != "" && brokerBase(address) != brokerBase(expected) {
 		return "", errors.New("registered address differs from requested address")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	servers, err := codexServers()
+	if err != nil {
+		return "", err
+	}
+	store := codexTarget{surface: surface, slug: slug, address: address, joining: expected != ""}
+	return store.check(servers)
+}
+
+func codexServers() ([]codexServer, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	raw, err := exec.CommandContext(ctx, "codex", "mcp", "list", "--json").Output()
 	if err != nil {
-		return "", fmt.Errorf("list Codex endpoints: %w", err)
+		return nil, fmt.Errorf("list Codex endpoints: %w", err)
 	}
-	store := codexTarget{surface: surface, slug: slug, address: address, joining: expected != ""}
-	return store.check(raw)
+	return decodeServers(raw)
+}
+
+func decodeServers(raw []byte) ([]codexServer, error) {
+	var servers []codexServer
+	if err := json.Unmarshal(raw, &servers); err != nil || servers == nil {
+		return nil, errors.New("invalid Codex server list")
+	}
+	return servers, nil
 }
 
 func previewAddress(target string) (slug, address string, err error) {
@@ -143,11 +159,7 @@ func registeredAddress(surface, slug string) (string, error) {
 	return broker, nil
 }
 
-func (store codexTarget) check(raw []byte) (string, error) {
-	var servers []codexServer
-	if err := json.Unmarshal(raw, &servers); err != nil || servers == nil {
-		return "", errors.New("invalid Codex server list")
-	}
+func (store codexTarget) check(servers []codexServer) (string, error) {
 	var endpoint *codexServer
 	for i := range servers {
 		name := servers[i].Name
@@ -180,9 +192,16 @@ func (store codexTarget) check(raw []byte) (string, error) {
 	return endpoint.verify(store)
 }
 
+func brokerBase(address string) string {
+	if strings.HasPrefix(address, "https://") {
+		return strings.TrimRight(address, "/")
+	}
+	return address
+}
+
 func (endpoint *codexServer) verify(store codexTarget) (string, error) {
 	t := endpoint.Transport
-	if strings.HasPrefix(store.address, "https://") && t.Type == "streamable_http" && t.URL == store.address+"/mcp" {
+	if strings.HasPrefix(store.address, "https://") && t.Type == "streamable_http" && t.URL == brokerBase(store.address)+"/mcp" {
 		return "match", nil
 	}
 	if store.surface == "memory" && strings.HasPrefix(store.address, "mark://") && t.Type == "stdio" {

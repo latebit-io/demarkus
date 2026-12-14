@@ -32,7 +32,7 @@ Explicit reads from a *different* joined {{.Store}} stay unrestricted: call {{.T
    "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --set '<slug>' --bind {{if eq .Harness "claude"}}"${CLAUDE_PROJECT_DIR}"{{else}}<shell-escaped-absolute-project-dir>{{end}}
    ```
 
-   - Only on exact `OK <chosen-slug>`, returned slug matching the selection, confirm: "This project now writes to {{.Store}} **`<slug>`** by default." If a server was joined mid-session, note its MCP tools appear only after a restart; the binding itself is live immediately.
+   - Only on exact `OK <chosen-slug>`, returned slug matching the selection, confirm: "This project now writes to {{.Store}} **`<slug>`** by default." {{if eq .Harness "codex"}}If the endpoint was added or changed mid-session, restart Codex and start a new thread before writing.{{else}}If a server was joined mid-session, note its MCP tools appear only after a restart; the binding itself is live immediately.{{end}}
    - Any other result (non-zero exit, `FAIL: <message>`, mismatched slug, malformed zero-exit output) → show it verbatim and stop without confirming the binding.
 
 ## Don't

@@ -9,12 +9,10 @@ Use the Codex CLI on macOS or Linux with Bash, curl, tar, install and either sha
 ```bash
 bash scripts/build-codex-helper.sh
 codex plugin marketplace add "$PWD"
-codex plugin add demarkus-memory@demarkus
-bash plugins/codex-memory/scripts/bootstrap.sh
-"$HOME/.demarkus/bin/demarkus-plugin" provision
+bash plugins/codex-memory/scripts/install.sh
 ```
 
-Start Codex, open `/hooks`, review and trust the Demarkus hooks, then start a new session. Run `$demarkus-memory:soul-status` to verify setup. Codex can start the MCP process before the first trusted session hook runs. If you skipped bootstrap and provision, the first trusted session runs them. Restart Codex if the server failed to start.
+The installer downloads the shared helper and provisions local memory before enabling the plugin. This keeps downloads outside the MCP startup timeout. If setup fails, fix the reported error and rerun the installer. Start Codex, open `/hooks`, review and trust the Demarkus hooks, then start a new session. Run `$demarkus-memory:soul-status` to verify setup.
 
 The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. Once the shared helper supports Codex, the plugin uses it automatically. The bundled `demarkus-memory` MCP server runs the shared helper with `mcp-serve`. It reads credentials from the Demarkus configuration.
 
@@ -32,7 +30,9 @@ A remote soul already joined in another harness needs its own Codex MCP entry. C
 codex mcp add '<slug>' -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
 ```
 
-For a hosted soul use `codex mcp add '<slug>' --url '<broker-url>/mcp'` and complete OAuth. Restart Codex. A missing bound server prevents project writes. Preserve the binding until you intend to change it.
+For a hosted soul use `codex mcp add '<slug>' --url '<broker-url>/mcp'` and complete OAuth. Restart Codex and start a new thread. A missing bound server prevents project writes. Preserve the binding until you intend to change it.
+
+Codex records the verified remote names and address fingerprints at session start. The write hook checks the current catalog and Codex configuration against that record. Changing or reusing a name requires a new thread. Session records under `~/.demarkus/codex-sessions` expire after seven days. The hook cannot inspect a live socket or tell which OAuth account a broker is using.
 
 ## Hooks
 
@@ -40,4 +40,4 @@ Session start provisions the helper and injects project guidance. A recall quest
 
 The helper reads completed Codex events directly from the transcript for untrusted-read checks and the journal reminder. A missing transcript limits these checks. Edits made solely through shell commands may not trigger a reminder. The Stop hook can request one follow-up per session.
 
-After updating the checkout, rebuild the helper, rerun `codex plugin add demarkus-memory@demarkus`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/). Run `bash scripts/test-codex-plugins.sh` from the repository root to test both plugins. The test uses jq.
+After updating the checkout, rebuild the helper, rerun `bash plugins/codex-memory/scripts/install.sh`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/). Run `bash scripts/test-codex-plugins.sh` from the repository root to test both plugins. The test uses jq.

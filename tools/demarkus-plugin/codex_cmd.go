@@ -53,6 +53,7 @@ func codexHook(surface, event string, stdin io.Reader) (any, error) {
 	var in struct {
 		nudge.Input
 		EventName string `json:"hook_event_name"`
+		Source    string `json:"source"`
 	}
 	raw, err := io.ReadAll(stdin)
 	if err != nil {
@@ -70,6 +71,11 @@ func codexHook(surface, event string, stdin io.Reader) (any, error) {
 		root := os.Getenv("PLUGIN_ROOT")
 		if root == "" || in.Cwd == "" {
 			return nil, errors.New("missing plugin root or project directory")
+		}
+		if in.Source != "compact" && in.Source != "clear" {
+			if err := mcpconfig.PinCodexEndpoints(in.SessionID); err != nil {
+				fmt.Fprintln(os.Stderr, "[demarkus] remote writes unavailable:", err)
+			}
 		}
 		out, err := guidance.Evaluate(guidance.Input{Surface: surface, ProjectDir: in.Cwd, GuidanceFile: filepath.Join(root, "context", "session-guidance.md")})
 		if err != nil || out.Context == "" && out.Status == "" {
@@ -98,6 +104,14 @@ func codexGate(call *nudge.Input, post bool) (any, error) {
 	}
 	in := gate.Input{ToolName: call.ToolName, ToolInput: call.ToolInput, Cwd: call.Cwd, RequireTranscript: true,
 		ToolUseID: call.ToolUseID, SessionID: call.SessionID, TranscriptPath: call.TranscriptPath, Post: post}
+	if !post {
+		in.VerifyDestination = func(server string, registered bool) error {
+			if err := mcpconfig.VerifyCodexEndpoint(call.SessionID, server, registered); err != nil {
+				return fmt.Errorf("cannot verify %q: %w. Check the endpoint and start a new Codex session", server, err)
+			}
+			return nil
+		}
+	}
 	d, err := gate.Evaluate(&in)
 	if err != nil {
 		return nil, err

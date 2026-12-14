@@ -41,6 +41,8 @@ type Input struct {
 	WorkspaceRoots    []string `json:"workspace_roots"`
 	TranscriptPath    string   `json:"transcript_path"`
 	RequireTranscript bool     `json:"-"`
+
+	VerifyDestination func(server string, registered bool) error `json:"-"`
 	// ConversationID is Cursor's chat, the consent key there.
 	ConversationID string `json:"conversation_id"`
 	// GenerationID is the Cursor prompt this call serves.
@@ -294,8 +296,16 @@ func Evaluate(in *Input) (Decision, error) {
 	}
 
 	d, ours, err := route(pt, tool, args, in)
-	if err != nil || !ours {
+	if err != nil {
 		return d, err
+	}
+	if in.VerifyDestination != nil && d.Decision != "block" && writes(pt, args) {
+		if err := in.VerifyDestination(pt.Server, ours); err != nil {
+			return Decision{Decision: "block", Reason: err.Error()}, nil
+		}
+	}
+	if !ours {
+		return d, nil
 	}
 	t, sources, err := taintDecision(pt, args, in, d)
 	if err != nil || t == nil {

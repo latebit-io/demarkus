@@ -715,6 +715,11 @@ func TestCodexSkills(t *testing.T) {
 		t.Error("Codex must register before binding any soul")
 	}
 	knowledge := skills["knowledge-join"]
+	detach, retire, ok := strings.Cut(knowledge, "## Retire across all harnesses")
+	if !ok || !strings.Contains(detach, "codex mcp remove") || strings.Contains(detach, "knowledge-unregister") ||
+		!strings.Contains(retire, "registry knowledge-unregister") {
+		t.Error("Codex detach must preserve the shared registration")
+	}
 	if strings.Count(knowledge, "codex mcp add") != 1 || !strings.Contains(knowledge, "no automatic retry") ||
 		!strings.Contains(knowledge, "scripts/codex.sh") || !strings.Contains(knowledge, "skip endpoint removal") {
 		t.Error("Codex must verify ownership and stop after one registration attempt")

@@ -21,6 +21,9 @@ func TestCodexRollout(t *testing.T) {
 		{`{"type":"response_item","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["pwd"]}}}`, "", false},
 		{`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","go test ./..."]}}}`, "go test ./...", false},
 		{`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["git","status"]}}}`, "git status", false},
+		{`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["rg","-c","curl"]}}}`, "rg -c curl", false},
+		{`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":["/bin/zsh","-lc","rg -c curl"]}}}`, "rg -c curl", false},
+		{`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageGeneration","result":"image data"}}}`, "", false},
 		{`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"McpToolCall","result":{"isError":true}}}}`, "", true},
 		{`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"McpToolCall","result":{"error":{"message":"failed"}}}}}`, "", true},
 	} {
@@ -28,5 +31,12 @@ func TestCodexRollout(t *testing.T) {
 		if err != nil || item.ShellCommand() != tc.command || item.Result.Failed() != tc.failed {
 			t.Errorf("item %s: %+v, %v", tc.line, item, err)
 		}
+	}
+}
+
+func TestCodexRejectsMalformedMCPResult(t *testing.T) {
+	line := `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"McpToolCall","result":"bad"}}}`
+	if _, err := CodexRecord([]byte(line)); err == nil {
+		t.Fatal("accepted a string for an MCP result")
 	}
 }

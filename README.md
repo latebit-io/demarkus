@@ -34,7 +34,7 @@ From the repository root, build the Go helper for this checkout and install the 
 ```bash
 bash scripts/build-codex-helper.sh
 codex plugin marketplace add "$PWD"
-codex plugin add demarkus-memory@demarkus
+bash plugins/codex-memory/scripts/install.sh
 ```
 
 Review and trust the hooks in `/hooks`, then start a new session. See [Codex Memory](plugins/codex-memory/) for first-run setup and verification.
