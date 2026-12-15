@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -23,9 +22,6 @@ const notesDir = "pending-notes"
 
 // ttl evicts notes no model call drained.
 const ttl = time.Hour
-
-// conversationID matches an id safe in a file name.
-var conversationID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // Push queues n for conversation; errors on bad id, IO.
 func Push(conversation string, n host.Note) error {
@@ -111,7 +107,7 @@ func take(path string, cutoff time.Time) (n host.Note, fresh bool, err error) {
 
 // notes is the queue directory; errors on bad id.
 func notes(conversation string) (string, error) {
-	if !conversationID.MatchString(conversation) {
+	if !config.SafeID(conversation) {
 		return "", fmt.Errorf("conversation id %q is not a plain token", conversation)
 	}
 	return config.StatePath(notesDir)

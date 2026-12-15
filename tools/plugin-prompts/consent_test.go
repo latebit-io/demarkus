@@ -148,11 +148,11 @@ func TestRenderConsentBrands(t *testing.T) {
 	}
 
 	plainPre, plainPost := hookMatchers(t, files["plain/.claude-plugin/plugin.json"])
-	if len(plainPre) != 1 || strings.Contains(files["plain/.claude-plugin/plugin.json"], "consent-pre.sh") {
+	if !slices.Equal(plainPre[1:], []string{"*"}) || strings.Contains(files["plain/.claude-plugin/plugin.json"], "consent-pre.sh") {
 		t.Fatalf("plain brand hooks changed: %v", plainPre)
 	}
 	write := plainPre[0]
-	for name, want := range map[string][]string{"acme-brain": {readMatcher, write}, "acme-knowledge": {write, write}} {
+	for name, want := range map[string][]string{"acme-brain": {readMatcher, write, "*"}, "acme-knowledge": {write, write, "mcp__.*"}} {
 		manifest := files[name+"/.claude-plugin/plugin.json"]
 		pre, post := hookMatchers(t, manifest)
 		if !slices.Equal(pre, want) || !strings.Contains(manifest, `/hooks/consent-pre.sh"`) {
@@ -254,6 +254,17 @@ func TestRenderCursorConsentBrands(t *testing.T) {
 			if files[name+"/hooks/"+script] == "" {
 				t.Errorf("%s lacks hooks/%s", name, script)
 			}
+		}
+	}
+	const recallRead = "./hooks/recall.sh\tmark_lookup|mark_fetch|mark_explore|mark_discover\tfalse"
+	for _, name := range []string{"plain", "acme-brain"} {
+		hooks := cursorHooks(t, files[name+"/hooks/hooks.json"])
+		before := hooks["beforeMCPExecution"]
+		if len(before) == 0 || before[len(before)-1] != recallRead || files[name+"/hooks/recall.sh"] == "" {
+			t.Errorf("%s beforeMCPExecution = %v, want %q last", name, before, recallRead)
+		}
+		if want := []string{"./hooks/recall.sh\t\tfalse"}; !slices.Equal(hooks["preToolUse"], want) {
+			t.Errorf("%s preToolUse = %v, want %v", name, hooks["preToolUse"], want)
 		}
 	}
 	if readme := files["acme-brain/README.md"]; !strings.Contains(readme, "replies yes (this chat)") || !strings.Contains(readme, "DEMARKUS_MEMORY_CONSENT=on") {

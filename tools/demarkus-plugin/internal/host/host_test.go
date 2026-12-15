@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -282,6 +283,50 @@ func TestAntigravityPayload(t *testing.T) {
 	for _, want := range []string{`"conversation_id":"c"`, `"workspace_roots":["/w"]`, `"tool_name":"edit_file"`, `"tool_use_id":"i"`, `"tool_input":{"Path":"/p"}`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("payload %s lacks %s", raw, want)
+		}
+	}
+}
+
+func TestAntigravityPayloadTurnAndRoot(t *testing.T) {
+	turn := func(raw string) (turn, root any) {
+		t.Helper()
+		m := payloadMap(t, raw)
+		return m["turn_id"], m["root_conversation_id"]
+	}
+	first, root := turn(`{"conversationId":"sub","rootConversationId":"main","lastUserInput":"what broke"}`)
+	again, _ := turn(`{"conversationId":"sub","rootConversationId":"main","lastUserInput":"what broke"}`)
+	next, _ := turn(`{"conversationId":"sub","rootConversationId":"main","lastUserInput":"and last week"}`)
+	if first == nil || first != again || first == next || root != "main" {
+		t.Fatalf("turn ids %v, %v, %v with root %v; want one id per prompt and the root", first, again, next, root)
+	}
+	if none, noRoot := turn(`{"conversationId":"c1"}`); none != nil || noRoot != nil {
+		t.Fatalf("payload without a prompt or root gave turn %v, root %v", none, noRoot)
+	}
+}
+
+func payloadMap(t *testing.T, raw string) map[string]any {
+	t.Helper()
+	out, err := Antigravity.Payload([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestAntigravityPayloadNamesEagerCalls(t *testing.T) {
+	for name, want := range map[string][]any{
+		"mcp_incident-io_list_incidents": {"mcp__incident-io__list_incidents", "mcp__incident-io_list__incidents"},
+		"mcp_single":                     nil,
+		"run_command":                    nil,
+	} {
+		m := payloadMap(t, `{"conversationId":"c1","toolCall":{"name":"`+name+`","args":{}}}`)
+		got, _ := m["tool_names"].([]any)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: tool_names = %v, want %v", name, got, want)
 		}
 	}
 }

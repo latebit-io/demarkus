@@ -142,7 +142,14 @@ type Brand struct {
 	// ConsentPlugins names the family's opt-in plugins by surface.
 	ConsentPlugins map[string]string `json:"consent_plugins"`
 	// MCPServerKey is a consent memory brand's MCP server key.
-	MCPServerKey string `json:"mcp_server_key"`
+	MCPServerKey string          `json:"mcp_server_key"`
+	ConsultFirst []ConsultSource `json:"consult_first"`
+}
+
+// ConsultSource is a live source and its tool name patterns.
+type ConsultSource struct {
+	Source string   `json:"source"`
+	Tools  []string `json:"tools"`
 }
 
 // BrandFileEnv names the brand.json a plugin's gate hooks point at.
@@ -173,6 +180,21 @@ func HookBrand() (b Brand, err error) {
 		err = ReadBrand(p, &b)
 	}
 	return b, err
+}
+
+// SafeID reports an id usable as a file name.
+func SafeID(id string) bool {
+	if id == "" || len(id) > 128 {
+		return false
+	}
+	for _, c := range []byte(id) {
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // IsOff reports a knob value that turns its feature off.

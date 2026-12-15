@@ -113,6 +113,7 @@ var (
 		"cursor":           {Cursor, ""},
 		"antigravity-pre":  {Antigravity, GatePre},
 		"antigravity-post": {Antigravity, GatePost},
+		"codex-pre":        {Codex, GatePre},
 	}
 )
 

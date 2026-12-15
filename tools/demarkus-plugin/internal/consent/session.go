@@ -19,7 +19,7 @@ var sessionsRel = filepath.Join("consent", "sessions")
 // sessionID is transcript's file name; false when unusable.
 func sessionID(transcript string) (string, bool) {
 	id := strings.TrimSuffix(filepath.Base(transcript), ".jsonl")
-	return id, transcript != "" && callID.MatchString(id)
+	return id, transcript != "" && config.SafeID(id)
 }
 
 // Register records b loaded in transcript's session; prunes old ones.

@@ -10,6 +10,10 @@
       {
         "matcher": "call_mcp_tool|mcp_.*_mark_(publish|append|archive|curate|promote|graph_publish)",
         "hooks": [{ "command": "bash ./hooks/gate-pre.sh", "timeout": 20 }]
+      },
+      {
+        "matcher": ".*",
+        "hooks": [{ "command": "bash ./hooks/recall-pre.sh", "timeout": 20 }]
       }
     ],
     "PostToolUse": [

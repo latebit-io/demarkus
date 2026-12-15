@@ -40,6 +40,9 @@ func TestQualify(t *testing.T) {
 		{"mcp__soul__mark_publish", "other", "mcp__soul__mark_publish"},
 		{"mark_publish", "", "mark_publish"},
 		{"", "soul", ""},
+		{"MCP:mark_lookup", "soul", "mcp__soul__mark_lookup"},
+		{"MCP:list_incidents", "incident-io", "mcp__incident-io__list_incidents"},
+		{"MCP:mark_lookup", "", "MCP:mark_lookup"},
 	} {
 		if got := Qualify(c.tool, c.server); got != c.want {
 			t.Errorf("Qualify(%q, %q) = %q, want %q", c.tool, c.server, got, c.want)
@@ -122,6 +125,27 @@ func TestServer(t *testing.T) {
 		server, ok := Server(c.tool, c.args)
 		if server != c.server || ok != c.ok {
 			t.Errorf("Server(%q) = %q, %v; want %q, %v", c.tool, server, ok, c.server, c.ok)
+		}
+	}
+}
+
+func TestMark(t *testing.T) {
+	for tool, want := range map[string]bool{
+		"mark_lookup":                    true,
+		"mark_newverb":                   true,
+		"mcp__soul__mark_newverb":        true,
+		"mcp__archive__team__mark_fetch": true,
+		"MCP:mark_lookup":                true,
+		"mcp__soul__MCP:mark_lookup":     true,
+		"mcp__exchange__get_mark_price":  false,
+		"mcp__mark_notes__search":        false,
+		"soul_mark_newverb":              false,
+		"MCP:list_incidents":             false,
+		"bookmark_page":                  false,
+		"Bash":                           false,
+	} {
+		if got := Mark(tool); got != want {
+			t.Errorf("Mark(%q) = %v, want %v", tool, got, want)
 		}
 	}
 }

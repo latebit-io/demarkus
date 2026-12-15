@@ -97,6 +97,7 @@ tools/demarkus-plugin                           surface
 tools/demarkus-plugin/internal/consent          surface
 tools/demarkus-plugin/internal/consent/consenttest  surface
 tools/demarkus-plugin/internal/facts            surface
+tools/demarkus-plugin/internal/firstcall        surface
 tools/demarkus-plugin/internal/gate             surface
 tools/demarkus-plugin/internal/guidance         surface
 tools/demarkus-plugin/internal/host             surface

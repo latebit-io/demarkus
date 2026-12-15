@@ -46,6 +46,9 @@ bash scripts/test-codex-plugins.sh
 echo "Checking consent hooks..."
 bash scripts/test-consent-hooks.sh
 
+echo "Checking first-call hooks..."
+bash scripts/test-first-call-hooks.sh
+
 echo "Checking generated plugin prompts..."
 (cd tools && go run ./plugin-prompts check)
 

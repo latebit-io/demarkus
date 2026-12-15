@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -26,9 +25,6 @@ const shownDir = "gate-shown"
 
 // shownTTL evicts a session's record; one that outlives it is warned again.
 const shownTTL = 24 * time.Hour
-
-// A host call id is a file name here, so only a plain token is one.
-var claimID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 // Claim reports whether this process is the one to report on call id. Each
 // demarkus plugin hooks the same call and the host shows every hook's output,
@@ -68,7 +64,7 @@ func shown(d Decision, session string) string {
 // claim creates the file name under dir, sweeping files older than ttl; true
 // when this call created it, or when it cannot tell.
 func claim(dir string, ttl time.Duration, name string) bool {
-	if !claimID.MatchString(name) {
+	if !config.SafeID(name) {
 		return true
 	}
 	dir, err := config.StatePath(dir)

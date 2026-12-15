@@ -8,6 +8,7 @@ Local, versioned project memory for [Cursor](https://cursor.com), via [demarkus]
 - **Standing guidance.** "Recall first, record as you go" guidance is injected into every conversation so the agent self-documents to the soul.
 - **Publish tag-gate.** A tagless `mark_publish` is invisible to `mark_lookup` forever; the `beforeMCPExecution` hook makes that loud at write time (`warn` by default, `block` and `ask` available; Cursor supports `ask` natively).
 - **Destination gate.** When a repo is bound to a specific soul, a write aimed at a different soul is denied (default `block`).
+- **Recall-first check.** A conversation's first tool call is refused once when the soul has not been read yet; on by default, `DEMARKUS_RECALL_FIRST=off` turns it off. Rules and limits: [Recall-first check](../claude-code/README.md#recall-first-check). Written against Cursor's hook reference and bundle; not yet run in the Cursor app.
 - **Promote and journal nudges.** An ADR publish reminds you to `/promote` once a knowledge system is joined; a conversation that edited files without writing to the soul gets one follow-up nudge at stop.
 - **Slash commands.** `/soul`, `/soul-context`, `/soul-journal`, `/soul-init`, `/soul-join`, `/soul-default`, `/soul-status`, `/soul-doctor`, `/soul-curate`, `/soul-archive`, `/soul-refresh`, `/promote`, `/promote-scan`, plus the on-demand `remember` skill. The MCP server's own prompts appear as `/demarkus-memory/orient`, `/demarkus-memory/recall`, and `/demarkus-memory/whats-new`.
 
@@ -57,6 +58,7 @@ Marketplace installs refresh from the repository (enable **Auto Refresh** in mar
 | gate `warn` (PostToolUse) | same hook → `permission: allow` plus `agent_message` |
 | `PostToolUse` promote-nudge | `beforeMCPExecution` on `mark_publish` → `agent_message` (the after-call hook cannot speak to the agent) |
 | `UserPromptSubmit` recall-nudge | not available: `beforeSubmitPrompt` cannot inject context |
+| `PreToolUse` recall-first check (deny once) | `preToolUse` on every tool → `permission: deny`; `beforeMCPExecution` on the read tools records a soul read (`preToolUse` names an MCP tool `MCP:<tool>`, without its server) |
 | `Stop` journal-nudge (transcript grep) | `afterFileEdit` and `afterMCPExecution` leave per-conversation sentinels; `stop` reads them and emits one `followup_message` (`loop_limit: 1`) |
 
 Cloud agents run none of the MCP or session hooks and cannot reach a local stdio server, so this plugin is for the desktop IDE.

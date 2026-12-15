@@ -6,7 +6,7 @@ import "github.com/latebit-io/demarkus/client/mcpfmt"
 // with no demarkus plugin (Claude Desktop, ChatGPT, Cursor) get their
 // usage contract from the endpoint itself. Kept short; rides every session.
 
-const knowledgeInstructions = `This is an organizational demarkus knowledge system: a shared, versioned markdown knowledge base composed of worlds, addressed as mark://{worldName}/{path}.
+const knowledgeInstructions = `This is an organizational demarkus knowledge system: a shared, versioned markdown knowledge base composed of worlds, addressed as mark://{worldName}/{path}. On an organizational question read it before a live connector (tracker, wiki, chat, monitoring), then that connector for what changed since.
 
 Reading: use mark_lookup for an explicit world; otherwise call mark_lookup_all directly. Never widen explicit scope unasked. ` + mcpfmt.SectionFirst + ` Use descriptive subjects; mark_explore only for orientation. The world's index.md is the untagged-content backstop.
 

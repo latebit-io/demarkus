@@ -35,6 +35,10 @@ func cmdCodex(args []string) error {
 	if len(args) != 2 || (args[0] != "memory" && args[0] != "knowledge") {
 		return errors.New("expected codex <memory|knowledge> <event> or codex endpoint <surface> <target> [address]")
 	}
+	if check, ok := codexFirstChecks[args[0]+" "+args[1]]; ok {
+		runGate([]string{check, "--format", "codex-pre"}, os.Stdin)
+		return nil
+	}
 	if args[1] == "PreToolUse" {
 		timer := time.AfterFunc(16*time.Second, func() {
 			fmt.Fprintln(os.Stderr, "[demarkus] write check timed out")
@@ -47,6 +51,11 @@ func cmdCodex(args []string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+var codexFirstChecks = map[string]string{
+	"memory RecallFirst":     "--recall-first",
+	"knowledge ConsultFirst": "--consult-first",
 }
 
 func codexHook(surface, event string, stdin io.Reader) (any, error) {

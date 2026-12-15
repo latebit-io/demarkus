@@ -231,10 +231,8 @@ func projectHeader(dir, warn string, brand config.Brand) (header, status string,
 		}
 		return "", "", err
 	}
-	if r.State == project.StateLocal {
-		if configured, err := LocalConfigured(); err != nil || !configured {
-			return "", "", err
-		}
+	if ok, err := localUsable(r); err != nil || !ok {
+		return "", "", err
 	}
 	s := readStatus(r)
 	return s.agentHeader(r), s.userLine(r, warn, brand), nil
@@ -367,6 +365,9 @@ func knowledge(in Input, brand config.Brand) (Output, error) {
 	} else if line := undoLine(&brand); line != "" {
 		b.WriteString("\n\n" + line)
 	}
+	if line := consultLine(&brand); line != "" {
+		b.WriteString("\n\n" + line)
+	}
 	parts := []string{b.String()}
 	g, err := readFile(in.GuidanceFile)
 	if err != nil {
@@ -383,6 +384,42 @@ func knowledge(in Input, brand config.Brand) (Output, error) {
 		parts = append(parts, "(No local demarkus store is configured here, so the store↔system guidance above is informational only; everything durable goes to the knowledge system.)")
 	}
 	return Output{Context: strings.Join(parts, "\n\n"), Status: status}, nil
+}
+
+func consultLine(b *config.Brand) string {
+	sources, err := config.ConsultSources(b)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: consult-first: "+err.Error())
+	}
+	if sources.Empty() {
+		return ""
+	}
+	return strings.Join(sources.Names(), ", ") + ": knowledge system first, live source second for what changed since."
+}
+
+func localUsable(r project.Resolution) (bool, error) {
+	if r.State != project.StateLocal {
+		return true, nil
+	}
+	return LocalConfigured()
+}
+
+// Recallable names a known project's store and root.
+func Recallable(dir string) (store, root string, err error) {
+	r, err := ResolveProject(dir)
+	if err != nil || r.State == project.StateStale {
+		return "", "", err
+	}
+	if ok, err := localUsable(r); err != nil || !ok {
+		return "", "", err
+	}
+	switch st := Probe(r.Store, r.Slug); st.State {
+	case ProjectKnown:
+		return r.Store, st.Root, nil
+	case ProjectUnknown:
+		return "", "", fmt.Errorf("project not checked in store %s: %s", r.Store, st.Reason)
+	}
+	return "", "", nil
 }
 
 // LocalConfigured reports a usable plugin-memory.conf: the local store an

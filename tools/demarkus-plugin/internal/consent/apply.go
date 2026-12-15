@@ -2,19 +2,15 @@ package consent
 
 import (
 	"encoding/json"
-	"regexp"
 	"slices"
 	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 )
 
-// callID matches a tool_use id safe as a file name.
-var callID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-
 // Apply queues an answer; reports store on, Always on's note.
 func Apply(b *config.Brand, transcript, id string, response map[string]any) (on bool, note string, err error) {
-	if !asks(b) || transcript == "" || !callID.MatchString(id) {
+	if !asks(b) || transcript == "" || !config.SafeID(id) {
 		return false, "", nil
 	}
 	if _, afk := response["afkTimeoutMs"]; afk {

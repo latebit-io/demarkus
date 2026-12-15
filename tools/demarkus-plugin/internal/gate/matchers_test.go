@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/latebit-io/demarkus/client/mcpfmt"
+	"github.com/latebit-io/demarkus/protocol/toolvocab"
 )
 
 // Every host's write hook names exactly the tools the gate holds: a verb
@@ -59,6 +61,40 @@ func TestHookMatchersNameTheStoreWrites(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s: matcher %q names %v, want %v", file, m[0], got, want)
 			}
+		}
+	}
+}
+
+func TestCursorRecallMatcherCoversEverySoulRead(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugins", "cursor-memory", "hooks", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Hooks struct {
+			Before []struct{ Command, Matcher string } `json:"beforeMCPExecution"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var matcher *regexp.Regexp
+	for _, h := range doc.Hooks.Before {
+		if strings.HasSuffix(h.Command, "/recall.sh") {
+			matcher = regexp.MustCompile(h.Matcher)
+		}
+	}
+	if matcher == nil {
+		t.Fatal("no beforeMCPExecution entry runs recall.sh")
+	}
+	for tool := range toolvocab.Consult {
+		if !matcher.MatchString("MCP:" + tool) {
+			t.Errorf("recall matcher %q misses the soul read %s", matcher, tool)
+		}
+	}
+	for tool := range mcpfmt.StoreWriteTools {
+		if matcher.MatchString("MCP:" + tool) {
+			t.Errorf("recall matcher %q runs on the write %s", matcher, tool)
 		}
 	}
 }

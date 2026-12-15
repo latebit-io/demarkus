@@ -38,6 +38,8 @@ Codex records the verified remote names and address fingerprints at session star
 
 Session start provisions the helper and injects project guidance. A recall question triggers a lookup reminder. The shared helper checks writes, reports warnings and suggests promotion for new ADRs. Codex currently cannot enforce a hook's `ask` decision, so the adapter denies that write. Fix the flagged input before retrying. Untrusted hooks do not run.
 
+A session's first tool call is refused once when the soul has not been read yet; `DEMARKUS_RECALL_FIRST=off` turns that off. Rules and limits: [Recall-first check](../claude-code/README.md#recall-first-check). It is a second `PreToolUse` entry: after an update Codex asks you to trust it in `/hooks`, and it does not run until you do.
+
 The helper reads completed Codex events directly from the transcript for untrusted-read checks and the journal reminder. A missing transcript limits these checks. Edits made solely through shell commands may not trigger a reminder. The Stop hook can request one follow-up per session.
 
 After updating the checkout, rebuild the helper, rerun `bash plugins/codex-memory/scripts/install.sh`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/). Run `bash scripts/test-codex-plugins.sh` from the repository root to test both plugins. The test uses jq.
