@@ -88,7 +88,7 @@ func settle(v *View) error {
 	var recs []queuedAnswer
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !callID.MatchString(id) {
+		if !ok || !config.SafeID(id) {
 			continue
 		}
 		if r, ok := load(id, filepath.Join(dir, e.Name())); ok {

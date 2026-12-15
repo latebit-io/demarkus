@@ -35,7 +35,8 @@ type brand struct {
 	// (default warn); the user's own setting still wins.
 	TaintStrictness string `json:"taint_strictness"`
 	// ConsentMode "opt-in" starts the surface off each session.
-	ConsentMode string `json:"consent_mode"`
+	ConsentMode  string          `json:"consent_mode"`
+	ConsultFirst []consultSource `json:"consult_first"`
 	// Manifest identity; each replaces the base plugin.json field when set and
 	// keeps the base's when not.
 	Author     *brandAuthor `json:"author"`
@@ -167,6 +168,9 @@ func validateBrands(spec *manifest) error {
 			return fmt.Errorf("brand %q: taint_strictness %q must be ask, warn, quiet or off", b.Name, b.TaintStrictness)
 		}
 		if err := validateConsent(b); err != nil {
+			return err
+		}
+		if err := validateConsultFirst(b, base); err != nil {
 			return err
 		}
 		if err := validateBrandIdentity(b); err != nil {
@@ -342,7 +346,7 @@ func brandArtifacts(root string, b *brand, base, t *target) ([]artifact, error) 
 	if err != nil {
 		return nil, fmt.Errorf("brand %s: %w", b.Name, err)
 	}
-	names := brandNames{PluginName: t.PluginName, Store: t.Store, TaintStrictness: b.TaintStrictness}
+	names := brandNames{PluginName: t.PluginName, Store: t.Store, TaintStrictness: b.TaintStrictness, ConsultFirst: b.ConsultFirst}
 	if b.ConsentMode != "" {
 		names.ConsentMode, names.Surface, names.MCPServerKey = b.ConsentMode, base.Surface, b.MCPServerKey
 		names.ConsentPlugins = consentFamily(b, base)
@@ -518,6 +522,7 @@ type brandNames struct {
 	MCPServerKey    string `json:"mcp_server_key,omitempty"`
 	// ConsentPlugins is the opt-in question's plugins by surface.
 	ConsentPlugins map[string]string `json:"consent_plugins,omitempty"`
+	ConsultFirst   []consultSource   `json:"consult_first,omitempty"`
 }
 
 // consentFamily is the brand's plugin, plus a named sibling's.
@@ -720,12 +725,12 @@ The taint guard (a write after the session read untrusted content) starts at
 This plugin is generated from the %s plugin in the demarkus repository
 (source: %s). Prompts, hooks, and scripts are identical apart from the plugin
 name; it shares %s, so install it instead of, not alongside, %s.
-%s%s
+%s%s%s
 Regenerate after editing the templates, the base plugin, or the brand entry,
 from the tools/ directory of a demarkus checkout:
 
     go run ./plugin-prompts write [--brands <file>]
-`, b.PluginName, b.Description, base.PluginName, base.Output, shared, base.PluginName, taint, consentReadme(b, base))
+`, b.PluginName, b.Description, base.PluginName, base.Output, shared, base.PluginName, taint, consentReadme(b, base), consultReadme(b, base))
 }
 
 // consentReadme is the README's opt-in paragraph; "" without consent_mode.

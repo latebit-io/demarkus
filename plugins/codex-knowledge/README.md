@@ -28,4 +28,6 @@ Run `$demarkus-knowledge:knowledge` to list joined systems and inspect their hub
 
 Start a new thread after adding or changing an endpoint. The write hook checks its address against the session's original registration. Removing the Codex endpoint keeps the broker registered for other harnesses. Request retirement separately once all clients have disconnected to remove the shared write policy.
 
-The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. Once the shared helper supports Codex, the plugin uses it automatically. After updating the checkout, rebuild the helper, rerun `codex plugin add demarkus-knowledge@demarkus`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/).
+A second `PreToolUse` hook refuses a listed live source once per turn until the knowledge system has been read. It is off until you list sources in `~/.demarkus/plugin-knowledge.consult-first`: [Consult-first check](../claude-code-knowledge/README.md#consult-first-check). Trust the new entry in `/hooks` after an update.
+
+The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. A hook runs this build when the shared helper is missing, predates Codex, or cannot confirm that hook and this build can. After updating the checkout, rebuild the helper, rerun `codex plugin add demarkus-knowledge@demarkus`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/).

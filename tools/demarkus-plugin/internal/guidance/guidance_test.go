@@ -138,6 +138,73 @@ func TestKnowledgeGuidance(t *testing.T) {
 	}
 }
 
+func TestKnowledgeGuidanceNamesConsultFirstSources(t *testing.T) {
+	const line = "knowledge system first, live source second"
+	join := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		stubBroker(t)
+		t.Setenv("DEMARKUS_CONSULT_FIRST", "")
+		files["knowledge-systems"], files["knowledge-urls"] = "acme\n", "acme\thttps://acme.example\n"
+		setupHome(t, files)
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "context"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		brand := `{"plugin_name":"acme-knowledge","consult_first":[{"source":"Jira","tools":["mcp__jira__.*"]}]}`
+		if err := os.WriteFile(filepath.Join(dir, "context", "brand.json"), []byte(brand), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(dir, "context", "session-guidance.md")
+	}
+	t.Run("brand and user sources, each once", func(t *testing.T) {
+		gfile := join(t, map[string]string{"plugin-knowledge.consult-first": "PagerDuty: mcp__pd__.*\nJira: mcp__atlassian__.*\n"})
+		if err := os.WriteFile(gfile, []byte("# guidance"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out := eval(t, Input{Surface: "knowledge", GuidanceFile: gfile})
+		if want := "\n\nJira, PagerDuty: " + line + " for what changed since.\n\n# guidance"; !strings.Contains(out.Context, want) {
+			t.Errorf("context lacks %q:\n%s", want, out.Context)
+		}
+	})
+	t.Run("no list", func(t *testing.T) {
+		join(t, map[string]string{})
+		if out := eval(t, Input{Surface: "knowledge"}); strings.Contains(out.Context, line) {
+			t.Errorf("a base plugin with no list names sources:\n%s", out.Context)
+		}
+	})
+	t.Run("writes not opted in", func(t *testing.T) {
+		t.Setenv("DEMARKUS_KNOWLEDGE_CONSENT", "")
+		gfile := join(t, map[string]string{})
+		brand := `{"plugin_name":"acme-knowledge","consent_mode":"opt-in","surface":"knowledge","consult_first":[{"source":"Jira","tools":["mcp__jira__.*"]}]}`
+		if err := os.WriteFile(filepath.Join(filepath.Dir(gfile), "brand.json"), []byte(brand), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(gfile, []byte("# guidance"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out := eval(t, Input{Surface: "knowledge", GuidanceFile: gfile})
+		for _, want := range []string{"Writes are off this session", "Jira: " + line} {
+			if !strings.Contains(out.Context, want) {
+				t.Errorf("context lacks %q:\n%s", want, out.Context)
+			}
+		}
+	})
+	for name, files := range map[string]map[string]string{
+		"switched off":     {"plugin-knowledge.consult-first": "off\n"},
+		"a malformed line": {"plugin-knowledge.consult-first": "no pattern here\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gfile := join(t, files)
+			if err := os.WriteFile(gfile, []byte("# guidance"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if out := eval(t, Input{Surface: "knowledge", GuidanceFile: gfile}); strings.Contains(out.Context, line) {
+				t.Errorf("%s still names sources:\n%s", name, out.Context)
+			}
+		})
+	}
+}
+
 func TestMemoryGuidanceProjectHeader(t *testing.T) {
 	project := filepath.Join(t.TempDir(), "My Repo")
 	setupHome(t, map[string]string{
@@ -256,5 +323,47 @@ func TestBrandNamesTheStatusLines(t *testing.T) {
 	}
 	if _, err := Evaluate(Input{Surface: "memory", GuidanceFile: gfile, ProjectDir: project}); err == nil || !strings.Contains(err.Error(), "brand.json") {
 		t.Fatalf("malformed brand.json: %v", err)
+	}
+}
+
+func TestRecallable(t *testing.T) {
+	bound, gone, unbound := t.TempDir(), t.TempDir(), t.TempDir()
+	home := func(t *testing.T, st ProjectStatus) *int {
+		t.Helper()
+		setupHome(t, map[string]string{
+			"souls":         "soul\tmark://soul.example\t0\t-\n",
+			"project-souls": bound + "\tsoul\n" + gone + "\tremoved\n",
+		})
+		probes := 0
+		probeProject = func(context.Context, string, string) ProjectStatus {
+			probes++
+			return st
+		}
+		return &probes
+	}
+	known := ProjectStatus{State: ProjectKnown, Root: "/bound/"}
+	for _, tc := range []struct {
+		name, dir   string
+		status      ProjectStatus
+		store, root string
+		probed      int
+		errHas      string
+	}{
+		{"known project", bound, known, "soul", "/bound/", 1, ""},
+		{"new project", bound, ProjectStatus{State: ProjectNew}, "", "", 1, ""},
+		{"store not reached", bound, ProjectStatus{State: ProjectUnknown, Reason: "dial timeout"}, "", "", 1, "dial timeout"},
+		{"stale binding", gone, known, "", "", 0, ""},
+		{"unbound with no local soul", unbound, known, "", "", 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probes := home(t, tc.status)
+			store, root, err := Recallable(tc.dir)
+			if store != tc.store || root != tc.root || *probes != tc.probed {
+				t.Errorf("Recallable = %q, %q with %d probes; want %q, %q with %d", store, root, *probes, tc.store, tc.root, tc.probed)
+			}
+			if (tc.errHas == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.errHas)) {
+				t.Errorf("err = %v, want one holding %q", err, tc.errHas)
+			}
+		})
 	}
 }

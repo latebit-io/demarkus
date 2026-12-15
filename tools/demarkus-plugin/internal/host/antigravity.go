@@ -1,6 +1,8 @@
 package host
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -73,9 +75,20 @@ func AntigravityCall(name string, args map[string]any) (Call, error) {
 	return Call{Tool: name, Input: args}, nil
 }
 
+func eagerNames(rest string) []string {
+	var names []string
+	for i := 1; i < len(rest)-1; i++ {
+		if rest[i] == '_' {
+			names = append(names, "mcp__"+rest[:i]+"__"+rest[i+1:])
+		}
+	}
+	return names
+}
+
 // antigravityHook is the slice of an Antigravity hook payload read.
 type antigravityHook struct {
 	ConversationID     string    `json:"conversationId"`
+	RootConversationID string    `json:"rootConversationId"`
 	WorkspacePaths     []string  `json:"workspacePaths"`
 	TranscriptPath     string    `json:"transcriptPath"`
 	Cwd                string    `json:"cwd"`
@@ -104,6 +117,13 @@ func antigravityPayload(raw []byte) ([]byte, error) {
 	if p.InvocationNum == 0 {
 		out["prompt"] = p.LastUserInput
 	}
+	if p.RootConversationID != "" {
+		out["root_conversation_id"] = p.RootConversationID
+	}
+	if p.LastUserInput != "" {
+		sum := sha256.Sum256([]byte(p.LastUserInput))
+		out["turn_id"] = "u" + hex.EncodeToString(sum[:8])
+	}
 	if c := p.ToolCall; c != nil {
 		call, err := AntigravityCall(c.Name, c.Args)
 		if err != nil {
@@ -111,6 +131,9 @@ func antigravityPayload(raw []byte) ([]byte, error) {
 		}
 		out["tool_name"], out["tool_input"], out["tool_input_key"] = call.Tool, call.Input, call.Key
 		out["tool_use_id"] = c.ID
+		if call.Eager {
+			out["tool_names"] = eagerNames(call.Tool)
+		}
 	}
 	return json.Marshal(out)
 }

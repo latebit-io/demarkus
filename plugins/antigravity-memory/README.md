@@ -8,6 +8,7 @@ Local, versioned project memory for the [Antigravity](https://antigravity.google
 - **Standing guidance.** "Recall first, record as you go" guidance is injected into every conversation at `SessionStart`.
 - **Publish tag-gate.** A tagless `mark_publish` is invisible to `mark_lookup` forever; the gate makes that loud at write time (`warn` by default, `block` and `ask` available).
 - **Destination gate.** When a repo is bound to a specific soul, a write aimed at a different soul is denied (default `block`).
+- **Recall-first check.** A conversation's first tool call is refused once when the soul has not been read yet; on by default, `DEMARKUS_RECALL_FIRST=off` turns it off. Subagents share their root conversation. A `mark_*` tool Antigravity calls directly as `mcp_<server>_<tool>` is exempt only when its server is a joined store or promote target. Rules and limits: [Recall-first check](../claude-code/README.md#recall-first-check).
 - **Recall, promote and journal nudges.** A prompt that reads like recall gets a reminder; an ADR publish reminds you to `/promote` once a knowledge system is joined; a conversation that edited files without a journal entry gets one nudge when it stops.
 - **Skills.** `/soul`, `/soul-context`, `/soul-journal`, `/soul-init`, `/soul-join`, `/soul-default`, `/soul-status`, `/soul-doctor`, `/soul-curate`, `/soul-archive`, `/soul-refresh`, `/promote`, `/promote-scan`, and `remember`. Antigravity has no command files: each command ships as a skill of the same name.
 
@@ -46,6 +47,7 @@ The install copies the plugin to `~/.gemini/config/plugins/demarkus-memory`. The
 | gate `warn` (PostToolUse) | `PostToolUse` queues the warning under `~/.demarkus/pending-notes`; the next `PreInvocation` injects it (PostToolUse cannot speak to the model) |
 | `PostToolUse` promote-nudge | same queue |
 | `UserPromptSubmit` recall-nudge | `PreInvocation` at the turn's first model call → `injectSteps` |
+| `PreToolUse` recall-first check (deny once) | `PreToolUse` on every tool → `decision: deny`, keyed by `rootConversationId`; `{}` on a pass, never `allow` |
 | `Stop` journal-nudge (transcript scan) | `Stop` scans Antigravity's `transcript_full.jsonl` → `decision: continue`, once per conversation |
 
 Antigravity calls MCP tools through `call_mcp_tool` (`ServerName`, `ToolName`, `Arguments`); the binary unwraps it to the same tool name and input the Claude Code hooks see.

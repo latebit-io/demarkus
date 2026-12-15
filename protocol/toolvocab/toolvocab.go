@@ -23,27 +23,26 @@ type Class struct {
 	Write    bool // changes a store or the graph store
 	Store    bool // changes a document store: the write gate's set
 	Advanced bool // absent from the lean profile
+	Consult  bool
 }
 
-// classes is every mark_* tool any surface serves, the plugin binary's host
-// tools included. mark_archive stays in lean: /soul-archive is the only
-// archive path a plugin user has.
+// classes is every mark_* tool any surface serves.
 var classes = map[string]Class{
-	"mark_fetch": {}, "mark_explore": {}, "mark_list": {}, "mark_versions": {},
-	"mark_lookup": {}, "mark_lookup_all": {}, "mark_backlinks": {}, "mark_worlds": {},
-	"mark_doctor": {}, "mark_presence": {}, "mark_discover": {Advanced: true}, "mark_graph_export": {Advanced: true},
+	"mark_fetch": {Consult: true}, "mark_explore": {Consult: true}, "mark_list": {}, "mark_versions": {},
+	"mark_lookup": {Consult: true}, "mark_lookup_all": {Consult: true}, "mark_backlinks": {}, "mark_worlds": {},
+	"mark_doctor": {}, "mark_presence": {}, "mark_discover": {Advanced: true, Consult: true}, "mark_graph_export": {Advanced: true},
 	"mark_publish": {Write: true, Store: true}, "mark_append": {Write: true, Store: true}, "mark_archive": {Write: true, Store: true},
 	"mark_curate": {Write: true, Store: true}, "mark_promote": {Write: true, Store: true}, "mark_graph": {Write: true},
 	"mark_graph_publish": {Write: true, Store: true, Advanced: true},
 	"mark_host":          {}, "mark_host_setup": {Write: true},
 }
 
-// Known, Advanced and StoreWrite are views of the class table. StoreWrite is
-// the set the write gate holds; every host's hook matcher names exactly these.
+// Known, Advanced, StoreWrite and Consult are class table views.
 var (
 	Known      = set(func(Class) bool { return true })
 	Advanced   = set(func(c Class) bool { return c.Advanced })
 	StoreWrite = set(func(c Class) bool { return c.Store })
+	Consult    = set(func(c Class) bool { return c.Consult })
 )
 
 func set(keep func(Class) bool) map[string]bool {

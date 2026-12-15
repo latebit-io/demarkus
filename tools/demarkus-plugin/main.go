@@ -383,7 +383,9 @@ func cmdGate() {
 // runGate prints the decision; on errors, only json prints allow.
 func runGate(args []string, stdin io.Reader) {
 	fs := flag.NewFlagSet("gate", flag.ExitOnError)
-	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny/ask) | claude-post (warn) | cursor (permission; warn = allow + agent_message) | antigravity-pre (decision) | antigravity-post (deferred warn)")
+	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny/ask) | claude-post (warn) | cursor (permission; warn = allow + agent_message) | antigravity-pre (decision) | antigravity-post (deferred warn) | codex-pre (deny)")
+	consultFirst := fs.Bool("consult-first", false, "refuse a listed live source before a knowledge read; a host format prints refusals only")
+	recallFirst := fs.Bool("recall-first", false, "refuse a session's first call before a soul read; a host format prints refusals only")
 	fail := func(msg string) {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: "+msg+"; deferring")
 		if *format == "json" {
@@ -408,6 +410,20 @@ func runGate(args []string, stdin io.Reader) {
 	var in gate.Input
 	if err := json.Unmarshal(raw, &in); err != nil {
 		fail(fmt.Sprintf("parse input: %v", err))
+		return
+	}
+	if *consultFirst || *recallFirst {
+		check, name := gate.ConsultFirst, "consult-first"
+		if *recallFirst {
+			check, name = gate.RecallFirst, "recall-first"
+		}
+		d, err := check(&in)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: "+name+": "+err.Error()+"; allowing")
+		}
+		if d.Decision == "block" || *format == "json" {
+			emitDecision(d, *format, &in)
+		}
 		return
 	}
 	in.Post = phase == host.GatePost

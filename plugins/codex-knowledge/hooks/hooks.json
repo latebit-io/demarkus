@@ -32,6 +32,16 @@
           }
         ],
         "matcher": "^mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)$"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${PLUGIN_ROOT}/scripts/codex.sh\" knowledge ConsultFirst || exit 0",
+            "timeout": 20
+          }
+        ],
+        "matcher": "^mcp__.*$"
       }
     ],
     "PostToolUse": [

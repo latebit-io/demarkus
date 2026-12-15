@@ -44,6 +44,24 @@ Limits:
 - It fails closed: a missing `demarkus-plugin` binary, or one without consent support, blocks every call the consent hook checks. In Cowork, which cannot see the host's binary, the store stays off. Pin `upstream.ref` at a pin bump that ships consent support.
 - It guards the agent's tool calls, not the machine: shell commands, Write or Edit outside the project, or an `env` entry in Claude Code settings can change the settings files or variables. Restrict those with Claude Code permissions where that matters.
 
+`consult_first` (knowledge bases only) lists the live sources an agent must not query before it reads the knowledge system: an incident tracker, an issue tracker, chat search, monitoring. Without a list, an agent with such a connector answers organizational questions from the connector and never reads what the knowledge system already records. Each source has a name and regular expressions for its tool names:
+
+```json
+"consult_first": [
+  { "source": "Incident tracker", "tools": ["mcp__incident_io__.*"] },
+  { "source": "Slack", "tools": ["mcp__.*Slack__slack_search_.*"] }
+]
+```
+
+The list is written to `context/brand.json`. The check that reads it ships in every knowledge plugin, branded or not, and is described in the [knowledge plugin README](../claude-code-knowledge/README.md#consult-first-check): what it refuses, once per turn, how it fails open, how a user turns it off, and its limits. A user's own list in `~/.demarkus/plugin-knowledge.consult-first` adds to the brand's.
+
+Patterns:
+
+- A pattern is a Go regular expression matched against the whole tool name, `mcp__<server>__<tool>`. `write` and `check` reject one that does not compile or that is empty.
+- Server names differ per harness and per MCP configuration, so each brand entry carries its own patterns.
+- List the tools that read or search. A listed tool that posts or edits is refused once per turn too.
+- A `mark_*` tool is never refused, whatever the patterns say.
+
 The memory MCP server key defaults to `demarkus-memory`, which is what tool names and the `plugin:<name>:demarkus-memory` label show. `mcp_server_key` on a memory brand renames it (`plugin:<name>:memory`, tools `mcp__plugin_<name>_memory__mark_*`, prompts under `/memory/`): the generator rewrites `.mcp.json` (Claude Code) or `mcp.json` (Cursor) and adds `mcp-serve --name <key>`, which records the key under `~/.demarkus` so the destination gate and nudges still recognize the local memory. The key is reserved like `demarkus-memory`: no joined store may use it as a slug. Needs a `demarkus-plugin` release with `mcp-serve --name`; pin `upstream.ref` at a pin bump after that change.
 
 Because the state is shared, a brand replaces the upstream plugin on a machine. Installing both doubles every hook and both fight over one managed server. Tell your users to uninstall `demarkus-memory` and `demarkus-knowledge` before installing the brand.
@@ -75,7 +93,10 @@ One entry per plugin you want generated; delete the entries you do not need. Thi
       "output": "plugins/brands/acme-knowledge",
       "plugin_name": "acme-knowledge",
       "memory_plugin_name": "acme-brain",
-      "description": "Acme Knowledge: the shared Acme catalog for Claude Code, powered by demarkus."
+      "description": "Acme Knowledge: the shared Acme catalog for Claude Code, powered by demarkus.",
+      "consult_first": [
+        { "source": "Incident tracker", "tools": ["mcp__incident_io__.*"] }
+      ]
     },
     {
       "name": "acme-brain-cursor",
@@ -97,7 +118,7 @@ One entry per plugin you want generated; delete the entries you do not need. Thi
 }
 ```
 
-Fields: `name` and `output` are unique per entry; `output` must live under `plugins/brands/` of the demarkus checkout; `plugin_name` is lowercase letters, digits, and hyphens, becomes the `/<plugin_name>:` command prefix, and may repeat across harnesses since each harness has its own marketplace; `memory_plugin_name` and `knowledge_plugin_name` name the sibling plugin on the same harness when you brand both surfaces; `store_noun` and `store_noun_plural` replace the word "soul" in the prompts; `mcp_server_key` (memory bases only) renames the MCP server as described above; `taint_strictness` (`ask`, `warn`, `quiet` or `off`) is the taint guard default described above; `consent_mode` (`opt-in`) starts the store off each session (each chat on Cursor), as described above; `author` (`name` required, `url` optional), `homepage` and `repository` replace the manifest's identity fields, which otherwise keep the demarkus values (URLs must be absolute http(s)). Unknown fields are rejected.
+Fields: `name` and `output` are unique per entry; `output` must live under `plugins/brands/` of the demarkus checkout; `plugin_name` is lowercase letters, digits, and hyphens, becomes the `/<plugin_name>:` command prefix, and may repeat across harnesses since each harness has its own marketplace; `memory_plugin_name` and `knowledge_plugin_name` name the sibling plugin on the same harness when you brand both surfaces; `store_noun` and `store_noun_plural` replace the word "soul" in the prompts; `mcp_server_key` (memory bases only) renames the MCP server as described above; `taint_strictness` (`ask`, `warn`, `quiet` or `off`) is the taint guard default described above; `consent_mode` (`opt-in`) starts the store off each session (each chat on Cursor), as described above; `consult_first` (knowledge bases only) lists live sources, each a `source` name (letters, digits, spaces and `.&/+'-`, at most 40 characters) and its `tools` patterns, as described above; `author` (`name` required, `url` optional), `homepage` and `repository` replace the manifest's identity fields, which otherwise keep the demarkus values (URLs must be absolute http(s)). Unknown fields are rejected.
 
 Rendering:
 
@@ -107,7 +128,7 @@ cd tools && go run ./plugin-prompts write --brands /path/to/brands.json \
          && go run ./plugin-prompts check --brands /path/to/brands.json
 ```
 
-`write` renders the prompts with your names, copies `hooks/` and `scripts/` plus the MCP config of a memory base from the base plugin, rewrites the name, description and any set identity fields in the plugin manifest (`.claude-plugin/plugin.json` or `.cursor-plugin/plugin.json`; version and hooks untouched), and writes a README and `context/brand.json` (the status line's words and the taint default, read by the helper) into each `output`. A base missing any of those files fails the render. Every directory under `plugins/brands/` is managed: `write` deletes files and directories no configured brand produces, including the whole directory of a brand removed from the file, and `check` reports them as drift. Both need the full checkout, since the copied files come from the base plugin.
+`write` renders the prompts with your names, copies `hooks/` and `scripts/` plus the MCP config of a memory base from the base plugin, rewrites the name, description and any set identity fields in the plugin manifest (`.claude-plugin/plugin.json` or `.cursor-plugin/plugin.json`; version and hooks untouched), and writes a README and `context/brand.json` (the status line's words, the taint default and the consult-first list, read by the helper) into each `output`; a brand with `consent_mode` also gets its hook entries. A base missing any of those files fails the render. Every directory under `plugins/brands/` is managed: `write` deletes files and directories no configured brand produces, including the whole directory of a brand removed from the file, and `check` reports them as drift. Both need the full checkout, since the copied files come from the base plugin.
 
 ## Publishing from your own repository
 

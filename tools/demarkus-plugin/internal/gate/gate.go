@@ -52,7 +52,11 @@ type Input struct {
 	// InputKey is the call argument nesting the tool input.
 	InputKey string `json:"tool_input_key"`
 	// SessionID is Claude's session, the scope of a warning shown once.
-	SessionID string `json:"session_id"`
+	SessionID string   `json:"session_id"`
+	PromptID  string   `json:"prompt_id"`
+	TurnID    string   `json:"turn_id"`
+	RootID    string   `json:"root_conversation_id"`
+	Names     []string `json:"tool_names"`
 	// Taint lists untrusted reads an adapter that sees every tool tracked
 	// itself (OpenCode, pi).
 	Taint []string `json:"taint"`
@@ -345,11 +349,9 @@ func route(pt toolname.Parsed, tool string, args map[string]any, in *Input) (d D
 		return Decision{}, false, err
 	}
 	if memoryID != "" {
-		cwd, ambiguous := in.Cwd, ""
-		if cwd == "" {
-			if cwd, ambiguous, err = projectDir(in.WorkspaceRoots); err != nil {
-				return Decision{}, false, err
-			}
+		cwd, ambiguous, err := in.projectDir()
+		if err != nil {
+			return Decision{}, false, err
 		}
 		d, err = evalMemory(pt, args, cwd, memoryID, ambiguous)
 		return d, true, err
@@ -359,6 +361,13 @@ func route(pt toolname.Parsed, tool string, args map[string]any, in *Input) (d D
 	}
 	d, err = evalKnowledge(pt, args, ksSlug)
 	return d, true, err
+}
+
+func (in *Input) projectDir() (cwd, ambiguous string, err error) {
+	if in.Cwd != "" {
+		return in.Cwd, "", nil
+	}
+	return projectDir(in.WorkspaceRoots)
 }
 
 // projectDir resolves the binding-check project when the payload has no cwd.

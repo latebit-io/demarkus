@@ -20,6 +20,24 @@ type Parsed struct {
 // StoreWrite reports a tool that changes a document store.
 func (p Parsed) StoreWrite() bool { return toolvocab.StoreWrite[toolvocab.Prefix+p.Verb] }
 
+// Consult reports a tool that reads a document store.
+func (p Parsed) Consult() bool { return toolvocab.Consult[toolvocab.Prefix+p.Verb] }
+
+// Exact reports whether an mcp__ name's tool part is mark_<verb>.
+func (p Parsed) Exact(tool string) bool {
+	return !strings.HasPrefix(tool, "mcp__") || strings.HasSuffix(tool, "__"+toolvocab.Prefix+p.Verb)
+}
+
+const cursorMCP = "MCP:"
+
+// Mark reports a mark_ tool name, known verb or not.
+func Mark(tool string) bool {
+	if _, name, qualified := strings.CutLast(tool, "__"); qualified {
+		tool = name
+	}
+	return strings.HasPrefix(strings.TrimPrefix(tool, cursorMCP), toolvocab.Prefix)
+}
+
 // Parse reads mcp__<server>__mark_<verb> (Claude Code) and <server>_mark_<verb>
 // or mark_<verb> (pi-mcp-adapter). The tool is the longest known name the
 // string ends in, so a server named with "mark_" cannot shift the verb.
@@ -59,14 +77,13 @@ func Server(tool string, args map[string]any) (server string, ok bool) {
 	return pt.Server, ok
 }
 
-// Qualify prefixes a bare tool name with its MCP server when the harness
-// reports them separately (Cursor: tool_name + mcp_server_name), so Parse
-// can resolve the target server. Already-qualified names pass through.
+// Qualify prefixes a bare tool name with its MCP server.
 func Qualify(tool, server string) string {
 	if server == "" || tool == "" {
 		return tool
 	}
-	if pt, ok := Parse(tool); ok && pt.Server != "" {
+	tool = strings.TrimPrefix(tool, cursorMCP)
+	if pt, ok := Parse(tool); strings.HasPrefix(tool, "mcp__") || (ok && pt.Server == server) {
 		return tool
 	}
 	return "mcp__" + server + "__" + tool

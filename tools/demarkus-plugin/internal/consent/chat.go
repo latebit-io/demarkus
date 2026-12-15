@@ -43,7 +43,7 @@ func chatPath(id string) string { return filepath.Join(chatsRel, id, "chat.json"
 
 // validChat refuses a chat id unsafe as a file name.
 func validChat(id string) error {
-	if !callID.MatchString(id) {
+	if !config.SafeID(id) {
 		return fmt.Errorf("consent: unusable chat id %q", id)
 	}
 	return nil

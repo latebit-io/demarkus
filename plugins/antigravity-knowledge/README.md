@@ -11,6 +11,7 @@ This is the broker-fronted, multi-writer counterpart to [`demarkus-memory` for A
 - **`/knowledge-doctor`**: read-only hygiene audit of a joined system, per world.
 - **`knowledge-promote` skill**: the curation cascade that lands a staged document in the catalog; the demarkus-memory plugin's `/promote` invokes it.
 - **Standing guidance (`SessionStart`)**: when a system is joined, each conversation is steered to consult the shared catalog first for shared subjects.
+- **Consult-first check (`PreToolUse`)**: refuses a listed live source once per prompt until the knowledge system has been read. Off until you list sources in `~/.demarkus/plugin-knowledge.consult-first`: [Consult-first check](../claude-code-knowledge/README.md#consult-first-check). A pattern matches `mcp__<ServerName>__<ToolName>`; a tool Antigravity calls directly as `mcp_<server>_<tool>` is matched at every split of its name, so a pattern for a server `jira` also covers a server named `jira_cloud`, and such a tool with `_mark_` in its name is exempt, or counts as a knowledge read, only when a split names a joined store or promote target. Antigravity sends no turn id, so a turn is the prompt's text: the same prompt sent twice in a conversation counts as one turn.
 - **Publish gate (`PreToolUse`)**: checks `tags` on writes to a joined system before the call leaves the session; the server enforces the system's write policy on every write.
 
 ## Requirements
@@ -57,4 +58,5 @@ This plugin runs no local demarkus server. It bootstraps the shared `demarkus-pl
 | `PreToolUse` publish gate (deny, ask) | `PreToolUse` on `call_mcp_tool` → `decision: deny` or `force_ask` (prompts despite Always Allow) |
 | gate `warn` (PostToolUse) | `PostToolUse` queues it; the next `PreInvocation` injects it |
 | `UserPromptSubmit` recall-nudge | `PreInvocation` at the turn's first model call |
+| `PreToolUse` consult-first check (deny once per prompt) | `PreToolUse` on MCP calls → `decision: deny`, once per `lastUserInput`; `{}` on a pass, never `allow` |
 | `claude mcp add --transport http` | `agy mcp add <slug> <mcp-url>` |

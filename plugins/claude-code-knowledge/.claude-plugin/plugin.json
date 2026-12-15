@@ -30,6 +30,16 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/consult-pre.sh",
+            "timeout": 20
+          }
+        ]
       }
     ],
     "PostToolUse": [

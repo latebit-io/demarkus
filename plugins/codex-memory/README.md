@@ -14,7 +14,7 @@ bash plugins/codex-memory/scripts/install.sh
 
 The installer downloads the shared helper and provisions local memory before enabling the plugin. This keeps downloads outside the MCP startup timeout. If setup fails, fix the reported error and rerun the installer. Start Codex, open `/hooks`, review and trust the Demarkus hooks, then start a new session. Run `$demarkus-memory:soul-status` to verify setup.
 
-The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. Once the shared helper supports Codex, the plugin uses it automatically. The bundled `demarkus-memory` MCP server runs the shared helper with `mcp-serve`. It reads credentials from the Demarkus configuration.
+The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. A hook runs this build when the shared helper is missing, predates Codex, or cannot confirm that hook and this build can. The bundled `demarkus-memory` MCP server runs the shared helper with `mcp-serve`. It reads credentials from the Demarkus configuration.
 
 For a manual installation, back up `~/.codex/config.toml` first. Remove the old Demarkus hooks, their trust records and the duplicate server. Preserve unrelated settings even inside the old installer markers.
 
@@ -37,6 +37,8 @@ Codex records the verified remote names and address fingerprints at session star
 ## Hooks
 
 Session start provisions the helper and injects project guidance. A recall question triggers a lookup reminder. The shared helper checks writes, reports warnings and suggests promotion for new ADRs. Codex currently cannot enforce a hook's `ask` decision, so the adapter denies that write. Fix the flagged input before retrying. Untrusted hooks do not run.
+
+A session's first tool call is refused once when the soul has not been read yet; `DEMARKUS_RECALL_FIRST=off` turns that off. Rules and limits: [Recall-first check](../claude-code/README.md#recall-first-check). It is a second `PreToolUse` entry: after an update Codex asks you to trust it in `/hooks`, and it does not run until you do.
 
 The helper reads completed Codex events directly from the transcript for untrusted-read checks and the journal reminder. A missing transcript limits these checks. Edits made solely through shell commands may not trigger a reminder. The Stop hook can request one follow-up per session.
 
