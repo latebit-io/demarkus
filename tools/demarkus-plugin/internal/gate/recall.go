@@ -27,8 +27,13 @@ func recallFirst(in *Input, target func(*Input) (store, root string, err error))
 		return allow(), err
 	}
 	_, recalled, err := storeRead(tool)
-	if err != nil || (!recalled && (recallExempt[tool] || in.markTool(tool))) {
+	if err != nil || (!recalled && recallExempt[tool]) {
 		return allow(), err
+	}
+	if !recalled {
+		if mark, err := in.markTool(tool); err != nil || mark {
+			return allow(), err
+		}
 	}
 	b, err := config.HookBrand()
 	if err != nil {

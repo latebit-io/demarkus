@@ -12,7 +12,9 @@ if [[ $1 != endpoint && $2 == SessionStart ]]; then
   fi
 fi
 
-if [[ -x $helper-codex ]] && ! "$helper" codex supported </dev/null >/dev/null 2>&1; then
+probe() { "$@" </dev/null >/dev/null 2>&1; }
+if [[ -x $helper-codex ]] && ! probe "$helper" codex supported "$@" &&
+  { probe "$helper-codex" codex supported "$@" || ! probe "$helper" codex supported; }; then
   helper="$helper-codex"
 fi
 exec "$helper" codex "$@"

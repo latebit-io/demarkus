@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -139,5 +141,40 @@ func TestCodexFirstCallChecks(t *testing.T) {
 	}
 	if got := run("memory RecallFirst", `{"hook_event_name":"PreToolUse","session_id":"s1","turn_id":"t1","tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"`+t.TempDir()+`"}`); got != "" {
 		t.Fatalf("a project with nothing to recall = %q, want silence", got)
+	}
+}
+
+func TestCodexSupportedMatchesTheHooks(t *testing.T) {
+	registrytest.SetupHome(t)
+	command := regexp.MustCompile(`codex\.sh\\" (\w+) (\w+)`)
+	for _, surface := range []string{"memory", "knowledge"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "plugins", "codex-"+surface, "hooks", "hooks.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := command.FindAllStringSubmatch(string(raw), -1)
+		if len(calls) == 0 {
+			t.Fatalf("codex-%s: no codex.sh hook commands", surface)
+		}
+		for _, c := range calls {
+			if err := codexSupported(c[1:]); err != nil {
+				t.Errorf("codex-%s: %v", surface, err)
+			}
+			if _, check := codexFirstChecks[c[1]+" "+c[2]]; check {
+				continue
+			}
+			_, err := codexHook(c[1], c[2], strings.NewReader(`{"hook_event_name":"`+c[2]+`"}`))
+			if errors.Is(err, errUnknownCodexEvent) {
+				t.Errorf("codex-%s: %s is supported but not handled", surface, c[2])
+			}
+		}
+	}
+	for _, call := range [][]string{{"memory", "Nope"}, {"memory", "ConsultFirst"}, {"other", "PreToolUse"}, {"endpoint"}} {
+		if codexSupported(call) == nil {
+			t.Errorf("codex supported %v = nil, want an error", call)
+		}
+	}
+	if codexSupported(nil) != nil || codexSupported([]string{"endpoint", "memory", "soul"}) != nil {
+		t.Error("bare and endpoint support checks must pass")
 	}
 }

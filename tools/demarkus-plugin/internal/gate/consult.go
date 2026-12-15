@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/firstcall"
@@ -14,8 +15,13 @@ import (
 func ConsultFirst(in *Input) (Decision, error) {
 	tool, _ := in.call()
 	read, memory, err := storeRead(tool)
-	if err != nil || memory || (!read && in.markTool(tool)) {
+	if err != nil || memory {
 		return allow(), err
+	}
+	if !read {
+		if mark, err := in.markTool(tool); err != nil || mark {
+			return allow(), err
+		}
 	}
 	b, err := config.HookBrand()
 	if err != nil {
@@ -52,8 +58,34 @@ func (in *Input) names(tool string) []string {
 	return []string{tool}
 }
 
-func (in *Input) markTool(tool string) bool {
-	return slices.ContainsFunc(in.names(tool), toolname.Mark)
+func (in *Input) markTool(tool string) (bool, error) {
+	if len(in.Names) == 0 {
+		return toolname.Mark(tool), nil
+	}
+	for _, name := range in.Names {
+		if !toolname.Mark(name) {
+			continue
+		}
+		if joined, err := joinedStore(name); err != nil || joined {
+			return joined, err
+		}
+	}
+	return false, nil
+}
+
+func joinedStore(name string) (bool, error) {
+	server, _ := toolname.Server(name, nil)
+	if id, err := toolname.MemoryServerID(server); err != nil || id != "" {
+		return id != "", err
+	}
+	if slug, err := toolname.KnowledgeSystem(server); err != nil || slug != "" {
+		return slug != "", err
+	}
+	targets, err := config.PromoteTargets()
+	return slices.ContainsFunc(targets, func(row string) bool {
+		slug, _, _ := strings.Cut(row, " ")
+		return config.SameName(slug, server)
+	}), err
 }
 
 func storeRead(tool string) (read, memory bool, err error) {

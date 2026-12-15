@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent/consenttest"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 )
 
 const soulLookup = "mcp__soul__mark_lookup"
@@ -252,6 +254,15 @@ func TestRecallFirstUnknownMarkVerbIsNeverRefused(t *testing.T) {
 	}
 }
 
+func TestRecallFirstSplitMarkNameOnAnotherServer(t *testing.T) {
+	recallHome(t)
+	in := sessionCall("exchange_get_mark_price")
+	in.Names = []string{"mcp__exchange__get_mark_price", "mcp__exchange_get__mark_price", "mcp__exchange_get_mark__price"}
+	if d := mustRecall(t, in); d.Decision != "block" {
+		t.Fatalf("first call with a mark_ split on no joined store = %q, want block", d.Decision)
+	}
+}
+
 func TestRecallFirstMarkInANameIsNotAMarkTool(t *testing.T) {
 	for i, tool := range []string{"mcp__exchange__get_mark_price", "mcp__mark_notes__search", "soul_mark_newverb", "bookmark_page"} {
 		recallHome(t)
@@ -275,5 +286,60 @@ func TestRecallTarget(t *testing.T) {
 	}
 	if _, root, err := recallTarget(&Input{Cwd: filepath.Join(home, "unbound")}); root != "" || err != nil {
 		t.Fatalf("unbound project with no local soul = %q, %v; want no root, no error", root, err)
+	}
+}
+
+func eagerCall(t *testing.T, name string) *Input {
+	t.Helper()
+	raw, err := host.Antigravity.Payload([]byte(`{"conversationId":"c-` + name + `","lastUserInput":"q","toolCall":{"name":"mcp_` + name + `","args":{}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var in Input
+	if err := json.Unmarshal(raw, &in); err != nil {
+		t.Fatal(err)
+	}
+	return &in
+}
+
+func TestRecallFirstEagerMarkNamesOnDemarkusServers(t *testing.T) {
+	recallHome(t)
+	dm := filepath.Join(os.Getenv("HOME"), ".demarkus")
+	for name, body := range map[string]string{
+		"souls":           "soul\tmark://soul.example\t0\t-\nteam__notes\tmark://team.example\t0\t-\n",
+		"promote-targets": "shared /promoted\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dm, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{
+		"demarkus-memory_demarkus-memory_mark_newverb",
+		"soul_mark_newverb",
+		"team__notes_mark_publish",
+		"knowledge_mark_newverb",
+		"shared_mark_publish",
+	} {
+		if d := mustRecall(t, eagerCall(t, name)); d.Decision != "allow" {
+			t.Errorf("first call %s = %q, want allow", name, d.Decision)
+		}
+	}
+	if d := mustRecall(t, eagerCall(t, "exchange_get_mark_price")); d.Decision != "block" {
+		t.Errorf("first call on a server no store names = %q, want block", d.Decision)
+	}
+}
+
+func TestRecallFirstStoreLookupErrorAllows(t *testing.T) {
+	p := recallHome(t)
+	souls := filepath.Join(os.Getenv("HOME"), ".demarkus", "souls")
+	if err := os.Remove(souls); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(souls, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d, err := recall(eagerCall(t, "exchange_get_mark_price"))
+	if d.Decision != "allow" || err == nil || p.calls != 0 {
+		t.Fatalf("unreadable store list = %q, %v with %d probes; want allow, an error and 0", d.Decision, err, p.calls)
 	}
 }

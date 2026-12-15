@@ -307,6 +307,29 @@ func TestConsultFirstMatchesAnyCandidateName(t *testing.T) {
 	}
 }
 
+func TestConsultFirstSplitMarkNameOnALiveSource(t *testing.T) {
+	consultBrand(t, `{}`)
+	userList(t, "Exchange: mcp__exchange__.*")
+	if d := mustConsult(t, eagerCall(t, "exchange_get_mark_price")); d.Decision != "block" || !strings.HasPrefix(d.Reason, "Exchange:") {
+		t.Fatalf("listed source with a mark_ split = %q (%s), want an Exchange refusal", d.Decision, d.Reason)
+	}
+}
+
+func TestConsultFirstStoreLookupErrorAllows(t *testing.T) {
+	consultBrand(t, `{}`)
+	userList(t, "Exchange: mcp__exchange__.*")
+	souls := filepath.Join(os.Getenv("HOME"), ".demarkus", "souls")
+	if err := os.Remove(souls); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(souls, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := ConsultFirst(eagerCall(t, "exchange_get_mark_price")); d.Decision != "allow" || err == nil {
+		t.Fatalf("unreadable store list = %q, %v; want allow and an error", d.Decision, err)
+	}
+}
+
 func TestConsultFirstOnCursorPrefixedNames(t *testing.T) {
 	consultBrand(t, `{"consult_first":[{"source":"Incident tracker","tools":["mcp__incident-io__.*"]}]}`)
 	call := func(tool, server, generation string) *Input {

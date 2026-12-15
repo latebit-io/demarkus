@@ -14,7 +14,7 @@ bash plugins/codex-memory/scripts/install.sh
 
 The installer downloads the shared helper and provisions local memory before enabling the plugin. This keeps downloads outside the MCP startup timeout. If setup fails, fix the reported error and rerun the installer. Start Codex, open `/hooks`, review and trust the Demarkus hooks, then start a new session. Run `$demarkus-memory:soul-status` to verify setup.
 
-The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. Once the shared helper supports Codex, the plugin uses it automatically. The bundled `demarkus-memory` MCP server runs the shared helper with `mcp-serve`. It reads credentials from the Demarkus configuration.
+The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. A hook runs this build when the shared helper is missing, predates Codex, or cannot confirm that hook and this build can. The bundled `demarkus-memory` MCP server runs the shared helper with `mcp-serve`. It reads credentials from the Demarkus configuration.
 
 For a manual installation, back up `~/.codex/config.toml` first. Remove the old Demarkus hooks, their trust records and the duplicate server. Preserve unrelated settings even inside the old installer markers.
 

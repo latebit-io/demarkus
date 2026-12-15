@@ -172,4 +172,33 @@ codex_hook SessionStart '{"session_id":"cleared","source":"compact"}' >/dev/null
 codex_hook PreToolUse "$cleared" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null
 codex_hook SessionStart '{"session_id":"cleared","source":"clear"}' >/dev/null
 expect_silence PreToolUse "$cleared"
+
+pick_stub() {
+  [[ $2 == missing ]] && return
+  cat > "$1" <<STUB
+#!/usr/bin/env bash
+if [[ \$1 == codex && \$2 == supported ]]; then
+  case $2 in bare) [[ \$# == 2 ]] ;; percall) true ;; *) false ;; esac
+  exit
+fi
+echo "\${0##*/}" >> "\$HOME/ran"
+STUB
+  chmod +x "$1"
+}
+pick() {
+  local home="$tmp/pick-$1-$2"
+  mkdir -p "$home/.demarkus/bin"
+  pick_stub "$home/.demarkus/bin/demarkus-plugin" "$1"
+  pick_stub "$home/.demarkus/bin/demarkus-plugin-codex" "$2"
+  HOME="$home" bash "$root/plugins/codex-memory/scripts/codex.sh" memory PreToolUse </dev/null >/dev/null 2>&1 || true
+  ran=$(cat "$home/ran" 2>/dev/null || true)
+  [[ $ran == "$3" ]] || { echo "FAIL helper choice: shared $1, -codex $2 ran '$ran', want '$3'" >&2; exit 1; }
+}
+pick missing bare demarkus-plugin-codex
+pick precodex bare demarkus-plugin-codex
+pick bare bare demarkus-plugin
+pick bare percall demarkus-plugin-codex
+pick percall bare demarkus-plugin
+pick percall percall demarkus-plugin
+pick bare missing demarkus-plugin
 echo "PASS Codex memory and knowledge hooks"

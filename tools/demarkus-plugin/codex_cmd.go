@@ -17,8 +17,8 @@ import (
 )
 
 func cmdCodex(args []string) error {
-	if len(args) == 1 && args[0] == "supported" {
-		return nil
+	if len(args) > 0 && args[0] == "supported" {
+		return codexSupported(args[1:])
 	}
 	if len(args) >= 3 && len(args) <= 4 && args[0] == "endpoint" {
 		var expected string
@@ -56,6 +56,24 @@ func cmdCodex(args []string) error {
 var codexFirstChecks = map[string]string{
 	"memory RecallFirst":     "--recall-first",
 	"knowledge ConsultFirst": "--consult-first",
+}
+
+var errUnknownCodexEvent = errors.New("unknown Codex hook event")
+
+var codexEvents = map[string]bool{"SessionStart": true, "UserPromptSubmit": true, "Stop": true, "PreToolUse": true, "PostToolUse": true}
+
+func codexSupported(call []string) error {
+	switch {
+	case len(call) == 0:
+		return nil
+	case call[0] == "endpoint" && len(call) >= 3 && len(call) <= 4:
+		return nil
+	case len(call) == 2 && (call[0] == "memory" || call[0] == "knowledge") && codexEvents[call[1]]:
+		return nil
+	case len(call) == 2 && codexFirstChecks[call[0]+" "+call[1]] != "":
+		return nil
+	}
+	return fmt.Errorf("unsupported Codex call %q", call)
 }
 
 func codexHook(surface, event string, stdin io.Reader) (any, error) {
@@ -98,7 +116,7 @@ func codexHook(surface, event string, stdin io.Reader) (any, error) {
 	case "PreToolUse", "PostToolUse":
 		return codexGate(&in.Input, event == "PostToolUse")
 	default:
-		return nil, errors.New("unknown Codex hook event")
+		return nil, errUnknownCodexEvent
 	}
 	out := evalNudge(host.Codex, true, &in.Input)
 	if out.Nudge == "" {
