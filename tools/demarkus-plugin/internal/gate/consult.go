@@ -14,7 +14,7 @@ import (
 // ConsultFirst refuses a listed live source once per turn.
 func ConsultFirst(in *Input) (Decision, error) {
 	tool, _ := in.call()
-	read, memory, err := storeRead(tool)
+	read, memory, err := in.storeRead(tool)
 	if err != nil || memory {
 		return allow(), err
 	}
@@ -66,15 +66,15 @@ func (in *Input) markTool(tool string) (bool, error) {
 		if !toolname.Mark(name) {
 			continue
 		}
-		if joined, err := joinedStore(name); err != nil || joined {
+		server, _ := toolname.Server(name, nil)
+		if joined, err := joinedStore(server); err != nil || joined {
 			return joined, err
 		}
 	}
 	return false, nil
 }
 
-func joinedStore(name string) (bool, error) {
-	server, _ := toolname.Server(name, nil)
+func joinedStore(server string) (bool, error) {
 	if id, err := toolname.MemoryServerID(server); err != nil || id != "" {
 		return id != "", err
 	}
@@ -88,11 +88,15 @@ func joinedStore(name string) (bool, error) {
 	}), err
 }
 
-func storeRead(tool string) (read, memory bool, err error) {
+func (in *Input) storeRead(tool string) (read, memory bool, err error) {
 	pt, known := toolname.Parse(tool)
-	if !known || !pt.Consult() {
+	if !known || !pt.Consult() || !pt.Exact(tool) {
 		return false, false, nil
 	}
 	id, err := toolname.MemoryServerID(pt.Server)
-	return true, id != "", err
+	if err != nil || id != "" || len(in.Names) == 0 {
+		return true, id != "", err
+	}
+	joined, err := joinedStore(pt.Server)
+	return joined, false, err
 }

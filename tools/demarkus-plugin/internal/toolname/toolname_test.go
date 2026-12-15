@@ -43,6 +43,10 @@ func TestQualify(t *testing.T) {
 		{"MCP:mark_lookup", "soul", "mcp__soul__mark_lookup"},
 		{"MCP:list_incidents", "incident-io", "mcp__incident-io__list_incidents"},
 		{"MCP:mark_lookup", "", "MCP:mark_lookup"},
+		{"trade_mark_lookup", "uspto", "mcp__uspto__trade_mark_lookup"},
+		{"MCP:trade_mark_lookup", "uspto", "mcp__uspto__trade_mark_lookup"},
+		{"soul_mark_publish", "soul", "soul_mark_publish"},
+		{"mcp__incident-io__list_incidents", "other", "mcp__incident-io__list_incidents"},
 	} {
 		if got := Qualify(c.tool, c.server); got != c.want {
 			t.Errorf("Qualify(%q, %q) = %q, want %q", c.tool, c.server, got, c.want)

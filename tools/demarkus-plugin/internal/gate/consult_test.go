@@ -1,12 +1,14 @@
 package gate
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 )
 
 const consultBrandJSON = `{"plugin_name":"acme-knowledge","consult_first":[
@@ -84,6 +86,10 @@ func TestConsultFirstReads(t *testing.T) {
 		"mcp__knowledge__mark_explore":         true,
 		"mcp__knowledge__mark_discover":        true,
 		"mcp__claude_ai_Acme__mark_lookup_all": true,
+		"mcp__kb___mark_lookup":                true,
+		"mcp__team__notes__mark_fetch":         true,
+		"mcp__uspto__trade_mark_lookup":        false,
+		"mcp__uspto__mark_trade_mark_lookup":   false,
 		"mcp__knowledge__mark_list":            false,
 		"mcp__knowledge__mark_publish":         false,
 		"mcp__soul__mark_lookup":               false,
@@ -312,6 +318,60 @@ func TestConsultFirstSplitMarkNameOnALiveSource(t *testing.T) {
 	userList(t, "Exchange: mcp__exchange__.*")
 	if d := mustConsult(t, eagerCall(t, "exchange_get_mark_price")); d.Decision != "block" || !strings.HasPrefix(d.Reason, "Exchange:") {
 		t.Fatalf("listed source with a mark_ split = %q (%s), want an Exchange refusal", d.Decision, d.Reason)
+	}
+}
+
+func TestConsultFirstEagerReadNeedsAJoinedStore(t *testing.T) {
+	consultBrand(t, `{}`)
+	userList(t, "Trademarks: mcp__uspto__.*")
+	if d := mustConsult(t, eagerCall(t, "uspto_trade_mark_lookup")); d.Decision != "block" || !strings.HasPrefix(d.Reason, "Trademarks:") {
+		t.Fatalf("listed source ending in a read verb = %q (%s), want a Trademarks refusal", d.Decision, d.Reason)
+	}
+	read := eagerCall(t, "knowledge_mark_lookup_all")
+	if d := mustConsult(t, read); d.Decision != "allow" {
+		t.Fatalf("eager knowledge read = %q, want allow", d.Decision)
+	}
+	listed := eagerCall(t, "uspto_search")
+	listed.ConversationID = read.ConversationID
+	if d := mustConsult(t, listed); d.Decision != "allow" {
+		t.Fatalf("listed call after an eager knowledge read = %q (%s), want allow", d.Decision, d.Reason)
+	}
+}
+
+func TestConsultFirstProxiedNameEndingInAReadVerb(t *testing.T) {
+	consultBrand(t, `{}`)
+	userList(t, "Trademarks: mcp__uspto__.*")
+	raw, err := host.Antigravity.Payload([]byte(`{"conversationId":"c1","lastUserInput":"q","toolCall":{"name":"call_mcp_tool","args":{"ServerName":"uspto","ToolName":"trade_mark_lookup","Arguments":{}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxied Input
+	if err := json.Unmarshal(raw, &proxied); err != nil {
+		t.Fatal(err)
+	}
+	for name, in := range map[string]*Input{
+		"cursor":      {ToolName: "MCP:trade_mark_lookup", McpServerName: "uspto", ConversationID: "chat-1", GenerationID: "g1"},
+		"antigravity": &proxied,
+	} {
+		if d := mustConsult(t, in); d.Decision != "block" || !strings.HasPrefix(d.Reason, "Trademarks:") {
+			t.Errorf("%s proxied listed call = %q (%s), want a Trademarks refusal", name, d.Decision, d.Reason)
+		}
+	}
+}
+
+func TestConsultFirstEagerReadRegistryErrorAllows(t *testing.T) {
+	consultBrand(t, `{}`)
+	userList(t, "Exchange: mcp__exchange__.*")
+	if err := os.Mkdir(filepath.Join(os.Getenv("HOME"), ".demarkus", "promote-targets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	in := eagerCall(t, "acme_mark_lookup_all")
+	if d, err := ConsultFirst(in); d.Decision != "allow" || err == nil {
+		t.Fatalf("unreadable promote targets on an eager read = %q, %v; want allow and an error", d.Decision, err)
+	}
+	tool, _ := in.call()
+	if _, _, err := in.storeRead(tool); err == nil {
+		t.Fatal("storeRead dropped the promote-targets error")
 	}
 }
 

@@ -26,7 +26,7 @@ func recallFirst(in *Input, target func(*Input) (store, root string, err error))
 	if err != nil || settled {
 		return allow(), err
 	}
-	_, recalled, err := storeRead(tool)
+	_, recalled, err := in.storeRead(tool)
 	if err != nil || (!recalled && recallExempt[tool]) {
 		return allow(), err
 	}

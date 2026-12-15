@@ -23,6 +23,11 @@ func (p Parsed) StoreWrite() bool { return toolvocab.StoreWrite[toolvocab.Prefix
 // Consult reports a tool that reads a document store.
 func (p Parsed) Consult() bool { return toolvocab.Consult[toolvocab.Prefix+p.Verb] }
 
+// Exact reports whether an mcp__ name's tool part is mark_<verb>.
+func (p Parsed) Exact(tool string) bool {
+	return !strings.HasPrefix(tool, "mcp__") || strings.HasSuffix(tool, "__"+toolvocab.Prefix+p.Verb)
+}
+
 const cursorMCP = "MCP:"
 
 // Mark reports a mark_ tool name, known verb or not.
@@ -78,7 +83,7 @@ func Qualify(tool, server string) string {
 		return tool
 	}
 	tool = strings.TrimPrefix(tool, cursorMCP)
-	if pt, ok := Parse(tool); ok && pt.Server != "" {
+	if pt, ok := Parse(tool); strings.HasPrefix(tool, "mcp__") || (ok && pt.Server == server) {
 		return tool
 	}
 	return "mcp__" + server + "__" + tool
