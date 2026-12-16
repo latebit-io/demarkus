@@ -36,10 +36,12 @@
     --rule: rgb(28 29 25 / .28);
     --rule-soft: rgb(28 29 25 / .14);
     --display: Newsreader, "Times New Roman", serif;
-    --body: "Instrument Sans", "Helvetica Neue", system-ui, sans-serif;
+    --system: "Helvetica Neue", system-ui, sans-serif;
+    --body: "Instrument Sans", var(--system);
     --mono: "IBM Plex Mono", Menlo, monospace;
     --nav-height: clamp(4.8rem, 6.4vw, 6.1rem);
     --shell: min(88%, 1340px);
+    scrollbar-gutter: stable;
     scroll-padding-top: 2rem;
     background: var(--bg);
 }
@@ -137,7 +139,6 @@ p, figure {
 .site-header {
     position: relative;
     z-index: 2;
-
 }
 
 .masthead {
@@ -146,6 +147,10 @@ p, figure {
     height: var(--nav-height);
     border-bottom: 1px solid var(--ink);
     gap: 2rem;
+}
+
+.masthead, .masthead .brand {
+    font-family: var(--system);
 }
 
 .brand, .top-nav a, .colophon a, .button, .text-link, .agent-picker a, .partners a {
@@ -170,10 +175,15 @@ p, figure {
 .top-nav, .nav-sections, .nav-actions, .colophon nav {
     display: flex;
     align-items: center;
+}
+
+.colophon nav {
     gap: clamp(1.2rem, 2.35vw, 2.6rem);
 }
 
 .top-nav {
+    --link-padding: clamp(.6rem, 1.175vw, 1.3rem);
+    gap: var(--link-padding);
     flex: 1;
     font-size: clamp(.9rem, 1.1vw, 1rem);
     font-weight: 500;
@@ -182,6 +192,10 @@ p, figure {
 
 .nav-sections {
     margin-inline: auto;
+}
+
+.nav-sections a {
+    padding-inline: var(--link-padding);
 }
 
 .nav-sections a, .github-link {
@@ -716,7 +730,8 @@ figcaption {
 
 @media (max-width: 1180px) {
     :root { --shell: 92%; }
-    .top-nav, .masthead, .nav-sections { gap: 1.28rem; }
+    .masthead { gap: 1.28rem; }
+    .top-nav { --link-padding: .64rem; }
     .brand { font-size: 1.45rem; }
     .nav-actions { gap: 1.1rem; }
     .agent-picker { padding-inline: .45rem; }

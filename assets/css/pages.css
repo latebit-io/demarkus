@@ -4,6 +4,17 @@
     word-spacing: .01em;
 }
 
+.opening #knowledge-base {
+    font-size: clamp(1.5rem, 4.35vw, 4.1rem);
+}
+
+@media (max-width: 30rem) {
+    .opening #knowledge-base {
+        max-width: 7em;
+        text-wrap: wrap;
+    }
+}
+
 .opening .hero-copy {
     max-width: min(36rem, 94%);
 }

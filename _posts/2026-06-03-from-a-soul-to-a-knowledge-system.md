@@ -21,7 +21,7 @@ intro: >-
 If you’ve used Demarkus, you probably started with a little server on
 your laptop. Maybe you used it as a personal wiki. Maybe it kept your
 agent’s notes so you could pick up last week’s work without explaining
-the whole project again. We call that private notebook a *soul*.
+the whole project again. We call that notebook a *soul*.
 
 Then a teammate asks, “Can I see that note too?”
 
@@ -89,7 +89,7 @@ and OpenBao managed secrets.
 That gave us a real place to try the design as we built it. For a new
 deployment, start with the [current Helm chart](/install/stack/).
 
-## Why keep a private notebook?
+## Why keep your own notebook?
 {: #souls-still-matter }
 
 I still want my agent to remember the three ideas we tried and dropped
@@ -99,7 +99,7 @@ the decision we made on Wednesday and the reasons behind it.
 That’s why there are two plugins. `demarkus-memory` keeps the working
 notes. `demarkus-knowledge` lets you search and contribute to the
 collection your team shares. They work together, so you can ask your
-agent to turn a private note into a draft for everyone else.
+agent to turn one of your notes into a draft for everyone else.
 
 ## Where to start
 {: #the-point }

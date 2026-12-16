@@ -57,7 +57,7 @@ command with your hostname.
 
 ## Hosted memory
 
-To give each person a private notebook, set `broker.memory.publicURL` to a
+To give each person their own notebook, set `broker.memory.publicURL` to a
 second hostname and choose who can use it (`static`, `allowlisted`, or
 `open`). Demarkus creates each notebook on first use. Teammates can
 [connect to hosted memory](/memory/#remote-and-hosted-memory) using an

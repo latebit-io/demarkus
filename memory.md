@@ -135,7 +135,7 @@ with your server’s hostname and access token. Keep the resulting URL private
 because it contains the token. In your agent, run `/soul-join <join-url>`
 to connect the current project.
 
-**Hosted memory.** Your organization can give everyone a private space
+**Hosted memory.** Your organization can give you a notebook of your own
 through its [knowledge system](/knowledge/#run-one). Ask for your memory
 server’s address.
 

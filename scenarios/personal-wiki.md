@@ -8,7 +8,7 @@ heading: Personal
 accent: wiki
 symbol: book
 intro: >-
-  Keep a private notebook on your computer, with or without an agent. Write in your usual editor, follow links in the terminal, and look back at earlier versions.
+  Keep your notes on your computer, with or without an agent. Write in your usual editor, follow links in the terminal, and look back at earlier versions.
 ---
 
 If you already use the [memory plugin](/memory/), you have a local

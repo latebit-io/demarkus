@@ -4,8 +4,8 @@ layout: default
 
 <section class="hero home-hero" aria-labelledby="headline">
   <div class="hero-intro">
-    <h1 id="headline">Memory for agents, <em>knowledge for teams</em></h1>
-    <p class="hero-copy">Demarkus gives your AI agents a private notebook. In a new chat, they can look up what you decided and why. You choose which notes to share with your team.</p>
+    <h1 id="headline">Your knowledge, <em>organized.</em></h1>
+    <p class="hero-copy">Memory for you and your AI agents.<br /> Knowledge for your teams.</p>
     <div class="actions">
       <a class="button primary" href="#start-here">Install Demarkus {% include icon.html name="arrow" %}</a>
       <a class="button secondary" href="{{ '/memory/#demo' | relative_url }}" data-demo>{% include icon.html name="play" %} Watch the demo</a>

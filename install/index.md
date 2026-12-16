@@ -11,7 +11,7 @@ anchor: install
 headline: Install
 accent: Demarkus
 kicker: Get started
-intro: Start with the memory plugin. It sets up a private notebook on your computer. Add team knowledge when you’re ready to share.
+intro: Install the memory plugin to set up a notebook on your computer. Add the knowledge plugin when you’re ready to share.
 ---
 
 ## Join a knowledge base

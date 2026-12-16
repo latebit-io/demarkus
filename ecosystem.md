@@ -10,7 +10,7 @@ accent: and tools
 section: Getting started
 symbol: tools
 intro: >-
-  Choose how you want to work with your notes. Use [memory](/memory/) to pick up a project in a new chat, [knowledge](/knowledge/) to search team decisions, or both to share a private note with your team.
+  Use [memory](/memory/) to pick up a project in a new chat, [knowledge](/knowledge/) to look up team decisions, or both to share one of your notes with your team.
 ---
 
 ## Agent plugins

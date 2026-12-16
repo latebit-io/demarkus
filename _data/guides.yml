@@ -27,7 +27,7 @@
         soul-archive soul-status soul-default soul-refresh promote promote-scan
         mark_lookup mark_fetch mark_explore
     - name: Team knowledge
-      hint: Review a private note and publish it for your teammates.
+      hint: Review a note before sharing it with your team.
       path: /knowledge/
       keywords: promote policy knowledge-doctor world commands demarkus-knowledge mark_lookup_all soul-refresh
     - name: Knowledge graph

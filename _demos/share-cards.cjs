@@ -31,6 +31,7 @@ async function render(page, url) {
     return document.querySelector('meta[property="og:image"]').content.split("/").pop()
   })
   await page.addStyleTag({content: `
+    :root { scrollbar-gutter: auto; }
     body { padding: 0 54px; }
     header, main { display: flex; align-items: center; justify-content: space-between; }
     header { height: 120px; color: var(--accent); border-bottom: 1px solid var(--ink); font: 22px var(--mono); }

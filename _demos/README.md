@@ -80,9 +80,11 @@ node _demos/share-cards.cjs http://127.0.0.1:4000/
 The script renders `assets/share/` from the published layouts with motion
 turned off. GitHub Pages serves the files directly. It doesn’t run Playwright.
 
-Use `node _demos/check-atlas.cjs http://127.0.0.1:4000/` against the same
-local build to test motion controls, keyboard navigation, and links from the
-atlas and agent logos to their sections.
+Run `node _demos/check-atlas.cjs http://127.0.0.1:4000/` against the same
+local build. It checks that the header stays in place across pages, even
+without web fonts, and that the section links have no gaps between click
+targets. It also tests motion controls, keyboard navigation, and links
+from the atlas and agent logos to their sections.
 
 ## Project graph
 

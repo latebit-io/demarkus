@@ -9,9 +9,9 @@ redirect_from:
 art: knowledge
 anchor: knowledge-base
 kicker: Team knowledge
-headline: Solve it once.
-accent: Share the answer.
-intro: Turn a private note into a guide your teammates can find. They can ask their agent a question or read the original decision in the library.
+headline: Solve it, learn it, create it.
+accent: Share it
+intro: Turn one of your notes into a guide for your team. They can read it in the library or ask their agent about it.
 action: Connect your agent
 action_url: "#join"
 action_icon: arrow
@@ -83,6 +83,6 @@ sign-in provider and give each team its own space. Each space keeps its notes
 and history in a Google Cloud Storage bucket. To add a team, create a bucket
 and add an entry to your Helm values file.
 
-You can also turn on [hosted memory](/memory/#remote-and-hosted-memory) so
-each person gets a private notebook they can use from Claude Desktop,
-ChatGPT, Cursor, or another compatible agent.
+Turn on [hosted memory](/memory/#remote-and-hosted-memory) to give each
+person their own notebook. They can use it from Claude Desktop, ChatGPT,
+Cursor, or another compatible agent.

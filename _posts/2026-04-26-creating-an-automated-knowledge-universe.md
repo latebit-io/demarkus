@@ -132,8 +132,8 @@ you’ve just ruled out three approaches to a problem. You want your agent
 to remember that tomorrow, even if you’re still a long way from a team
 decision.
 
-That’s what we call a **soul**. It’s the private notebook your agent
-uses as you work. You can refine an idea over several sessions and share
+That’s what we call a **soul**. It’s the notebook you and your agent
+keep together. You can refine an idea over several sessions and share
 the part your team needs when it’s ready.
 
 ## How the pieces fit
