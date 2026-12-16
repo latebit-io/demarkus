@@ -1,0 +1,16 @@
+---
+layout: default
+---
+{% include opening.html %}
+{% case page.art %}
+  {% when 'graph' %}{% include map.html %}
+  {% when 'install' %}{% include install-steps.html %}
+  {% else %}{% include story.html %}
+{% endcase %}
+{% if page.art == 'knowledge' %}{% include connect.html %}{% endif %}
+{% if page.art == 'library' %}{% include library-walk.html %}{% endif %}
+<div class="document product-guide">
+  <article class="prose">{{ content }}</article>
+  {% include contents.html %}
+</div>
+{% include next.html %}

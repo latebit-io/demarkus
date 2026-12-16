@@ -1,16 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Personal wiki
 description: Keep a personal wiki on your computer. Write notes in your editor, follow links in a terminal, and look up previous versions.
 permalink: /scenarios/personal-wiki/
+anchor: personal-knowledge-base
+heading: Personal
+accent: wiki
+symbol: book
+intro: >-
+  Keep a private notebook on your computer, with or without an agent. Write in your usual editor, follow links in the terminal, and look back at earlier versions.
 ---
-
-# Personal wiki
-{: #personal-knowledge-base }
-
-You can use Demarkus as a notebook for yourself, even without an agent.
-Write in your usual editor, browse notes in a terminal, and look back at
-earlier versions.
 
 If you already use the [memory plugin](/memory/), you have a local
 notebook. Follow these steps to create a separate one.

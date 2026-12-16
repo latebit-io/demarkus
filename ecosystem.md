@@ -1,17 +1,17 @@
 ---
-layout: default
+layout: guide
 title: Agents and tools
 description: Find the Demarkus plugins for your agent, choose how to read your notes, and see what each command-line tool does.
 permalink: /ecosystem/
 nav: docs
+anchor: ecosystem
+heading: Agents
+accent: and tools
+section: Getting started
+symbol: tools
+intro: >-
+  Choose how you want to work with your notes. Use [memory](/memory/) to pick up a project in a new chat, [knowledge](/knowledge/) to search team decisions, or both to share a private note with your team.
 ---
-
-# Agents and tools
-{: #ecosystem }
-
-Use [memory](/memory/) to keep project notes across chats. Use
-[knowledge](/knowledge/) to search your team’s notes. Install both to share
-a note from your own project with your team.
 
 ## Agent plugins
 

@@ -1,68 +1,33 @@
 ---
-layout: default
+layout: product
 title: The library
 description: Read project notes and team decisions in a browser. Open related notes side by side, compare earlier versions, and follow an answer back to its source.
 permalink: /library/
+art: library
+anchor: the-library
+kicker: The library
+headline: Read what your
+accent: agent remembers.
+intro: Open the same notes your agent uses, right in your browser. Read a decision next to the bug that prompted it, check an earlier version, or share both pages with a teammate.
+action: Browse our notes
+action_url: https://soul.demarkus.io
+action_icon: external
+recording: library
+watch: Watch the tour
+story_id: library-tour
+story_label: Inside the library
+story_heading: Follow the story behind a decision
+story: |
+  Hover over a link for a preview. Click to open the next note alongside the first. Each pane has its own history, details, and links back to that note.
+
+  Copy the browser address to share that view with a teammate who has access. To give an agent a specific note or heading, copy its `mark://` address.
+story_link: Try the project index
+story_url: https://soul.demarkus.io/t/u/~/soul.demarkus.io:6309/d/index.md
+video_title: A tour of the Demarkus library
+caption: Start at the project index, find a related note, and see the connection on the map.
+next_text: Give your agent a project notebook
+next_url: /install/
 ---
-
-# The library
-
-The library lets you read and edit the same notes your agent uses. Open
-a decision, follow a link to the bug that prompted it, and keep both
-pages in view.
-
-[Browse the Demarkus project](https://soul.demarkus.io) to try it with
-our own notes.
-
-{% include demo.html name="library" title="A tour of the Demarkus library" description="Follow a decision from the project index, search for related notes, and see how they connect on the map." %}
-
-## Find and read notes
-{: #read }
-
-Press **Ctrl+K** to search titles, tags, and the text inside notes.
-Each result shows the note’s status so you can tell a draft from an
-accepted decision.
-
-Hover over a link to preview the title, status, and first line. Click to
-open it next to the note you’re reading. Each pane lets you see older
-versions, document details, and links back to that note.
-
-To share your view with a teammate who has access, copy the browser
-address. It opens the same pages side by side. To point an agent to one
-note or heading, copy its `mark://` address.
-
-<figure class="shot">
-  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-catalog.png" alt="Search results for “broker” with the path and status of each matching note" />
-  <figcaption>Search for “broker” to find drafts, accepted decisions, and active projects.</figcaption>
-</figure>
-
-## See how notes connect
-{: #see-the-graph }
-
-The library’s floor shows all the spaces you can visit. Open one to see
-its folders and notes on a map. Switch to the canvas to explore the
-[links between notes](/graph/).
-
-<figure class="shot">
-  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-graph.png" alt="Project map with clusters of plans, journal entries, and design decisions" />
-  <figcaption>Larger folders hold more notes. The lines show which notes link to each other.</figcaption>
-</figure>
-
-## Ask a question
-{: #ask }
-
-If your library has an AI model connected, ask a question like “How does
-a private note become a team decision?” The library’s agent searches the
-notes you can read, follows their links, and cites its sources. Click a
-citation to open the source next to the answer.
-
-<figure class="shot">
-  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-librarian.png" alt="The library’s agent explains how to share a note, with the architecture document open beside its answer" />
-  <figcaption>Read the passage your agent used without losing your place.</figcaption>
-</figure>
-
-To turn on questions, configure an OpenAI-compatible model with
-`LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL`. This feature is off by default.
 
 ## Write or edit a note
 {: #write }

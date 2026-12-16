@@ -1,14 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Install on macOS
 description: Install the Demarkus command-line tools on a Mac, start a server at login, or build from source.
 permalink: /install/macos/
+anchor: install-on-macos
+heading: Install on
+accent: macOS
+symbol: laptop
+intro: >-
+  Use Terminal to read and write notes or run your own server on a Mac. For local agent memory, [install the plugin](/install/#memory-for-your-agent). It handles the setup for you.
 ---
-
-# Install on macOS
-
-Use this guide to work in Terminal or run your own server. For local agent
-memory, [install the plugin](/install/#memory-for-your-agent) and you’re set.
 
 ## Install the client tools
 {: #client-only-recommended-first-step }

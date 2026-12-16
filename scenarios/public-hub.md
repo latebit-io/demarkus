@@ -1,15 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Public server
 description: Publish public notes on your domain, check the connection, and link to other Demarkus servers from a shared directory.
 permalink: /scenarios/public-hub/
+anchor: public-server
+heading: Public
+accent: server
+symbol: globe
+intro: >-
+  Publish guides, specifications, or project notes on your own domain. Anyone with a Mark client can read them. Add a [web library](/library/) for readers who prefer a browser.
 ---
-
-# Public server
-
-Use a public server to share guides, specifications, or a collection of
-notes. Anyone with a Mark client can read them. You can also add a
-[web library](/library/) for readers who prefer a browser.
 
 ## What you need
 {: #you-need }

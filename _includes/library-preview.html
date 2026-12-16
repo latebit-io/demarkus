@@ -1,0 +1,5 @@
+{% assign preview_url = '/assets/img/library-' | append: include.image | append: '.png' | relative_url %}
+<a class="library-preview" href="{{ preview_url }}">
+  <img loading="lazy" width="1600" height="1000" src="{{ preview_url }}" alt="{{ include.alt | escape }}">
+  <span>{% include icon.html name="external" %} Full size</span>
+</a>

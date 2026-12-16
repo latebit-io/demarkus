@@ -1,15 +1,16 @@
 ---
-layout: default
+layout: guide
 title: Self-hosting guides
 description: Choose a private notebook, a server for your team, or a collection of public notes. See who can read and write in each setup.
 permalink: /scenarios/
+anchor: self-hosting-guides
+heading: Self-hosting
+accent: guides
+section: Hosting
+symbol: signpost
+intro: >-
+  Who needs to read your notes? Choose a setup below. If you only need memory for an agent on one computer, the [memory plugin](/install/) sets up everything you need.
 ---
-
-# Self-hosting guides
-
-To save notes on one computer, the [memory plugin](/install/) sets up
-everything you need. If you’d like to run a server yourself, start by
-deciding who should be able to read and change the notes.
 
 | Guide | Who can use it |
 |---|---|

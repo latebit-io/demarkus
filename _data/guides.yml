@@ -1,0 +1,115 @@
+- label: Getting started
+  heading: Set up your agent
+  anchor: start
+  items:
+    - name: Install Demarkus
+      hint: Choose your agent and test memory in two chats.
+      path: /install/
+      keywords: plugin setup soul-init commands MCP
+    - name: Join your team
+      hint: Sign in and search the notes your team has shared.
+      path: /knowledge/#join
+      keywords: knowledge-join codex claude code cursor pi antigravity cowork opencode plugin
+    - name: Agents and tools
+      hint: See which plugins, browsers, and command-line tools you can use.
+      path: /ecosystem/
+      keywords: mcp connectors supported clients demarkus-tui demarkus-token demarkus-server demarkus-publish demarkus-mcp demarkus-plugin
+- label: Everyday use
+  heading: Work with notes
+  anchor: use
+  items:
+    - name: Agent memory
+      hint: Save a decision now and recall it in another chat.
+      path: /memory/
+      keywords: >-
+        commands recall debugging Claude Codex demarkus-memory
+        soul-context soul-journal soul-doctor soul-join soul-init soul-curate
+        soul-archive soul-status soul-default soul-refresh promote promote-scan
+        mark_lookup mark_fetch mark_explore
+    - name: Team knowledge
+      hint: Review a private note and publish it for your teammates.
+      path: /knowledge/
+      keywords: promote policy knowledge-doctor world commands demarkus-knowledge mark_lookup_all soul-refresh
+    - name: Knowledge graph
+      hint: Follow the links between a decision and the work it affects.
+      path: /graph/
+      keywords: backlinks relations mark_lookup mark_graph mark_explore mark_backlinks mark_graph_export mark_graph_publish
+    - name: Library
+      hint: Read, search, and edit notes in your browser.
+      path: /library/
+      keywords: librarian map canvas LLM
+- label: Installation
+  heading: Run Demarkus
+  anchor: run
+  items:
+    - name: Ask your agent to install a server
+      hint: Give your agent the details it needs to get started.
+      path: /agent-install/
+    - name: macOS
+      hint: Install the client tools or run a server on your Mac.
+      path: /install/macos/
+      keywords: homebrew brew launchd
+    - name: Linux
+      hint: Set up the server and client or add a read-only library.
+      path: /install/linux/
+      keywords: systemd
+    - name: Windows
+      hint: Install and run Demarkus in WSL2.
+      path: /install/windows/
+    - name: Docker
+      hint: Keep your notes on the host and run the server in a container.
+      path: /install/docker/
+    - name: Kubernetes
+      hint: Use Helm to give each team a space and set up sign-in.
+      path: /install/stack/
+      keywords: helm chart oidc sso knowledge system
+- label: Hosting
+  heading: Choose who has access
+  anchor: hosting
+  items:
+    - name: Self-hosting options
+      hint: Compare personal, team, and public setups.
+      path: /scenarios/
+    - name: Personal wiki
+      hint: Write in your editor and keep a history of each note.
+      path: /scenarios/personal-wiki/
+    - name: Team server
+      hint: Work together on a private network.
+      path: /scenarios/team/
+    - name: Public server
+      hint: Publish a collection of notes on your own domain.
+      path: /scenarios/public-hub/
+- label: Maintenance
+  heading: Manage your setup
+  anchor: manage
+  items:
+    - name: Security and access
+      hint: Decide who can read or change notes and issue access tokens.
+      path: /security/
+      keywords: certificates TLS permissions
+    - name: Update or uninstall
+      hint: Check your version and update a plugin, client, or server.
+      path: /upgrade/
+      keywords: upgrade removal
+    - name: Troubleshooting
+      hint: Fix sign-in, connection, and memory problems.
+      path: /troubleshooting/
+      keywords: soul-status soul-default soul-init mark_publish errors problems fix
+- label: Technical details
+  heading: Reference
+  anchor: reference
+  items:
+    - name: Writing in Markdown
+      hint: Format notes, link sections, and set metadata.
+      path: /reference/markdown/
+      keywords: front matter okf
+    - name: Terminal shortcuts
+      hint: Navigate notes and open the graph with your keyboard.
+      path: /reference/tui-keybindings/
+      keywords: tui keybindings
+    - name: The Mark Protocol
+      hint: See how agents and people read and update the same note.
+      path: /about/
+    - name: Full protocol specification
+      hint: Read the technical specification on GitHub.
+      path: https://github.com/latebit-io/demarkus/blob/main/docs/SPEC.md

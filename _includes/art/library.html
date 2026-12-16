@@ -1,0 +1,76 @@
+<defs>
+  <g id="spine">
+    <rect y="-48" width="12" height="48" rx="2" fill="url(#glass)" stroke="#acce9f" stroke-width="1.2"/>
+    <path d="M2-42H10M2-38H10M2-7H10M2-4H10" stroke="#cbe7ad"/>
+    <path d="M6-30V-18" stroke="#89ae84" stroke-width="2"/>
+  </g>
+  <g id="shelf">
+    <use href="#spine" x="3"/>
+    <use href="#spine" transform="translate(17) scale(1.4 1.07)"/>
+    <use href="#spine" transform="translate(36) scale(.9 .82)"/>
+    <use href="#spine" transform="translate(48) scale(.86 .88)"/>
+    <use href="#spine" transform="translate(78 -3) rotate(-21) scale(1 .97)"/>
+    <use href="#spine" transform="translate(91) scale(1.3 1.13)"/>
+    <use href="#spine" transform="translate(109) scale(.94 .95)"/>
+    <path d="M-5 0H127V7H-5Z" fill="url(#leaf)" stroke="url(#silver)"/>
+  </g>
+  <g id="case">
+    <rect x="118" y="178" width="144" height="215" fill="#0c1913" stroke="#a3cda0" stroke-width="1.6"/>
+    <use href="#shelf" x="128" y="242"/>
+    <use href="#shelf" transform="translate(250 311) scale(-1 1)"/>
+    <use href="#shelf" x="128" y="380"/>
+    <path d="M111 178H128V390H111ZM250 178H267V390H250Z" fill="url(#glass)" stroke="url(#silver)" stroke-width="1.6"/>
+    <path d="M120 194V373M259 194V373" stroke="#acdaab"/>
+    <path d="M101 163H278L266 178H111ZM110 381H268L279 396H100Z" fill="url(#jade)" stroke="url(#rim)" stroke-width="1.7"/>
+    <path d="M110 169H269M110 390H268" stroke="#94b483"/>
+    <path d="M143 164L181 138H197L237 164Z" fill="url(#leaf)" stroke="url(#rim)" stroke-width="1.6"/>
+    <use href="#spark" x="189" y="146"/>
+  </g>
+  <path id="arch-left" d="M330 55A159 159 0 0 0 184 150"/>
+  <path id="arch-right" d="M330 55A159 159 0 0 1 476 150"/>
+</defs>
+<use href="#orbit-dust" class="constellation"/>
+<ellipse cx="330" cy="446" rx="284" ry="39" fill="url(#aurora)"/>
+<circle cx="330" cy="214" r="193" stroke="#7caf89" stroke-dasharray="1 6"/>
+<path d="M150 217A180 180 0 0 1 510 217V391H150Z" fill="url(#pool)" stroke="url(#rim)" stroke-width="2"/>
+<path d="M158 217A172 172 0 0 1 502 217M174 214A156 156 0 0 1 486 214M182 214A148 148 0 0 1 478 214" stroke="url(#silver)" stroke-width="1.6"/>
+<path d="M164 217A166 166 0 0 1 496 217" stroke="#beddb4" stroke-width="6" stroke-dasharray="1 8" stroke-linecap="butt"/>
+<g class="signals" stroke="#f2f5d6" stroke-width="3.8">
+  <use href="#arch-left" style="--at:.8s"/>
+  <use href="#arch-right" style="--at:.8s"/>
+</g>
+<path d="M195 215A135 135 0 0 1 465 215V377H195Z" stroke="#b5dda6" fill="#0c1d15"/>
+<path d="M203 216A127 127 0 0 1 457 216V368H203Z" fill="url(#jade)" stroke="#6f9d72"/>
+<path d="M243 210A87 87 0 0 1 417 210V369H243Z" fill="url(#pool)" stroke="url(#silver)" stroke-width="2"/>
+<path d="M250 210A80 80 0 0 1 410 210V368H250Z" stroke="#9bc097" fill="url(#pixel-grid)"/>
+<path d="M261 210A69 69 0 0 1 399 210M330 140V358M261 210H399M282 160L377 260M377 160L282 260M286 212V363M374 212V363" stroke="#aecf9d" opacity=".5"/>
+<path d="M285 172L247 369H413L375 172Z" fill="url(#ray)" opacity=".56"/>
+<path d="M280 369L330 211L380 369" fill="url(#ray)"/>
+<use href="#star-light" class="flare" transform="translate(330 211) scale(2.1)"/>
+<use href="#spark" x="286" y="248"/>
+<use href="#spark" x="367" y="164"/>
+<path d="M192 369H468L552 439H108Z" fill="url(#jade)" stroke="url(#silver)"/>
+<path d="M270 409L313 369M390 409L347 369M330 409V369M233 380H422M228 394H441" stroke="#8bbe90"/>
+<use href="#case"/>
+<use href="#case" transform="translate(660) scale(-1 1)"/>
+<g fill="url(#leaf)" stroke="url(#silver)" stroke-width="1.7">
+  <path d="M104 396H556L569 408H91Z"/>
+  <path d="M92 408H568V419H92Z"/>
+  <path d="M92 419H568L587 433H73Z"/>
+  <path d="M73 433H587V445H73Z"/>
+</g>
+<path d="M252 396H408L462 445H198Z" fill="url(#glass)" stroke="url(#rim)" stroke-width="1.5"/>
+<path d="M239 408H421M226 419H434M211 433H449" stroke="#a1d197"/>
+<g transform="translate(330 303)">
+  <ellipse cy="53" rx="63" ry="13" fill="url(#lumen)"/>
+  <path d="M-49-9Q-24-9 0 5Q24-9 49-9V29Q21 27 0 39Q-21 27-49 29Z" fill="url(#leaf)" stroke="url(#rim)" stroke-width="2.5"/>
+  <path d="M-42-18Q-17-18 0 0Q17-18 42-18V21Q17 20 0 35Q-17 20-42 21Z" fill="url(#jade)" stroke="url(#rim)" stroke-width="2"/>
+  <path d="M0 0V35M-34-6L-11 2M-34 3L-11 11M-34 12L-18 17M34-6L11 2M34 3L11 11M34 12L18 17" stroke="#c9e4b3" stroke-width="1.6"/>
+</g>
+<use href="#hub" x="330" y="55"/>
+<use href="#star-light" x="330" y="55"/>
+<use href="#star-light" x="104" y="164"/>
+<use href="#star-light" x="555" y="396"/>
+<use href="#glint" x="491" y="108"/>
+<use href="#spark" x="174" y="419"/>
+<use href="#star-light" class="flare" x="329" y="428"/>

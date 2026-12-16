@@ -57,3 +57,30 @@ MCP servers (`--strict-mcp-config`), and project settings. The demo repo's
 
 The memory tapes run against your local soul; `promote.tape` writes to the
 knowledge system in `DEMO_KNOWLEDGE_URL` (default `https://knowledge.demarkus.io/mcp`).
+
+## Website illustrations and link previews
+
+The page illustrations live in `_includes/art/`. Each one uses the shared
+colors, highlights, and textures in `ink.html` and `materials.html`.
+
+To refresh the ten link previews after a headline or illustration changes,
+serve a local Jekyll build, then run the following command from the repository
+root with Node.js, Playwright, and Chrome available. Use your local preview
+address in place of the example.
+
+```sh
+node _demos/share-cards.cjs http://127.0.0.1:4000/
+```
+
+The script renders `assets/share/` from the published layouts with motion
+turned off. GitHub Pages serves the files directly. It doesn’t run Playwright.
+
+## Project graph
+
+Run `python3 _demos/project-map.py` from the repository root to rebuild
+`_data/project_map.json` from `demarkus-soul-graph.svg`. The drawing keeps
+the original links and lays out the notes in groups. Repeated links count
+toward the totals, even when they share a line. If the snapshot changes,
+check the node numbers, colors, and link counts in the script against the
+new SVG. Update `_data/landmarks.yml` and the date and totals in
+`_includes/map.html` to match.

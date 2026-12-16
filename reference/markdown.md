@@ -1,16 +1,16 @@
 ---
-layout: default
+layout: guide
 title: Writing in Markdown
 description: Format a Demarkus note, add metadata, link related documents, and import or export notes in the Open Knowledge Format.
 permalink: /reference/markdown/
+anchor: supported-markdown-features
+heading: Writing in
+accent: Markdown
+section: Reference
+symbol: pen
+intro: >-
+  Save a note as a UTF-8 Markdown file with a `.md` extension. Headings let your agent read one section at a time. Links help it find the next note.
 ---
-
-# Writing in Markdown
-{: #supported-markdown-features }
-
-Write your note as a UTF-8 Markdown file with a `.md` extension.
-Use headings to break it into sections your agent can read individually,
-and link to related notes so they’re easy to find.
 
 ## How notes appear
 {: #the-short-version }

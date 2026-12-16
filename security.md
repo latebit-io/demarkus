@@ -1,18 +1,17 @@
 ---
-layout: default
+layout: guide
 title: Security and access
 description: Learn who can read or change Demarkus notes, how access tokens work, and how to run a read-only server.
 permalink: /security/
 nav: docs
+anchor: security-model
+heading: Security
+accent: and access
+section: Hosting
+symbol: shield
+intro: >-
+  The [memory plugin](/memory/) keeps notes on your computer by default. If you run a standalone server, anyone who can reach it can read notes unless you restrict access. Writers need a token.
 ---
-
-# Security and access
-{: #security-model }
-
-The [memory plugin](/memory/) keeps your notes on your computer by default.
-If you run your own server, decide who should be able to reach it and
-which notes they can read. A standalone server allows reads by default.
-It requires a token to change a note.
 
 ## What the server does
 {: #attack-surface }

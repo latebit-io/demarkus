@@ -1,17 +1,17 @@
 ---
-layout: default
+layout: guide
 title: Ask your agent to set up a server
 description: Give your AI agent the details it needs to install a Demarkus server and check that it works.
 permalink: /agent-install/
 nav: docs
+anchor: agent-install
+heading: Ask your agent to
+accent: set up a server
+section: Installation
+symbol: robot
+intro: >-
+  Tell your agent where to host your notes, who can read them, and how to check the server. If you just need a notebook for your agent, [install the memory plugin](/install/#memory-for-your-agent).
 ---
-
-# Ask your agent to set up a server
-{: #agent-install }
-
-Use this guide if you want an agent to run a Demarkus server for you.
-To give the agent its own project notes, you only need the
-[memory plugin](/install/#memory-for-your-agent).
 
 ## What to tell your agent
 {: #tell-it }

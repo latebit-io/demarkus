@@ -1,0 +1,20 @@
+<div class="atlas illustration art-{{ include.art }}">
+  <svg class="hero-art" viewBox="0 0 660 510" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <defs>
+      {% include art/ink.html %}
+      {% include art/materials.html %}
+    </defs>
+    <ellipse cx="330" cy="253" rx="318" ry="234" fill="url(#pixel-grid)" opacity=".22"/>
+    <ellipse cx="330" cy="272" rx="298" ry="222" fill="url(#aurora)" opacity=".44"/>
+    {% case include.art %}
+      {% when 'graph' %}{% include art/graph.html %}
+      {% when 'memory' %}{% include art/memory.html %}
+      {% when 'knowledge' %}{% include art/knowledge.html %}
+      {% when 'library' %}{% include art/library.html %}
+      {% when 'install' %}{% include art/terminal.html %}
+      {% when 'docs' %}{% include art/compass.html %}
+      {% when 'blog' %}{% include art/quill.html %}
+    {% endcase %}
+  </svg>
+  {% include motion.html %}
+</div>

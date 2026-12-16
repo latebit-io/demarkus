@@ -1,34 +1,18 @@
 ---
-layout: default
+layout: product
 title: Installation
 description: Install Demarkus for Claude Code, Codex, Cursor, OpenCode, Antigravity, pi, or Cowork. Test recall and connect your team's knowledge base.
 permalink: /install/
 redirect_from:
   - /setup/
+art: install
+compact: true
+anchor: install
+headline: Install
+accent: Demarkus
+kicker: Get started
+intro: Start with the memory plugin. It sets up a private notebook on your computer. Add team knowledge when you’re ready to share.
 ---
-
-# Install Demarkus
-{: #install }
-
-To give your agent a project notebook, install the memory plugin. It sets
-up local storage for you. Add the [knowledge plugin](#join-a-knowledge-base)
-when you want to search or share team notes.
-
-## Memory for your agent
-
-Choose your agent below. On macOS, Linux, or [Windows with WSL2](/install/windows/),
-all the plugins on your computer share the notes in `~/.demarkus`.
-
-{% include quick-start.html %}
-
-### Try it in two chats
-{: #try-it-in-two-sessions }
-
-1. In a test project, tell your agent “Remember that we use UTC for timestamps.”
-2. Open a new chat in the same project and ask “Which time zone do we use?”
-3. Your agent should answer “UTC.” Ask it to show you the note so you can see where it saved the decision.
-
-[See how memory works](/memory/) · [Connect an agent without a plugin](/memory/#any-mcp-agent)
 
 ## Join a knowledge base
 

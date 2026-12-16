@@ -1,16 +1,16 @@
 ---
-layout: default
+layout: guide
 title: Terminal keyboard shortcuts
 description: Navigate project notes in demarkus-tui. Follow links, bookmark a page, see backlinks, and open the map.
 permalink: /reference/tui-keybindings/
+anchor: tui-keybindings
+heading: Terminal keyboard
+accent: shortcuts
+section: Reference
+symbol: keyboard
+intro: >-
+  Open a note in `demarkus-tui`. Press **Tab** to select a link, **Enter** to follow it, and **[** to go back. Try it with our public project index.
 ---
-
-# Terminal keyboard shortcuts
-{: #tui-keybindings }
-
-Open a note with `demarkus-tui`. Press **Tab** to select a link,
-**Enter** to follow it, and **[** to go back. Try it with our public
-project index.
 
 ```bash
 demarkus-tui mark://soul.demarkus.io/index.md

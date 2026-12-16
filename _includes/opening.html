@@ -1,0 +1,25 @@
+<section class="hero opening{% if page.compact %} compact{% endif %}" aria-labelledby="{{ page.anchor }}">
+  <div class="hero-intro">
+    <p class="eyebrow">{% include icon.html name="star" %} {{ page.kicker }}</p>
+    <h1 id="{{ page.anchor }}">{{ page.headline }} <em>{{ page.accent }}</em></h1>
+    <p class="hero-copy">{{ page.intro }}</p>
+    {% if page.action %}
+      <div class="actions">
+        <a class="button primary" href="{{ page.action_url }}">{{ page.action }} {% include icon.html name=page.action_icon %}</a>
+        {% if page.recording %}
+          <a class="button secondary" href="#demo" data-watch>{% include icon.html name="play" %} {{ page.watch | default: 'Watch the demo' }}</a>
+        {% elsif page.more %}
+          <a class="button secondary" href="{{ page.more_url }}">{{ page.more }} {% include icon.html name="arrow" %}</a>
+        {% endif %}
+      </div>
+    {% endif %}
+    {% if page.art == 'install' %}
+      <div class="install-links">
+        <a class="text-link" href="#join-a-knowledge-base">Team setup {% include icon.html name="arrow" %}</a>
+        <a class="text-link" href="#binaries">Command-line tools {% include icon.html name="arrow" %}</a>
+      </div>
+    {% endif %}
+    {% if page.art == 'docs' %}{% include find-guide.html %}{% endif %}
+  </div>
+  {% include illustration.html art=page.art %}
+</section>

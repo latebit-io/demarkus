@@ -1,14 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Install on Windows (WSL2)
 description: Use Demarkus on Windows with WSL2. Set up the client or server and check the connection from Linux or PowerShell.
 permalink: /install/windows/
+anchor: install-on-windows-wsl2
+heading: Install on
+accent: Windows (WSL2)
+symbol: windows
+intro: >-
+  On Windows, Demarkus runs inside the Windows Subsystem for Linux (WSL2). Already have a Linux terminal in WSL2? Skip the first step.
 ---
-
-# Install on Windows (WSL2)
-
-On Windows, run Demarkus inside the Windows Subsystem for Linux (WSL2).
-If you already have a Linux terminal in WSL2, you can skip the first step.
 
 ## Prerequisites
 

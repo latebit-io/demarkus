@@ -1,0 +1,9 @@
+<section class="feature-band story" id="demo" aria-labelledby="{{ page.story_id }}">
+  <div class="story-copy">
+    <p class="eyebrow">{% include icon.html name="play" %} {{ page.story_label }}</p>
+    <h2 id="{{ page.story_id }}">{{ page.story_heading }}</h2>
+    {{ page.story | markdownify }}
+    <a class="text-link" href="{{ page.story_url }}">{{ page.story_link }} {% include icon.html name="arrow" %}</a>
+  </div>
+  {% include demo.html name=page.recording title=page.video_title description=page.caption %}
+</section>

@@ -1,0 +1,33 @@
+<div class="directory" id="directory">
+  {% for group in site.data.guides %}
+    <section class="guide-group" aria-labelledby="{{ group.anchor }}">
+      <div>
+        <p class="eyebrow">{% include icon.html name="star" %} {{ group.label }}</p>
+        <h2 id="{{ group.anchor }}">{{ group.heading }}</h2>
+      </div>
+      <ul>
+        {% for item in group.items %}
+          {% assign guide = site.pages | where: "url", item.path | first %}
+          <li data-terms="{{ item.keywords | escape }} {{ guide.description | escape }}">
+            <a href="{{ item.path | relative_url }}">
+              <div>
+                <strong>{{ item.name }}</strong>
+                <p>{{ item.hint }}</p>
+              </div>
+              {% if item.path contains 'https://' %}
+                {% include icon.html name="external" %}
+              {% else %}
+                {% include icon.html name="arrow" %}
+              {% endif %}
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endfor %}
+  <div class="no-guides" hidden>
+    <h2>No matching guides</h2>
+    <p>Try an agent name like “Codex” or a topic like “memory”.</p>
+    <button type="button" class="button secondary">Show all guides</button>
+  </div>
+</div>

@@ -1,60 +1,53 @@
 ---
-layout: default
+layout: product
 title: Team knowledge base
 description: Connect your agent to your team’s notes. Find decisions across projects, review a draft, and share a note from your own memory.
 permalink: /knowledge/
 redirect_from:
   - /scenarios/knowledge-system/
   - /how-it-works/
+art: knowledge
+anchor: knowledge-base
+kicker: Team knowledge
+headline: Solve it once.
+accent: Share the answer.
+intro: Turn a private note into a guide your teammates can find. They can ask their agent a question or read the original decision in the library.
+action: Connect your agent
+action_url: "#join"
+action_icon: arrow
+recording: promote
+story_id: how-knowledge-flows
+story_label: From your notes to your team
+story_heading: Why do retries use the same ID?
+story: |
+  You’ve just fixed a double charge. Ask your agent to share the fix. It checks for an existing note and drafts an explanation for your team.
+
+  Review the wording and choose where to publish. The next person working on payments can find the answer and see why it matters.
+story_link: See how sharing works
+story_url: "#day-to-day"
+video_title: Sharing a decision from memory
+caption: Claude Code drafts a note and waits for approval before publishing it. Playback is sped up.
+next_text: See how decisions connect
+next_url: /graph/
 ---
-
-# Team knowledge base
-{: #knowledge-base }
-
-A teammate asks “Why do payment retries use the same request ID?” If you’ve
-shared the decision in Demarkus, they can ask their agent or read the
-original note in the [library](/library/).
-
-Each team can have its own space, called a **world**. Sign in with your
-work account and your agent can search all the spaces you have access to.
-[Links between notes](/graph/) help you follow a decision from one team
-to another.
-
-## From a private note to a team decision
-{: #how-knowledge-flows }
-
-1. As you work, your agent saves a note in [your project memory](/memory/).
-2. Ask it to share the decision with your team. It drafts a version for other readers and checks whether someone has already written about it.
-3. Review the draft and where it will go. Once published, it’s available to teammates with access to that space.
-
-## Connect your agent
-{: #join }
-
-If you already use [the memory plugin](/install/), choose your agent below
-to add the knowledge plugin. To set up only the knowledge plugin, open
-the plugin guide under your agent’s instructions.
-
-In the join command, replace `https://knowledge.example.com` with the
-address your team gave you. You can also try our public knowledge base at
-`https://knowledge.demarkus.io`.
-
-{% include quick-start.html plugin="knowledge" %}
 
 ## Find and share notes
 {: #day-to-day }
+
+Each team can have its own space, called a **world**. Sign in with your work
+account to read the spaces you have access to. Open the [library](/library/)
+to browse them or [follow links](/graph/) between teams.
 
 **Find an answer.** Try “What has the payments team decided about retries?
 Show me the original note.” Your agent searches the spaces you can read
 with `mark_lookup_all`. If one is unavailable, the results say which one.
 Run `/knowledge` to see your connections and their indexes.
 
-**Share a note.** Run `/promote <path>` or, in Codex,
+**Share a note.** From [your own memory](/memory/), run `/promote <path>` or, in Codex,
 `$demarkus-memory:promote <path>`. Your agent prepares a draft, removes
 personal details, checks for secrets and duplicates, and suggests tags
 and a destination. By default, you approve the draft before it goes out.
 Each team can set its own review rules.
-
-{% include demo.html name="promote" title="Sharing a decision from memory" description="Claude Code drafts a team note and waits for approval before publishing it. We’ve sped up the recording." %}
 
 **Keep your copy up to date.** Once your team edits a shared note, the
 knowledge base holds the current version. Use `/soul-refresh` to bring those

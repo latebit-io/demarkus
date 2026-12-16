@@ -1,12 +1,18 @@
 ---
-layout: default
+layout: guide
 title: "Creating an automated knowledge universe"
 description: How an agent on one team finds a decision another team made weeks ago.
 date: 2026-04-26
 permalink: /blog/creating-an-automated-knowledge-universe/
+anchor: creating-an-automated-knowledge-universe
+heading: Creating an automated
+accent: knowledge universe
+art: graph
+next_text: From a soul to a knowledge system
+next_url: /blog/from-a-soul-to-a-knowledge-system/
+intro: >-
+  How can an agent on one team find a decision another team made weeks ago? It starts with a link between two notes.
 ---
-
-# Creating an automated knowledge universe
 
 > **October 2026 update.** We’ve since added `WATCH` to the protocol.
 > The knowledge server now builds the graph across teams. See the

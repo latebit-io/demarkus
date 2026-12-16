@@ -1,16 +1,17 @@
 ---
-layout: default
+layout: guide
 title: Update or uninstall
 description: Update an agent plugin, server, or terminal tool. Check the installed version and see what the uninstaller removes before you run it.
 permalink: /upgrade/
 nav: docs
+anchor: upgrade--uninstall
+heading: Update or uninstall
+accent: Demarkus
+section: Maintenance
+symbol: refresh
+intro: >-
+  Follow the steps for the way you installed Demarkus. If you only installed a plugin, you can skip the instructions for the server and command-line tools.
 ---
-
-# Update or uninstall Demarkus
-{: #upgrade--uninstall }
-
-Choose the steps that match how you installed Demarkus. If you only
-installed a plugin, you can skip the server and client instructions.
 
 ## Agent plugins
 {: #plugins }

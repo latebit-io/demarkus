@@ -1,5 +1,6 @@
-function setupAgents(container) {
-  const picker = container.querySelector(".agent-picker")
+function setupTabs(container) {
+  const picker = container.querySelector(".agent-picker, .map-controls")
+  const isMap = container.hasAttribute("data-map")
   const tabs = Array.from(picker.querySelectorAll("a"))
   const panels = tabs.map(tab => document.getElementById(tab.hash.slice(1)))
 
@@ -9,8 +10,9 @@ function setupAgents(container) {
       tab.setAttribute("aria-selected", selected)
       tab.tabIndex = selected ? 0 : -1
       panels[index].hidden = !selected
+      if (isMap) document.getElementById("trace-" + panels[index].id).classList.toggle("active", selected)
     })
-    if (updateLinks) {
+    if (updateLinks && !isMap) {
       document.querySelectorAll("[data-agent-link]").forEach(link => {
         link.hash = current.hash
       })
@@ -79,7 +81,7 @@ function enableCopy(pre, index) {
 }
 
 function setupContents(nav) {
-  const headings = document.querySelectorAll(".prose > h2[id]")
+  const headings = Array.from(document.querySelectorAll("main h2[id]"))
   if (headings.length < 2) return
   for (const heading of headings) {
     const link = document.createElement("a")
@@ -88,6 +90,29 @@ function setupContents(nav) {
     nav.append(link)
   }
   nav.hidden = false
+  const links = nav.querySelectorAll("a")
+  let current
+  function highlight() {
+    const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1
+    let index = headings.length - 1
+    if (atBottom) {
+      const target = headings.findIndex(h => h.matches(":target") && h.getBoundingClientRect().top >= 0)
+      if (target >= 0) index = target
+    } else {
+      while (index > 0 && headings[index].getBoundingClientRect().top > 100) index--
+    }
+    if (current === links[index]) return
+    current?.removeAttribute("aria-current")
+    current = links[index]
+    current.setAttribute("aria-current", "location")
+    if (current.offsetTop < nav.scrollTop || current.offsetTop + current.offsetHeight > nav.scrollTop + nav.clientHeight) {
+      nav.scrollTop = current.offsetTop - nav.clientHeight / 2
+    }
+  }
+  window.addEventListener("scroll", highlight, {passive: true})
+  window.addEventListener("resize", highlight)
+  window.addEventListener("hashchange", highlight)
+  highlight()
 }
 
 function setupDemo(link) {
@@ -129,7 +154,86 @@ function setupAtlas(atlas) {
 }
 
 document.querySelectorAll(".atlas").forEach(setupAtlas)
-document.querySelectorAll("[data-agents]").forEach(setupAgents)
+document.querySelectorAll("[data-agents], [data-map]").forEach(setupTabs)
 document.querySelectorAll(".agent-guide pre, .copyable pre").forEach(enableCopy)
 document.querySelectorAll(".contents").forEach(setupContents)
 document.querySelectorAll("[data-demo]").forEach(setupDemo)
+document.querySelectorAll("[data-watch]").forEach(link => {
+  const video = document.querySelector("#demo video")
+  let directFocus = false
+  function handlePlaybackKey(event) {
+    if (event.key === "Tab") directFocus = false
+    if (!directFocus || event.key !== " " || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.type !== "keyup") return
+    if (video.paused) video.play().catch(() => video.focus())
+    else video.pause()
+  }
+  const player = video.closest("figure")
+  player.addEventListener("keydown", handlePlaybackKey, true)
+  player.addEventListener("keyup", handlePlaybackKey, true)
+  video.addEventListener("blur", () => { directFocus = false })
+  video.addEventListener("pointerdown", () => { directFocus = false })
+  link.addEventListener("click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    directFocus = true
+    if (location.hash !== link.hash) history.pushState(history.state, "", link.hash)
+    video.scrollIntoView({ block: "center" })
+    video.focus({ preventScroll: true })
+    video.play().catch(() => video.focus())
+  })
+})
+
+function setupSearch(search) {
+  const field = search.querySelector("input")
+  const status = search.querySelector("[role=status]")
+  const directory = document.getElementById("directory")
+  const empty = directory.querySelector(".no-guides")
+  const groups = Array.from(directory.querySelectorAll(".guide-group"))
+  const guides = Array.from(directory.querySelectorAll("li"), item => ({
+    item,
+    text: (item.textContent + " " + item.dataset.terms).toLowerCase()
+  }))
+
+  function filter() {
+    const query = field.value.toLowerCase()
+      .replace(/\$?demarkus-(memory|knowledge):/g, "")
+      .replace(/[\/`]/g, " ").trim()
+    const words = query.split(/\s+/)
+    let count = 0
+    for (const {item, text} of guides) {
+      item.hidden = !words.every(word => text.includes(word))
+      if (!item.hidden) count++
+    }
+    for (const group of groups) group.hidden = !group.querySelector("li:not([hidden])")
+    empty.hidden = count > 0
+    status.textContent = query ? count + (count === 1 ? " result" : " results") : ""
+  }
+
+  search.hidden = false
+  if (navigator.platform.startsWith("Mac")) search.querySelector("kbd").textContent = "⌘ K"
+  document.addEventListener("keydown", event => {
+    if (event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      event.preventDefault()
+      field.focus()
+      field.select()
+    }
+  })
+  field.addEventListener("input", filter)
+  field.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) {
+      directory.querySelector("li:not([hidden]) a")?.focus()
+    }
+  })
+  empty.querySelector("button").addEventListener("click", () => {
+    field.value = ""
+    filter()
+    field.focus()
+  })
+  window.addEventListener("pageshow", filter)
+  filter()
+}
+
+document.querySelectorAll(".find-guide").forEach(setupSearch)

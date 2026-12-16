@@ -1,12 +1,18 @@
 ---
-layout: default
+layout: guide
 title: "From a soul to a knowledge system"
 description: How we went from sharing a server with a teammate to signing in with a work account.
 date: 2026-06-03
 permalink: /blog/from-a-soul-to-a-knowledge-system/
+anchor: from-a-soul-to-a-knowledge-system
+heading: From a soul to a
+accent: knowledge system
+art: knowledge
+next_text: Explore team knowledge
+next_url: /knowledge/
+intro: >-
+  We started with one developer’s notebook. Here’s what changed when a second person needed to read it, and then a whole team.
 ---
-
-# From a soul to a knowledge system
 
 > **October 2026 update.** This post describes the first deployment.
 > For today’s setup, see the [knowledge base guide](/knowledge/) and

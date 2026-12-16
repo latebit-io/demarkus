@@ -1,25 +1,22 @@
 ---
-layout: default
+layout: product
 title: The knowledge graph
 description: Follow the links between a bug fix, the decision behind it, and the notes that depend on it. Explore the graph from a browser, terminal, or agent.
 permalink: /graph/
+art: graph
+anchor: the-knowledge-graph
+kicker: Knowledge graph
+headline: Trace a change
+accent: back to its source.
+intro: A bug report links to a fix. The fix links to a design decision. Demarkus maps those connections so you and your agent can follow the reasoning all the way back.
+action: Explore the map
+action_url: "#project-map"
+action_icon: arrow
+more: How links work
+more_url: "#how-links-are-tracked"
+next_text: Read the notes in the library
+next_url: /library/
 ---
-
-# The knowledge graph
-
-The graph is a map of your notes. Each dot is a document. A line between
-two dots means the documents are connected.
-
-Say a bug report links to a fix, and the fix links to a design decision.
-You can follow those links to find out why the code works the way it does.
-Your agent can follow them too, reading just the sections it needs.
-
-<figure class="shot">
-  <a href="/demarkus-soul-graph.svg">
-    <img src="/demarkus-soul-graph.svg" width="3200" height="2100" alt="Open the map of 261 documents and 840 links in the Demarkus project" />
-  </a>
-  <figcaption>A snapshot of our agent’s project notes. Open the map to zoom in and read the labels.</figcaption>
-</figure>
 
 ## Explore the graph
 {: #see-it }

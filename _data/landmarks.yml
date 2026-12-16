@@ -1,0 +1,25 @@
+- id: index
+  name: Project index
+  path: /index.md
+  detail: The starting point for our agent. It links to design decisions, open questions, and the work we’ve planned.
+- id: roadmap
+  name: Roadmap
+  path: /roadmap.md
+  detail: The most cited note in this snapshot. Follow the links back to see which plans refer to the roadmap.
+- id: architecture
+  name: Architecture
+  path: /architecture.md
+  detail: How the parts of Demarkus fit together. The links here lead to notes that explain individual design choices.
+- id: journal
+  name: Journal
+  path: /journal/index.md
+  live_path: /journal/
+  detail: An index of daily entries. Each link opens a record of what changed, what we learned, or where we left off.
+- id: debugging
+  name: Debugging
+  path: /debugging.md
+  detail: A record of fixes we’d like to find again. The incoming links show where other notes refer back to those lessons.
+- id: plugin
+  name: Claude Code
+  path: /plans/claude-code-plugin.md
+  detail: The plan for the Claude Code plugin. Other notes refer to it 25 times, even though it has no links of its own in this snapshot.

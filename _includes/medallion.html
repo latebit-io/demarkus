@@ -1,0 +1,102 @@
+<svg class="medallion" viewBox="0 0 336 218" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <defs>
+    {% include art/ink.html %}
+    {% include art/materials.html %}
+  </defs>
+  <g transform="translate(168 109)">
+    <ellipse rx="166" ry="102" fill="url(#aurora)"/>
+    <ellipse rx="161" ry="94" fill="url(#pixel-grid)" opacity=".3"/>
+    <ellipse rx="149" ry="54" transform="rotate(-19)" stroke="#aad69e" opacity=".68"/>
+    <ellipse rx="148" ry="53" transform="rotate(27)" stroke="#70b686" stroke-dasharray="1 5"/>
+    <circle r="97" stroke="#85b285" stroke-dasharray="1 6"/>
+    <circle r="85" stroke="url(#silver)" stroke-width="1.35" fill="url(#leaf)"/>
+    <circle r="80" stroke="#9ec299" fill="url(#pool)"/>
+    <circle r="74" stroke="#8db189" stroke-dasharray="1 5"/>
+    <circle r="67" fill="url(#scan-lines)" stroke="#6d9a72" opacity=".76"/>
+    <use href="#star-light" x="60" y="-60"/>
+    <use href="#spark" x="-60" y="60"/>
+    <use href="#glint" transform="translate(-110 -48) scale(.72)"/>
+    <use href="#glint" transform="translate(118 58) scale(.78)"/>
+    <use href="#hub" transform="translate(-134 53) scale(.68)"/>
+    <use href="#spark" x="141" y="-43"/>
+    <use href="#cross" x="126" y="-8"/>
+    <use href="#cross" x="-142" y="7"/>
+    <g fill="url(#jade)" stroke="url(#rim)" stroke-width="3">
+      {% case include.symbol %}
+      {% when 'robot' %}
+        <path d="M0-40V-24M-39-8H-45V14H-39M39-8H45V14H39"/>
+        <circle cy="-42" r="5" fill="url(#rim)"/>
+        <rect x="-38" y="-24" width="76" height="59" rx="14"/>
+        <rect x="-28" y="-14" width="56" height="28" rx="9" fill="#15291c"/>
+        <path d="M-13-5V4M13-5V4M-9 24H9" stroke="#dcf5cb" stroke-width="5"/>
+      {% when 'magnifier' %}
+        <path d="M12 20L35 43Q46 45 43 35L20 12Z"/>
+        <circle cx="-9" cy="-9" r="32"/>
+        <circle cx="-9" cy="-9" r="25" fill="url(#pool)" stroke-width="1.5"/>
+        <use href="#glint" x="-9" y="-9" stroke="none"/>
+      {% when 'tools' %}
+        <path d="M-32-16V-28L0-43L32-28V-16M0 0V20M-30 20V30L0 46L30 30V20" fill="none"/>
+        <rect x="-44" y="-17" width="88" height="37" rx="7"/>
+        <path d="M-33-6L-24 2L-33 10M-16 10H-4M14-6H29V9H14Z" fill="none"/>
+      {% when 'refresh' %}
+        <path d="M36-12A38 38 0 0 0-37-6M-36 12A38 38 0 0 0 37 6M16-12H36V-32M-16 12H-36V32" fill="none" stroke-width="4.5"/>
+        <use href="#glint" stroke="none"/>
+      {% when 'link' %}
+        <path d="M-15-4L15-34C35-53 54-28 37-11L20 6M15 4L-15 34C-35 53-54 28-37 11L-20-6M-14 14L14-14" fill="none" stroke-width="6"/>
+      {% when 'shield' %}
+        <path d="M0-44L36-30V-6Q36 27 0 45Q-36 27-36-6V-30Z"/>
+        <path d="M0-34L27-24V-5Q27 19 0 34Q-27 19-27-5V-24Z" fill="url(#pool)" stroke-width="1.5"/>
+        <path d="M-13-2L-3 9L15-11" fill="none" stroke-width="5"/>
+      {% when 'stack' %}
+        <path d="M-43 16L0 38L43 16V26L0 48L-43 26Z"/>
+        <path d="M-43-2L0 20L43-2V8L0 30L-43 8Z"/>
+        <path d="M-43-20L0-42L43-20V-10L0 12L-43-10Z"/>
+        <path d="M-43-20L0 2L43-20M0 2V12M0 20V30M0 38V47" fill="none"/>
+        <use href="#glint" transform="translate(0 -20) scale(.8 .58)" stroke="none"/>
+      {% when 'windows' %}
+        <path d="M-38-29L-6-33V-4H-38ZM3-34L39-39V-4H3ZM-38 4H-6V33L-38 29ZM3 4H39V39L3 34Z"/>
+      {% when 'terminal' %}
+        <rect x="-44" y="-33" width="88" height="66" rx="7"/>
+        <path d="M-44-16H44M-33-24H-31M-23-24H-21M-13-24H-11" stroke="#aacc96"/>
+        <path d="M-22-3L-10 8L-22 19M0 19H19" stroke-width="4.5" fill="none"/>
+      {% when 'laptop' %}
+        <rect x="-39" y="-34" width="78" height="57" rx="5"/>
+        <path d="M-39 22L-48 31Q-48 36-41 36H41Q48 36 48 31L39 22Z"/>
+        <path d="M-9 27H9" stroke="#c3dbac"/>
+        <use href="#glint" transform="translate(0 -5) scale(1.3)" stroke="none"/>
+      {% when 'box' %}
+        <path d="M0-46L40-23V23L0 46L-40 23V-23Z"/>
+        <path d="M-40-23L0 0L40-23M0 0V46M-19-35L21-12V7M-29 12L-17 19" fill="none"/>
+      {% when 'book' %}
+        <path d="M-46-27Q-17-28 0-13Q17-28 46-27V26Q17 23 0 38Q-17 23-46 26Z"/>
+        <path d="M-38-36Q-15-35 0-21Q15-35 38-36V17Q15 17 0 31Q-15 17-38 17ZM0-21V31"/>
+        <path d="M-28-19L-11-13M-28-7L-11-1M28-19L11-13M28-7L11-1" stroke="#cde4ae" stroke-width="2"/>
+      {% when 'signpost' %}
+        <path d="M-5-45H5V43H-5Z"/>
+        <path d="M-34-36H29L43-24L29-12H-34ZM34-1H-29L-43 11L-29 23H34Z"/>
+        <path d="M-18-24H20M-20 11H18" stroke="#d7eac6"/>
+      {% when 'team' %}
+        <circle cx="-26" cy="-15" r="11"/>
+        <circle cx="26" cy="-15" r="11"/>
+        <path d="M-46 23Q-45-1-26 0Q-11-1-7 23ZM46 23Q45-1 26 0Q11-1 7 23Z"/>
+        <circle cy="-22" r="15"/>
+        <path d="M-24 32Q-24 3 0 3Q24 3 24 32Z" fill="url(#pool)"/>
+      {% when 'globe' %}
+        <circle r="43"/>
+        <ellipse rx="19" ry="43"/>
+        <path d="M-43 0H43M-37-22Q0-15 37-22M-37 22Q0 15 37 22" stroke-width="2" fill="none"/>
+        <use href="#spark" x="-18" y="0" stroke="none"/>
+        <use href="#spark" x="17" y="-19" stroke="none"/>
+      {% when 'pen' %}
+        <path d="M-41 42L-29 0L-3-13L13 3L0 29Z"/>
+        <path d="M-9-19L32-42L43-31L19 9Z"/>
+        <path d="M-41 42L-15 15" stroke="#e7f4d4"/>
+        <circle cx="-12" cy="12" r="5" fill="url(#rim)"/>
+      {% when 'keyboard' %}
+        <rect x="-48" y="-29" width="96" height="58" rx="6"/>
+        <path d="M-37-15H37M-37-3H37M-37 9H37" stroke-dasharray="3 11" stroke-width="4.5" stroke="#d4efbf"/>
+        <path d="M-17 19H17" stroke-width="4" stroke="#d4efbf"/>
+      {% endcase %}
+    </g>
+  </g>
+</svg>

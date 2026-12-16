@@ -1,14 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Install with Docker
 description: Run a Demarkus server in Docker, keep notes on the host, and configure TLS and access tokens with Docker Compose.
 permalink: /install/docker/
+anchor: install-with-docker
+heading: Install with
+accent: Docker
+symbol: box
+intro: >-
+  Run the server in a container and keep your notes on the host. The image supports `linux/amd64`, `linux/arm64`, and `linux/arm/v7`.
 ---
-
-# Install with Docker
-
-Use Docker to run a Demarkus server and keep your notes on the host. The
-server image supports `linux/amd64`, `linux/arm64`, and `linux/arm/v7`.
 
 ```
 ghcr.io/latebit-io/demarkus-server:latest

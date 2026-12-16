@@ -1,15 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Team server
 description: Share a Demarkus server on your network and give each teammate permission to change the notes they maintain.
 permalink: /scenarios/team/
+anchor: team-server
+heading: Team
+accent: server
+symbol: team
+intro: >-
+  On a private network, a team can share one server. Anyone who can reach it can read notes unless you restrict a path. Give each writer a token for the folders they maintain.
 ---
-
-# Team server
-
-A single server works well for a team on a private network. Anyone who
-can reach the server can read the notes unless you restrict a path.
-Give each writer a token for the folders they maintain.
 
 For separate team spaces, single sign-on, and shared publishing rules,
 [host a team knowledge base](/install/stack/).

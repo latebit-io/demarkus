@@ -1,0 +1,6 @@
+{% if page.next_text %}
+  <aside class="next-reading">
+    <p class="eyebrow">{% include icon.html name="star" %} {{ page.next_eyebrow | default: 'Keep exploring' }}</p>
+    <a href="{{ page.next_url | relative_url }}">{{ page.next_text }} {% include icon.html name="arrow" %}</a>
+  </aside>
+{% endif %}

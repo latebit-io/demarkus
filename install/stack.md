@@ -1,16 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Host a team knowledge base
 description: Set up team spaces, single sign-on, agent access, and the library on Kubernetes using the Demarkus Helm chart.
 permalink: /install/stack/
+anchor: install-a-knowledge-system
+heading: Host a team
+accent: knowledge base
+symbol: stack
+intro: >-
+  Give each team its own space and let people sign in with a work account. The `demarkus-knowledge-system` Helm chart also lets you set up agent access and the [library](/library/) in one file.
 ---
-
-# Host a team knowledge base
-{: #install-a-knowledge-system }
-
-Use the `demarkus-knowledge-system` Helm chart to give teams their own
-spaces and let everyone sign in with a work account. You can configure
-access for agents and turn on the [library](/library/) in the same file.
 
 ## What the chart installs
 {: #what-runs }

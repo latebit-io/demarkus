@@ -1,15 +1,15 @@
 ---
-layout: default
+layout: guide
 title: Install on Linux
 description: Install the Demarkus server and client on Linux. Set up certificates, run the systemd service, or serve a read-only collection of notes.
 permalink: /install/linux/
+anchor: install-on-linux
+heading: Install on
+accent: Linux
+symbol: terminal
+intro: >-
+  Run a server on Linux or use the command-line tools to work with notes. For local agent memory, [install the plugin](/install/#memory-for-your-agent). It sets up the server for you.
 ---
-
-# Install on Linux
-
-Use this guide to host notes on Linux or work from the command line.
-For local agent memory, [install the plugin](/install/#memory-for-your-agent)
-and it will set up the server for you.
 
 ## Install the server and client
 {: #quick-install-server--client }

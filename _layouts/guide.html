@@ -1,0 +1,34 @@
+---
+layout: default
+---
+<header class="guide-head">
+  <div>
+    <p class="eyebrow trail">
+      {% include icon.html name="star" %}
+      {% if page.date %}
+        <a href="{{ '/blog/' | relative_url }}">Blog</a> / {{ page.date | date: "%B %-d, %Y" }}
+      {% else %}
+        <a href="{{ '/reference/' | relative_url }}">Docs</a>
+        {% if page.url contains '/install/' %}
+          / <a href="{{ '/install/' | relative_url }}">Install</a>
+        {% elsif page.url contains '/scenarios/' and page.url != '/scenarios/' %}
+          / <a href="{{ '/scenarios/' | relative_url }}">Self-hosting</a>
+        {% elsif page.section %}
+          / {{ page.section }}
+        {% endif %}
+      {% endif %}
+    </p>
+    <h1 id="{{ page.anchor }}">{{ page.heading }} <em>{{ page.accent }}</em></h1>
+    <div class="lead">{{ page.intro | markdownify }}</div>
+  </div>
+  {% if page.date %}
+    {% include illustration.html art=page.art %}
+  {% else %}
+    {% include medallion.html symbol=page.symbol %}
+  {% endif %}
+</header>
+<div class="document{% if page.date %} essay{% endif %}">
+  <article class="prose">{{ content }}</article>
+  {% include contents.html %}
+</div>
+{% if page.date %}{% include next.html %}{% endif %}

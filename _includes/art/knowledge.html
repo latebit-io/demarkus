@@ -1,0 +1,71 @@
+<defs>
+  <path id="cover" d="M119 234L348 161Q358 158 366 161L535 225Q545 229 534 234L311 315Q304 318 296 315L119 245Q106 239 119 234Z"/>
+  <g id="volume">
+    <use href="#cover" y="42" fill="url(#glass)" stroke="url(#silver)" stroke-width="2"/>
+    <path d="M291 305L530 225C525 240 525 257 530 275L299 358Z" fill="url(#page-edge)" stroke="#a7c799" stroke-width="1.5"/>
+    <path d="M306 319L526 239M306 326L526 246M306 342L526 262M306 348L527 268" stroke="#acc89f" opacity=".65"/>
+    <path d="M323 324L476 269M358 319L514 262M442 273L490 256M355 323L453 288M393 321L430 308" stroke="#d8e8bd" opacity=".7"/>
+    <path d="M119 237Q97 262 119 287L296 357Q303 360 311 357Q293 341 311 315L126 234Z" fill="url(#leaf)" stroke="url(#rim)" stroke-width="2"/>
+    <path d="M141 251Q125 269 141 293M148 254Q132 272 148 296M268 302Q252 320 268 344M275 304Q259 322 275 346" stroke="url(#rim)" stroke-width="3"/>
+    <path d="M160 267L246 301M157 286L243 320" stroke="#d5dfac" opacity=".78"/>
+    <path d="M172 282L194 291M206 296L231 306" stroke="#e3e8b2" stroke-width="3"/>
+    <use href="#cover" fill="url(#jade)" stroke="url(#rim)" stroke-width="2.2"/>
+    <path d="M145 247L378 169M151 249L384 171" stroke="#afdb9e" stroke-width="1.5"/>
+    <path d="M171 249L388 177L521 229L306 306Z" stroke="url(#silver)" stroke-width="1.5"/>
+  </g>
+  <g id="reader">
+    <circle r="66" fill="url(#lumen)" opacity=".41"/>
+    <circle r="46" stroke="#c3ebb7" stroke-dasharray="1 4"/>
+    <circle r="39" stroke="url(#rim)" stroke-width="2" fill="url(#pool)"/>
+    <circle r="34" stroke="#6b946f"/>
+    <circle cy="-10" r="10" fill="url(#silver)"/>
+    <path d="M-20 17C-20-1 20-1 20 17Q0 31-20 17Z" fill="url(#silver)"/>
+  </g>
+  <path id="thought-a" d="M152 143L238 78H330"/>
+  <path id="thought-b" d="M330 78H424L514 143"/>
+  <path id="thought-c" d="M514 143V192L404 230H346"/>
+  <path id="thought-d" d="M346 230H254L152 188V143"/>
+</defs>
+<use href="#orbit-dust" class="constellation"/>
+<ellipse cx="330" cy="286" rx="290" ry="124" transform="rotate(-21 330 286)" stroke="#9bce9e" stroke-dasharray="1 7"/>
+<ellipse cx="330" cy="286" rx="292" ry="118" transform="rotate(19 330 286)" stroke="#86c38d" opacity=".34"/>
+<ellipse cx="330" cy="449" rx="248" ry="52" fill="url(#aurora)"/>
+<path d="M80 208Q324-119 585 207M211 155Q323 14 451 162" stroke="#99d6a3" stroke-dasharray="1 6"/>
+<use href="#star-light" x="212" y="51"/>
+<use href="#star-light" x="561" y="386"/>
+<use href="#volume" x="9" y="110"/>
+<use href="#volume" x="-7" y="55"/>
+<path d="M429 337L428 377L440 364L452 370L450 329Z" fill="url(#silver)" stroke="#bce8b2"/>
+<use href="#volume"/>
+<path d="M371 312L370 360L382 347L394 352L392 305Z" fill="url(#glass)" stroke="url(#rim)" stroke-width="1.5"/>
+<ellipse cx="346" cy="230" rx="63" ry="28" stroke="url(#silver)" stroke-width="1.5" fill="url(#pool)"/>
+<ellipse cx="346" cy="230" rx="51" ry="22" stroke="#a5d795" stroke-dasharray="1 5"/>
+<path d="M302 100L325 231H365L359 99Z" fill="url(#ray)" opacity=".65"/>
+<path d="M330 82L346 230" stroke="#bbeba5" stroke-width="1.6" stroke-dasharray="2 6"/>
+<g stroke="url(#silver)" stroke-width="1.8">
+  <use href="#thought-a"/>
+  <use href="#thought-b"/>
+  <use href="#thought-c"/>
+  <use href="#thought-d"/>
+</g>
+<g class="signals" stroke="#fffde2" stroke-width="3.5">
+  <use href="#thought-a" style="--at:0s"/>
+  <use href="#thought-b" style="--at:1.75s"/>
+  <use href="#thought-c" style="--at:3.5s"/>
+  <use href="#thought-d" style="--at:5s"/>
+</g>
+<g class="echoes" stroke="#ebfcd5" stroke-width="1.5">
+  <circle cx="238" cy="78" r="10" style="--at:1s"/>
+  <circle cx="424" cy="78" r="10" style="--at:2.6s"/>
+</g>
+<use href="#hub" x="238" y="78"/>
+<use href="#hub" x="424" y="78"/>
+<use href="#reader" x="152" y="143"/>
+<use href="#reader" x="514" y="143"/>
+<use href="#reader" transform="translate(330 78) scale(1.24)"/>
+<use href="#spark" x="152" y="188"/>
+<use href="#spark" x="514" y="192"/>
+<use href="#star-light" class="flare" transform="translate(346 230) scale(1.4)"/>
+<use href="#star-light" x="119" y="238"/>
+<use href="#spark" x="535" y="230"/>
+<use href="#star-light" class="flare" x="309" y="358"/>

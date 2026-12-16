@@ -1,28 +1,35 @@
 ---
-layout: default
+layout: product
 title: Agent memory
 description: See how Demarkus saves decisions and fixes as project notes your agent can find in a new chat, even when you switch agents.
 permalink: /memory/
 redirect_from:
   - /soul/
   - /scenarios/agent-memory/
+art: memory
+anchor: memory
+kicker: Agent memory
+headline: Pick up where
+accent: you left off.
+intro: Demarkus saves project decisions and bug fixes as Markdown notes on your computer. Even if you switch agents, you can ask what changed and why.
+action: Install memory
+action_url: /install/#memory-for-your-agent
+action_icon: arrow
+recording: memory
+story_label: Memory in action
+story_id: payment-retries
+story_heading: One fix, two conversations
+story: |
+  Your agent fixes a bug that charged a customer twice. The next day, you’re working on refunds. Could the same thing happen there?
+
+  In a fresh chat, your agent finds the original fix and uses it to prevent a second refund.
+story_link: Try it in two chats
+story_url: /install/#try-it-in-two-sessions
+video_title: Claude Code recalls a payment fix
+caption: Watch Claude Code save the fix and find it again in a new chat. Playback is sped up.
+next_text: Share a decision with your team
+next_url: /knowledge/
 ---
-
-# Agent memory
-{: #memory }
-
-Start a new chat and ask “Why did we change the way we handle refunds?”
-With Demarkus, your agent can find the note it saved when you made that
-decision and show you the original reasoning.
-
-The memory plugin saves decisions, fixes, and progress as Markdown notes on
-your computer. You can switch between supported agents on the same computer
-and keep using the same notes. In Demarkus, we call that collection a
-**soul**. That’s where the `/soul-` commands get their name.
-
-<div id="demo">
-  {% include demo.html name="memory" title="Claude Code recalls a payment fix" description="Claude Code saves a fix for a double charge. In a new chat about refunds, it finds the fix and applies the same rule. We’ve sped up the recording." %}
-</div>
 
 ## Set up memory
 {: #install }
@@ -31,9 +38,8 @@ and keep using the same notes. In Demarkus, we call that collection a
 up a local server and an access token for you. All the plugins use the same
 folder, `~/.demarkus`.
 
-[Try it in two chats](/install/#try-it-in-two-sessions). Ask your agent to
-remember a decision, then open a new chat in the same project and ask why
-you made it.
+Your collection of notes is called a **soul**. That’s where commands like
+`/soul-context` and `/soul-journal` get their names.
 
 **Using Claude Cowork?** You can save and find notes there. Cowork runs
 plugin hooks in a sandbox, so automatic reminders and the checks those hooks

@@ -1,0 +1,26 @@
+<section class="feature-band library-row image-first" aria-labelledby="read">
+  <div class="library-text">
+    <p class="eyebrow">01 / Search</p>
+    <h2 id="read">Find the right note</h2>
+    <p>Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to search titles, tags, and the text of a note. Each result shows its status so you can tell a draft from a decision your team has accepted.</p>
+  </div>
+  {% include library-preview.html image="catalog" alt="Search results for “broker” with the path and status of each matching note" %}
+</section>
+<section class="feature-band library-row" aria-labelledby="see-the-graph">
+  <div class="library-text">
+    <p class="eyebrow">02 / Map</p>
+    <h2 id="see-the-graph">See how notes connect</h2>
+    <p>The library floor shows every space you can visit. Open a space to see its folders on a map. Larger folders hold more notes.</p>
+    <p>Switch to the canvas to follow the <a href="{{ '/graph/' | relative_url }}">links between notes</a>.</p>
+  </div>
+  {% include library-preview.html image="graph" alt="A map of the project with clusters of plans, journal entries, and design decisions" %}
+</section>
+<section class="feature-band library-row image-first" aria-labelledby="ask">
+  <div class="library-text">
+    <p class="eyebrow">03 / Ask</p>
+    <h2 id="ask">Check the source</h2>
+    <p>Try asking “How does a private note become a team decision?” The library’s agent searches the notes you can read and cites its sources. Select a citation to open the passage beside the answer.</p>
+    <p>Questions are off by default. To turn them on, connect an OpenAI-compatible model using <code>LLM_API_KEY</code>, <code>LLM_BASE_URL</code>, and <code>LLM_MODEL</code>.</p>
+  </div>
+  {% include library-preview.html image="librarian" alt="The library’s answer about sharing a note with the architecture document open beside it" %}
+</section>

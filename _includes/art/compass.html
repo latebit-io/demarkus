@@ -1,0 +1,55 @@
+<defs>
+  <g id="rose">
+    <path d="M-19-19L0-98L19-19L0 0Z" fill="url(#leaf)" stroke="#bfdfa7" stroke-width="1.5"/>
+    <path d="M0-98V0L19-19Z" fill="#9aca97"/>
+  </g>
+  <path id="west-orbit" d="M330 418C120 417 32 329 81 251"/>
+  <path id="east-orbit" d="M330 100C492 95 595 154 579 245"/>
+</defs>
+<use href="#orbit-dust" class="constellation"/>
+<ellipse cx="330" cy="249" rx="301" ry="149" transform="rotate(-21 330 249)" stroke="#90bf93" stroke-dasharray="2 7"/>
+<ellipse cx="330" cy="255" rx="286" ry="138" transform="rotate(29 330 255)" stroke="#a0ce99" opacity=".48"/>
+<g stroke="#97c797" stroke-width="1.2">
+  <use href="#west-orbit"/>
+  <use href="#east-orbit"/>
+</g>
+<g class="signals" stroke="#f8fddb" stroke-width="3.7">
+  <use href="#east-orbit" style="--at:0s"/>
+  <use href="#west-orbit" style="--at:3.5s"/>
+</g>
+<use href="#hub" x="81" y="251"/>
+<use href="#hub" x="579" y="245"/>
+<ellipse cx="330" cy="462" rx="205" ry="37" fill="url(#aurora)"/>
+<g transform="translate(330 267) rotate(14) scale(1.31)">
+  <circle cy="-160" r="21" stroke="url(#silver)" stroke-width="7"/>
+  <rect x="-13" y="-154" width="26" height="20" rx="5" fill="url(#glass)" stroke="url(#rim)" stroke-width="2"/>
+  {% include art/dial.html %}
+  <circle r="73" fill="url(#pool)" stroke="url(#silver)"/>
+  <g opacity=".82">
+    <use href="#rose"/>
+    <use href="#rose" transform="rotate(90)"/>
+    <use href="#rose" transform="rotate(180)"/>
+    <use href="#rose" transform="rotate(270)"/>
+  </g>
+  <g transform="rotate(45) scale(.62)" opacity=".75">
+    <use href="#rose"/>
+    <use href="#rose" transform="rotate(90)"/>
+    <use href="#rose" transform="rotate(180)"/>
+    <use href="#rose" transform="rotate(270)"/>
+  </g>
+  <g class="compass-motion">
+    <g transform="rotate(26)">
+      <path d="M-19 0L0-117L19 0L0 117Z" fill="url(#jade)" stroke="url(#rim)" stroke-width="2"/>
+      <path d="M0 0V-117L19 0Z" fill="#fbf6d3"/>
+      <path d="M0 0H-19L0-117Z" fill="#a6d7a6"/>
+      <path d="M0 0H-19L0 117Z" fill="#5b996d"/>
+      <use href="#star-light" y="-117" class="flare"/>
+    </g>
+  </g>
+  <circle r="21" fill="url(#pool)" stroke="url(#rim)" stroke-width="2"/>
+  <use href="#glint"/>
+</g>
+<use href="#star-light" x="166" y="144"/>
+<use href="#star-light" x="513" y="374"/>
+<use href="#spark" x="138" y="291"/>
+<use href="#spark" x="448" y="436"/>

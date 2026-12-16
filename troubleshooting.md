@@ -1,16 +1,17 @@
 ---
-layout: default
+layout: guide
 title: Troubleshooting
 description: Fix missing memory tools, sign-in problems, installation errors, failed connections, and notes that won’t save.
 permalink: /troubleshooting/
 nav: docs
+anchor: troubleshooting
+heading: Troubleshooting
+accent: Demarkus
+section: Maintenance
+symbol: magnifier
+intro: >-
+  Can’t find your notes? Run `/soul-status` or, in Codex, `$demarkus-memory:soul-status`. You’ll see which memory your project uses and what to check next.
 ---
-
-# Troubleshooting
-
-If your agent can’t find its notes, start with `/soul-status`. In Codex,
-run `$demarkus-memory:soul-status`. The result shows which memory your
-project uses and what to check next.
 
 ## Agent plugins
 {: #plugin-issues }

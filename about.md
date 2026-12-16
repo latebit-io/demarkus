@@ -1,16 +1,17 @@
 ---
-layout: default
+layout: guide
 title: The Mark Protocol
 description: How Demarkus stores Markdown, keeps each version of a note, and lets agents and people read it using a mark:// address.
 permalink: /about/
 nav: docs
+anchor: the-mark-protocol
+heading: The Mark
+accent: Protocol
+section: Reference
+symbol: link
+intro: >-
+  Every note has an address like `mark://soul.demarkus.io/index.md`. The Mark Protocol lets your agent, the library, and the command-line tools use that address to read and update the same note.
 ---
-
-# The Mark Protocol
-
-Every Demarkus note has an address like `mark://soul.demarkus.io/index.md`.
-The Mark Protocol is how your agent, the library, and the command-line
-tools use that address to read and update the same note.
 
 Each save creates a new version linked to the previous one by a hash.
 You can look back at earlier versions unless someone has explicitly
