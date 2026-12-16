@@ -1,6 +1,6 @@
 {
   "name": "demarkus-knowledge",
-  "version": "0.5.289",
+  "version": "0.5.290",
   "description": "Consult a shared demarkus catalog and curate team knowledge through an OAuth broker.",
   "author": {
     "name": "latebit",
