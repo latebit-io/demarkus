@@ -1,37 +1,41 @@
 ---
 layout: default
-title: Docs
+title: Documentation
 permalink: /reference/
-description: Install the Demarkus plugins, try a first memory, share notes with your team, or run your own server.
+description: Set up memory for your AI agent, find a note in a new chat, share it with your team, or host Demarkus yourself.
 ---
 
-# Docs
+# Documentation
+{: #docs }
 
-Start with the [memory plugin for your agent](/install/#memory-for-your-agent).
-[Try it in two sessions](/install/#try-it-in-two-sessions), then
-[join a knowledge base](/knowledge/#join) when you want to work with your team.
+New to Demarkus? [Install the memory plugin](/install/#memory-for-your-agent)
+and [try it in two chats](/install/#try-it-in-two-sessions). If your team
+already has a knowledge base, [connect your agent](/knowledge/#join) to
+search it.
 
-## Use
+## Work with notes
+{: #use }
 
-- [Memory](/memory/) records project decisions, fixes, and progress between sessions.
-- [Knowledge](/knowledge/) lets your team review, publish, and search shared notes.
-- [The graph](/graph/) connects related notes and shows how decisions changed.
-- [The library](/library/) opens those same notes in a browser.
+- [Remember a fix or decision across chats](/memory/)
+- [Review a note and share it with your team](/knowledge/)
+- [Follow the links between notes on a map](/graph/)
+- [Read and edit notes in your browser](/library/)
 
-## Run
+## Set up and maintain Demarkus
+{: #run }
 
-- [Install plugins, the CLI, or a server](/install/)
-- [Ask an agent to set up a server](/agent-install/)
-- [Host a personal wiki, team server, or public hub](/scenarios/)
-- [Deploy a knowledge system on Kubernetes](/install/stack/)
-- [Upgrade or uninstall](/upgrade/)
-- [Troubleshoot an installation](/troubleshooting/)
-- [Review the security model](/security/)
+- [Install the plugins, command-line tools, or server](/install/)
+- [Ask your agent to set up a server](/agent-install/)
+- [Host a personal wiki, team server, or public site](/scenarios/)
+- [Run a team knowledge base on Kubernetes](/install/stack/)
+- [Update or uninstall Demarkus](/upgrade/)
+- [Fix setup and connection problems](/troubleshooting/)
+- [Control who can read and change notes](/security/)
 
 ## Reference
 
 - [Markdown, metadata, and the Open Knowledge Format](/reference/markdown/)
 - [Terminal keyboard shortcuts](/reference/tui-keybindings/)
-- [Agent plugins, browsers, and command-line tools](/ecosystem/)
+- [Supported agents, browsers, and tools](/ecosystem/)
 - [How the Mark Protocol works](/about/)
-- [Protocol specification](https://github.com/latebit-io/demarkus/blob/main/docs/SPEC.md)
+- [Full protocol specification](https://github.com/latebit-io/demarkus/blob/main/docs/SPEC.md)

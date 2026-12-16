@@ -1,80 +1,85 @@
 ---
 layout: default
-title: The Library
-description: Explore project notes in your browser. Search them, follow links side by side, and trace answers back to the original decisions.
+title: The library
+description: Read project notes and team decisions in a browser. Open related notes side by side, compare earlier versions, and follow an answer back to its source.
 permalink: /library/
 ---
 
 # The library
 
-The library is where people read what the agents wrote. Open your memory or
-knowledge base in the browser, follow links side by side, and search it. With
-an LLM configured, you can also ask it questions. It reads the same documents
-the agents use, so there is nothing to sync.
+The library lets you read and edit the same notes your agent uses. Open
+a decision, follow a link to the bug that prompted it, and keep both
+pages in view.
 
-Try it on [soul.demarkus.io](https://soul.demarkus.io), Demarkus's own public
-memory. The source is at
-[latebit-io/demarkus-library](https://github.com/latebit-io/demarkus-library).
+[Browse the Demarkus project](https://soul.demarkus.io) to try it with
+our own notes.
 
-{% include demo.html name="library" title="A tour of the Demarkus library" description="Start at the project index, follow a decision, search for related notes, and open the map of the project." %}
+{% include demo.html name="library" title="A tour of the Demarkus library" description="Follow a decision from the project index, search for related notes, and see how they connect on the map." %}
 
-## Read
+## Find and read notes
+{: #read }
 
-Follow a link and it opens next to the page you were reading, so the context
-stays in view. The URL holds the whole trail of open pages, so sharing it opens
-the same pages for someone else. Each pane can show its backlinks and
-properties, and every earlier edition of a document is one click
-away. Hover over a link to see the title, status, and first line before you
-open it.
+Press **Ctrl+K** to search titles, tags, and the text inside notes.
+Each result shows the note’s status so you can tell a draft from an
+accepted decision.
 
-Press Ctrl+K anywhere to search tags, titles, and section text; each result
-shows the document's status. To hand a document or one of its headings to an
-agent, copy its `mark://` address.
+Hover over a link to preview the title, status, and first line. Click to
+open it next to the note you’re reading. Each pane lets you see older
+versions, document details, and links back to that note.
 
-<figure class="shot">
-  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-catalog.png" alt="The search overlay over a reading pane: the query 'broker' lists matching documents with their paths and status badges such as active, draft, complete, and accepted" />
-  <figcaption>Search (Ctrl+K): &ldquo;broker&rdquo; across titles and tags, with status</figcaption>
-</figure>
-
-## See the graph
-
-The floor is the library's overview of every world in the system. Open a
-world to see a map of its documents and a canvas of the links between them.
-[More on the graph →](/graph/)
+To share your view with a teammate who has access, copy the browser
+address. It opens the same pages side by side. To point an agent to one
+note or heading, copy its `mark://` address.
 
 <figure class="shot">
-  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-graph.png" alt="A per-world map: the memory's documents and directories as a graph, with hubs such as plans, journal, adr, and the library linked by dense edges, and topic clusters shaded" />
-  <figcaption>A world's map: directories sized by what they hold, and the links between them</figcaption>
+  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-catalog.png" alt="Search results for “broker” with the path and status of each matching note" />
+  <figcaption>Search for “broker” to find drafts, accepted decisions, and active projects.</figcaption>
 </figure>
 
-## Ask
+## See how notes connect
+{: #see-the-graph }
 
-Ask the library a question and its agent searches your documents, reads them,
-follows their links, and answers with citations. Click a citation to open the
-document beside the answer. The agent can read only what you can read, and the
-server enforces that no matter what the question says.
+The library’s floor shows all the spaces you can visit. Open one to see
+its folders and notes on a map. Switch to the canvas to explore the
+[links between notes](/graph/).
 
 <figure class="shot">
-  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-librarian.png" alt="The architecture document open on the left; on the right the library's agent explains how a note moves from an agent's memory into the shared knowledge system, citing the document it read" />
-  <figcaption>The library&rsquo;s agent answering, its source one click away</figcaption>
+  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-graph.png" alt="Project map with clusters of plans, journal entries, and design decisions" />
+  <figcaption>Larger folders hold more notes. The lines show which notes link to each other.</figcaption>
 </figure>
 
-It is off until you configure a model. Any OpenAI-compatible endpoint works;
-set `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL`.
+## Ask a question
+{: #ask }
 
-## Write
+If your library has an AI model connected, ask a question like “How does
+a private note become a team decision?” The library’s agent searches the
+notes you can read, follows their links, and cites its sources. Click a
+citation to open the source next to the answer.
 
-People create, edit, and append to documents at the cataloging desk, with a
-live preview. If someone else changed a document while you were editing it, your
-save comes back for you to merge, and their changes are kept.
+<figure class="shot">
+  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-librarian.png" alt="The library’s agent explains how to share a note, with the architecture document open beside its answer" />
+  <figcaption>Read the passage your agent used without losing your place.</figcaption>
+</figure>
 
-## Run it
+To turn on questions, configure an OpenAI-compatible model with
+`LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL`. This feature is off by default.
 
-| Where | How |
+## Write or edit a note
+{: #write }
+
+If you have permission to write, open the cataloging desk to create a
+note, edit it, or add a new entry. You can preview changes as you type.
+If a teammate saves an edit while you’re working, the library asks you
+to merge the two versions.
+
+## Run the library
+{: #run-it }
+
+| Where | How to start |
 |---|---|
-| Knowledge system | Behind your org login, via the [knowledge-system chart](/install/stack/) |
-| One Linux host | `install.sh --with-library`, read-only beside the server |
-| Locally | `go run ./cmd/demarkus-library` in a clone; opens the live soul at `localhost:8080` |
+| Your team’s knowledge base | Enable the library in the [Helm chart](/install/stack/) to use your organization’s sign-in. |
+| A single Linux server | Add `--with-library` to the [Linux installer](/install/linux/) for a read-only library. |
+| Your computer | In a copy of the [library repository](https://github.com/latebit-io/demarkus-library), run `go run ./cmd/demarkus-library` and visit `localhost:8080`. By default, it opens our public project notes. |
 
-Branding, themes, and every other setting are in the
-[library README](https://github.com/latebit-io/demarkus-library#readme).
+See the [library setup guide](https://github.com/latebit-io/demarkus-library#readme)
+to change the theme, branding, and other settings.

@@ -5,9 +5,10 @@
   knowledge: claude-code-knowledge
   marketplace: /plugin marketplace add latebit-io/demarkus
   commands: /plugin install demarkus-memory@demarkus
-  after: Run each command in Claude Code, then start a new session and check the connection with `/soul-status`.
+  before: Run these commands one at a time in Claude Code.
+  after: Start a new chat and run `/soul-status` to check that memory is connected.
   team: /plugin install demarkus-knowledge@demarkus
-  team_steps: Run the install command in Claude Code, then join your team.
+  team_steps: Run the command above in Claude Code. Then use your team’s address to join.
   sign_in: Restart Claude Code and sign in when prompted. Run `/knowledge` to check the connection.
 
 - id: codex
@@ -15,28 +16,28 @@
   icon: codex
   memory: codex-memory
   knowledge: codex-knowledge
-  before: Use the Codex CLI and Go 1.27 or later. If you already have the Demarkus repository, start at the third line from its root.
+  before: You’ll need the Codex CLI and Go 1.27 or later. Run these commands in a terminal. If you’ve already cloned Demarkus, open its folder and skip the first two lines.
   commands: |-
     git clone https://github.com/latebit-io/demarkus
     cd demarkus
     bash scripts/build-codex-helper.sh
     codex plugin marketplace add "$PWD"
     bash plugins/codex-memory/scripts/install.sh
-  after: Open `/hooks` in Codex, review and trust the Demarkus hooks, then start a new thread and run `$demarkus-memory:soul-status`.
+  after: In Codex, open `/hooks` and review the Demarkus hooks. Once you trust them, start a new thread and run `$demarkus-memory:soul-status`.
   team: codex plugin add demarkus-knowledge@demarkus
-  team_steps: Install from your terminal, then review and trust the Demarkus hooks in `/hooks`. Join your team in a new Codex session.
+  team_steps: Run the command above in a terminal. In Codex, review and trust the Demarkus hooks in `/hooks`. Start a new thread and enter the join command below.
   join: $demarkus-knowledge:knowledge-join
-  sign_in: Sign in through the browser, then restart Codex. Check the connection with `$demarkus-knowledge:knowledge`.
+  sign_in: Sign in with your browser and restart Codex. Check the connection with `$demarkus-knowledge:knowledge`.
 
 - id: cursor
   name: Cursor
   icon: cursor
   memory: cursor-memory
   knowledge: cursor-knowledge
-  before: In **Customize → Add Marketplace → Import from GitHub**, enter this repository URL.
+  before: In Cursor, go to **Customize → Add Marketplace → Import from GitHub** and paste this address.
   commands: https://github.com/latebit-io/demarkus
-  after: Set the scope to **User**, choose **Import**, then add `demarkus-memory`. Restart Cursor and open a new chat.
-  team_steps: Add `demarkus-knowledge` from the same marketplace. Restart Cursor, then join your team.
+  after: Choose **User** for the scope, click **Import**, then add `demarkus-memory`. Restart Cursor and open a new chat.
+  team_steps: Add `demarkus-knowledge` from the Demarkus marketplace. Restart Cursor and enter the join command in a new chat.
   sign_in: Restart Cursor again and sign in under **Settings → MCP**.
 
 - id: opencode
@@ -44,44 +45,45 @@
   icon: opencode
   memory: opencode-memory
   knowledge: opencode-knowledge
-  before: Use OpenCode V2. If you installed with the old shell script, [migrate first](https://github.com/latebit-io/demarkus/blob/main/plugins/opencode-memory/MIGRATION.md).
+  before: Run this in a terminal with OpenCode V2 installed. If you used the old install script, [follow the migration guide first](https://github.com/latebit-io/demarkus/blob/main/plugins/opencode-memory/MIGRATION.md).
   commands: opencode plugin add 'github:latebit-io/demarkus#main::path:plugins/opencode-memory'
-  after: Start a new OpenCode session and run `/soul-status` to check the connection.
+  after: Open a new session in OpenCode and run `/soul-status`.
   team: opencode plugin add 'github:latebit-io/demarkus#main::path:plugins/opencode-knowledge'
-  team_steps: Install from your terminal. Restart OpenCode V2, then join your team.
-  sign_in: Restart OpenCode again to load the server. Open `/mcps`, select the server, and sign in.
+  team_steps: Run the command above in a terminal. Restart OpenCode V2 and enter the join command in a new session.
+  sign_in: Restart OpenCode again. Open `/mcps`, select your team’s server, and sign in.
 
 - id: antigravity
   name: Antigravity
   icon: antigravity
   memory: antigravity-memory
   knowledge: antigravity-knowledge
+  before: In a terminal, download Demarkus and install the plugin with the Antigravity CLI.
   commands: |-
     git clone https://github.com/latebit-io/demarkus
     agy plugin install "$PWD/demarkus/plugins/antigravity-memory"
-  after: Start a conversation in the Antigravity CLI and run `/soul-status` to check the connection.
+  after: Start a new conversation in Antigravity and run `/soul-status`.
   team: agy plugin install "$PWD/demarkus/plugins/antigravity-knowledge"
-  team_steps: Install from the directory containing your Demarkus checkout. In the Antigravity CLI, join your team.
+  team_steps: Run the command above from the folder that contains the `demarkus` folder. Enter the join command in the Antigravity CLI.
   sign_in: Restart Antigravity and sign in when prompted.
 
 - id: pi
   name: pi
   memory: pi-memory
   knowledge: pi-knowledge
-  before: If you use pi before 0.99, run `pi install npm:pi-mcp-adapter` first.
+  before: Run this in a terminal. For pi versions older than 0.99, run `pi install npm:pi-mcp-adapter` first.
   commands: pi install git:github.com/latebit-io/demarkus-pi-memory
-  after: Start a new session. If you use the adapter, run `/mcp` to connect, then check with `/soul-status`.
+  after: Start a new pi session and run `/soul-status`. If you use the adapter, connect with `/mcp` first.
   team: pi install git:github.com/latebit-io/demarkus-pi-knowledge
-  team_steps: Install from your terminal, then join your team in a new pi session.
-  sign_in: The server connects on your next prompt. Sign in with `/mcp login <slug>`. With the older adapter, use `/mcp` and `/mcp-auth <slug>`.
+  team_steps: Run the command above in a terminal. Start a new pi session and enter the join command.
+  sign_in: On your next prompt, pi loads the server. Replace `<slug>` with the server name and sign in with `/mcp login <slug>`. With the older adapter, use `/mcp` and `/mcp-auth <slug>`.
 
 - id: cowork
   name: Cowork
   icon: claude
   memory: claude-code
   knowledge: claude-code-knowledge
-  before: In Claude Cowork, enable local MCP servers and open **Customize → Plugins**. Add this marketplace.
+  before: In Claude Cowork, turn on local MCP servers. Open **Customize → Plugins** and add this marketplace.
   commands: latebit-io/demarkus
-  after: Install `demarkus-memory` and open a new session. For setup commands and sharing, [use Claude Code in a terminal](/memory/#install).
-  team_steps: Install `demarkus-knowledge` in **Customize → Plugins**. Run the join command in Claude Code in a terminal.
-  sign_in: Restart Claude Code and sign in. You can now use the connection in Cowork. Your admin can also add the team's `/mcp` connector.
+  after: Install `demarkus-memory` and start a new chat. Use [Claude Code in a terminal](/memory/#install) to manage memory or share notes.
+  team_steps: Install `demarkus-knowledge` in **Customize → Plugins**. Open Claude Code in a terminal and run the join command there.
+  sign_in: Restart Claude Code and sign in. Cowork can now use that connection. Your admin can also add your team’s `/mcp` connector.

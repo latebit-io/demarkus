@@ -1,48 +1,65 @@
 ---
 layout: default
-title: Agent Install
+title: Ask your agent to set up a server
+description: Give your AI agent the details it needs to install a Demarkus server and check that it works.
 permalink: /agent-install/
 nav: docs
 ---
 
-# Agent install
+# Ask your agent to set up a server
+{: #agent-install }
 
-Want memory for your agent? Install the [memory plugin](/memory/#install); it
-sets itself up. This page is for having an agent install a **server** for you.
+Use this guide if you want an agent to run a Demarkus server for you.
+To give the agent its own project notes, you only need the
+[memory plugin](/install/#memory-for-your-agent).
 
-## Brief to paste
+## What to tell your agent
+{: #tell-it }
+
+- Which operating system you use and where you want to keep your notes
+- Whether only this computer, your team, or the public should have access
+- Which domain and certificates to use if other computers will connect
+- Whether you want to add an MCP connection for your agent
+
+## Copy this request
+{: #brief-to-paste }
+
+Add your choices to this request and paste it into your agent’s chat.
 
 ```text
-Install and configure a Demarkus server on this machine.
+Help me install and configure a Demarkus server on this computer.
+Ask me about any missing setup details before changing anything.
 
-1. Use the official install script:
-   curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash
-   - Client only: --client-only
-   - Let's Encrypt: --domain <domain> --root /srv/site
-   - Own certs: --tls-cert <cert.pem> --tls-key <key.pem>
-   - Linux only, read-only web reading room: --with-library
-   - On Linux, pipe to sudo bash for server installs
-2. Start demarkus-server and verify: demarkus [--insecure] mark://localhost:6309/health
-3. If asked, generate a publish token with demarkus-token and configure demarkus-mcp in .mcp.json.
-4. Report what was installed, where configs went, and how to start and stop the service.
+1. Check for an existing installation and preserve my notes and settings.
+2. Use the official installer at
+   https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
+   Run it with bash on macOS or sudo bash on Linux.
+   For Let's Encrypt, use --domain <domain> --root <content-directory>.
+   For my own certificate, use --tls-cert <cert.pem> --tls-key <key.pem>.
+   On Linux, add --with-library if I ask for a read-only web library.
+3. Limit access to the audience I chose. For local use, bind the
+   service to 127.0.0.1. Confirm who can read and publish notes.
+4. Check the service and test /health with the demarkus client.
+   Use --insecure only for a local test with a self-signed certificate.
+5. If I ask for MCP, configure demarkus-mcp and check mark_list.
+   Keep tokens out of the chat and any files under version control.
+6. Tell me what you installed, where the files are, and how to start
+   and stop the service. Show me the result of the health check.
+```
+{: .copyable }
 
-Constraints:
-- Use --insecure only for self-signed or local certs.
-- Keep commands idempotent; explain destructive steps before running them.
-- If the install dir (/usr/local/bin or ~/.local/bin) is not on PATH, add it.
+## Check the result
+{: #check }
+
+For a local server with the default self-signed certificate, open a
+terminal on the same computer and run this check.
+
+```bash
+demarkus --insecure mark://127.0.0.1:6309/health
 ```
 
-## Tell it
+For a server with a trusted certificate, use its hostname and leave out
+`--insecure`. If you connected MCP, ask your agent to list the notes with
+`mark_list`. An empty list is normal on a new server.
 
-- Mode: public (domain + Let's Encrypt) or local (self-signed)
-- OS: macOS or Linux (Windows: WSL2)
-- Content root, e.g. `/srv/site` or `~/my-docs`
-- Configure MCP now? If yes, the host and token
-
-## Check
-
-1. `demarkus-server` is running.
-2. `demarkus --insecure mark://localhost:6309/health` answers (drop `--insecure` with trusted TLS).
-3. With MCP: `mark_list` works.
-
-Guides: [macOS](/install/macos/) · [Linux](/install/linux/) · [Windows](/install/windows/) · [Docker](/install/docker/)
+[macOS](/install/macos/) · [Linux](/install/linux/) · [Windows](/install/windows/) · [Docker](/install/docker/)

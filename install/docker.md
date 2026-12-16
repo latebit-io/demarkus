@@ -1,12 +1,14 @@
 ---
 layout: default
 title: Install with Docker
+description: Run a Demarkus server in Docker, keep notes on the host, and configure TLS and access tokens with Docker Compose.
 permalink: /install/docker/
 ---
 
 # Install with Docker
 
-Multi-arch images are published to GitHub Container Registry on every release: `linux/amd64`, `linux/arm64`, and `linux/arm/v7`.
+Use Docker to run a Demarkus server and keep your notes on the host. The
+server image supports `linux/amd64`, `linux/arm64`, and `linux/arm/v7`.
 
 ```
 ghcr.io/latebit-io/demarkus-server:latest
@@ -14,26 +16,46 @@ ghcr.io/latebit-io/demarkus-server:latest
 
 ## Quick start
 
+Create a folder for your notes on the host. The container runs as user
+and group `65532:65532`. Give that user write access to the folder. For
+example, on a Linux host, create an empty directory for a new server.
+
+```bash
+sudo install -d -m 750 -o 65532 -g 65532 /srv/site
+```
+
+This example mounts `/srv/site` as `/data`. It binds UDP port 6309 to the
+loopback address for a local test.
+
 ```bash
 docker run -d \
   --name demarkus \
-  -p 6309:6309/udp \
+  -p 127.0.0.1:6309:6309/udp \
   -v /srv/site:/data \
   ghcr.io/latebit-io/demarkus-server:latest \
   -root /data
 ```
 
-Verify it's serving, from a host with the client installed (the `scratch` image has no shell):
+On the host, [install the client tools](/install/#binaries) and check
+that the server responds.
 
 ```bash
-demarkus --insecure mark://localhost:6309/health
+demarkus --insecure mark://127.0.0.1:6309/health
 ```
 
-> Use `/health` rather than `/index.md`, because a fresh `/srv/site` volume is empty, so `index.md` doesn't exist yet. `/health` always responds. Use `--insecure` because the container uses the built-in self-signed certificate by default.
+The `/health` check works even when the folder is empty. The local test
+uses `--insecure` because the server starts with a self-signed certificate.
 
-## With TLS
+## Use your own TLS certificate
+{: #with-tls }
 
-Mount your certificates and pass the paths:
+The following commands are alternative ways to start the container. Choose
+one configuration for your server. The examples below publish port 6309
+on all interfaces, so restrict network access for private notes.
+
+Mount the certificate and key as read-only. Make sure user `65532` can
+traverse the mounted directories and read both files. Keep the key private.
+For example, use a dedicated group with read access and file mode `0640`.
 
 ```bash
 docker run -d \
@@ -47,12 +69,18 @@ docker run -d \
   -tls-key /certs/privkey.pem
 ```
 
-## With write tokens
+## Allow writes
+{: #with-write-tokens }
 
-Generate a tokens file on the host, then mount it:
+Create a token on the host. Save the value the command prints so the
+client can use it to publish notes. The server reads the token file from
+the mounted directory. On Linux, create the file as root and allow the
+container’s group to read it.
 
 ```bash
-demarkus-token generate -label docker -paths "/**" -ops publish -tokens /srv/site/tokens.toml
+sudo demarkus-token generate -label docker -paths "/**" -ops publish -tokens /srv/site/tokens.toml
+sudo chgrp 65532 /srv/site/tokens.toml
+sudo chmod 640 /srv/site/tokens.toml
 ```
 
 ```bash
@@ -65,7 +93,12 @@ docker run -d \
   -tokens /data/tokens.toml
 ```
 
-## docker-compose
+## Docker Compose
+
+This example combines a certificate and write tokens. Replace
+`yourdomain.com` in both paths, then save the file as `compose.yaml`.
+Check that user `65532` can follow the Let’s Encrypt symlinks and read
+the target files, including after a renewal.
 
 ```yaml
 services:
@@ -88,7 +121,7 @@ services:
       - /data/tokens.toml
 ```
 
-Start:
+Start the service in the background.
 
 ```bash
 docker compose up -d
@@ -96,20 +129,23 @@ docker compose up -d
 
 ## Certificate renewal (Let's Encrypt)
 
-The server reloads certificates on `SIGHUP` without downtime:
+After Certbot renews a certificate, send `SIGHUP` to load it without
+restarting the server. For a container named `demarkus`, use this command.
 
 ```bash
-# In your certbot deploy hook:
 docker kill --signal=HUP demarkus
 ```
 
-Or with docker-compose:
+For a Compose service, use the service name.
 
 ```bash
 docker compose kill -s HUP demarkus
 ```
 
 ## Upgrading
+
+Pull the current image and start the Compose service again. The mounted
+directory keeps your notes and token file across upgrades.
 
 ```bash
 docker pull ghcr.io/latebit-io/demarkus-server:latest
@@ -118,13 +154,12 @@ docker compose up -d
 
 ## Notes
 
-- The image is built `FROM scratch`: no shell, no OS, just the `demarkus-server` and `demarkus` binaries. Keep this in mind for debugging.
-- Knowledge releases publish `ghcr.io/latebit-io/demarkus-knowledge`, with worlds and gateways in one process. Helm charts live at `oci://ghcr.io/latebit-io/charts`.
-- Content directory and tokens file live on the host via volume mounts, so they persist across container restarts and upgrades.
-- The image exposes UDP port 6309 only. No HTTP, no healthcheck endpoint over TCP.
+- The image contains only `demarkus-server` and `demarkus`. Run shell commands on the host.
+- The server listens on UDP port 6309. Use a Mark client for health checks. HTTP probes won’t work.
+- For multiple team spaces and sign-in, [deploy a knowledge system](/install/stack/) using the `ghcr.io/latebit-io/demarkus-knowledge` image.
 
 ## Related
 
 - [Install on Linux](/install/linux/)
-- [Public hub scenario](/scenarios/public-hub/)
+- [Run a public server](/scenarios/public-hub/)
 - [Troubleshooting](/troubleshooting/)

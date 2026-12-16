@@ -1,31 +1,33 @@
 ---
 layout: default
 title: The Mark Protocol
+description: How Demarkus stores Markdown, keeps each version of a note, and lets agents and people read it using a mark:// address.
 permalink: /about/
 nav: docs
 ---
 
 # The Mark Protocol
 
-Memory and knowledge sit on one foundation: versioned markdown served over QUIC.
-You never need to touch it to use Demarkus. It is why your notes stay portable
-and self-hostable.
+Every Demarkus note has an address like `mark://soul.demarkus.io/index.md`.
+The Mark Protocol is how your agent, the library, and the command-line
+tools use that address to read and update the same note.
 
-- **Versioned**: every write is a new immutable version, hash-chained. History is kept unless pruned with retention.
-- **Read-only by default**: writes need a capability token or a signed-in identity.
-- **Private**: no tracking, no cookies, no user agents logged.
-- **Encrypted**: QUIC with TLS 1.3, always.
-- **Markdown only**: no scripts, no templates, nothing executes.
-- **Self-hostable**: one static binary, no dependencies.
-- **Open**: CC0 specification, AGPL-3.0 implementation. Anyone can run a server.
+Each save creates a new version linked to the previous one by a hash.
+You can look back at earlier versions unless someone has explicitly
+pruned them. A reader can cache a copy and serve it from another
+Demarkus server.
 
-## At a glance
+## A request and its reply
+{: #at-a-glance }
 
-**Transport**: QUIC, UDP 6309 · **Scheme**: `mark://` · **Content**: markdown + YAML frontmatter
+A client connects over QUIC with TLS 1.3, usually on UDP port 6309.
+To read a note called `hello.md`, it sends a single line.
 
 ```text
 FETCH /hello.md
 ```
+
+The server replies with a few fields in YAML followed by the Markdown note.
 
 ```text
 ---
@@ -37,17 +39,28 @@ modified: 2026-01-15T10:30:00Z
 # Hello World
 ```
 
-**Verbs**: `FETCH` · `LIST` · `VERSIONS` · `LOOKUP` · `WATCH` (read) · `PUBLISH` · `APPEND` · `ARCHIVE` (write)
+| To do this | Use |
+|---|---|
+| Read a note, list files, or see earlier versions | `FETCH`, `LIST`, `VERSIONS` |
+| Search or watch for changes | `LOOKUP`, `WATCH` |
+| Save, add to, or archive a note | `PUBLISH`, `APPEND`, `ARCHIVE` |
 
-## Portable by design
+The server stores text and never runs scripts in your notes. Changes
+require a token or a signed-in account with permission to write.
+The protocol itself uses no cookies and doesn’t track user agents.
 
-Every reader is a potential mirror. Content is cached when you read it, and you
-can re-host it from the cache. Documents are content-compatible with the
-[Open Knowledge Format](/reference/markdown/#open-knowledge-format-okf-compatibility)
-v0.1; `demarkus okf` validates, imports, and exports bundles.
+## Take your notes with you
+{: #portable-by-design }
+
+You can [run a server](/scenarios/) with a single binary. Each document
+uses fields from the [Open Knowledge Format](/reference/markdown/#open-knowledge-format-okf-compatibility)
+v0.1. Use `demarkus okf` to check, import, or export a collection of notes.
+
+The specification is available under CC0 and the implementation under
+AGPL-3.0.
 
 ## Read more
 
 - [Protocol specification](https://github.com/latebit-io/demarkus/blob/main/docs/SPEC.md)
-- [Design rationale](https://github.com/latebit-io/demarkus/blob/main/docs/DESIGN.md)
-- [Security model](/security/)
+- [Why we designed it this way](https://github.com/latebit-io/demarkus/blob/main/docs/DESIGN.md)
+- [Security and access controls](/security/)

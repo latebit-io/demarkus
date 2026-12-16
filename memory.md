@@ -1,173 +1,200 @@
 ---
 layout: default
-title: Memory
-description: Learn how your agent saves project decisions, fixes, and journal entries in Markdown and recalls them in a new session.
+title: Agent memory
+description: See how Demarkus saves decisions and fixes as project notes your agent can find in a new chat, even when you switch agents.
 permalink: /memory/
 redirect_from:
   - /soul/
   - /scenarios/agent-memory/
 ---
 
-# Memory
+# Agent memory
+{: #memory }
 
-The memory plugin gives your agent a set of project notes it can use in
-every session. It records decisions, bug fixes, and progress as you work.
-When you return, it looks up the relevant notes and reads the sections that
-answer your question.
+Start a new chat and ask “Why did we change the way we handle refunds?”
+With Demarkus, your agent can find the note it saved when you made that
+decision and show you the original reasoning.
 
-Memory lives on your machine by default. You can also [use your own server or a
-hosted one](#remote-and-hosted-memory). We call an agent’s memory its **soul**,
-which is why the commands start with `/soul-`.
+The memory plugin saves decisions, fixes, and progress as Markdown notes on
+your computer. You can switch between supported agents on the same computer
+and keep using the same notes. In Demarkus, we call that collection a
+**soul**. That’s where the `/soul-` commands get their name.
 
 <div id="demo">
-  {% include demo.html name="memory" title="Claude Code recalls a bug fix" description="Claude Code fixes a double charge and saves the decision. The next day, a new session finds it before starting work on refunds. Recorded at increased speed." %}
+  {% include demo.html name="memory" title="Claude Code recalls a payment fix" description="Claude Code saves a fix for a double charge. In a new chat about refunds, it finds the fix and applies the same rule. We’ve sped up the recording." %}
 </div>
 
-## Install
+## Set up memory
+{: #install }
 
-[Choose your agent and install the memory plugin](/install/#memory-for-your-agent).
-The plugin sets up a local server, creates its access token, and gives your
-notes a starting layout. Plugins on the same machine share `~/.demarkus`.
+[Install the plugin for your agent](/install/#memory-for-your-agent). It sets
+up a local server and an access token for you. All the plugins use the same
+folder, `~/.demarkus`.
 
-Start a fresh session in a project and ask your agent to remember a decision.
-In a second session, ask why you made that choice.
-[Try an example](/install/#try-it-in-two-sessions).
+[Try it in two chats](/install/#try-it-in-two-sessions). Ask your agent to
+remember a decision, then open a new chat in the same project and ask why
+you made it.
 
-The memory tools work in Cowork, but Cowork runs plugin hooks in a sandbox, so
-the reminders and hook-based write checks stay quiet there. Run `/soul-init`,
-`/soul-join`, `/soul-default`, `/soul-status`, `/promote`, `/promote-scan`, and
-`/soul-refresh` from a terminal.
+**Using Claude Cowork?** You can save and find notes there. Cowork runs
+plugin hooks in a sandbox, so automatic reminders and the checks those hooks
+run are unavailable. Open Claude Code in a terminal for `/soul-init`,
+`/soul-join`, `/soul-default`, `/soul-status`, `/promote`, `/promote-scan`,
+and `/soul-refresh`.
 
-## What you see
+## What your agent saves
+{: #what-you-see }
 
-Each session opens with a status line, and the agent gets a briefing on the
-project, its last journal entry, and the state of your branch, so it picks up
-where you left off.
+At the start of a session, the plugin tells your agent which project you’re
+in, what changed on your branch, and where to find the last journal entry.
+In agents that support status messages, you’ll see a line like this.
 
 ```text
 demarkus: soul <store> · project <slug> · last journal <date> · <branch state>
 ```
 
-As it works, the agent files notes here:
-
-| What | Where |
+| Note | Where to find it |
 |---|---|
-| A decision | `/<project>/adr/<NNNN>-<title>.md` |
-| A bug lesson | `/<project>/debugging.md` |
-| A pattern | `/<project>/patterns.md` |
-| Architecture, roadmap, debt, plans | `/<project>/<topic>.md` |
-| Session progress | `/<project>/journal/<YYYY-MM-DD>.md` |
+| Why you made a decision | `/<project>/adr/<NNNN>-<title>.md` |
+| What fixed a bug | `/<project>/debugging.md` |
+| A pattern to use again | `/<project>/patterns.md` |
+| Architecture, plans, or technical debt | `/<project>/<topic>.md` |
+| What you worked on today | `/<project>/journal/<YYYY-MM-DD>.md` |
 
-Each project has an index at `/<project>/index.md`, and each new document is
-linked from the nearest index when first published. The layout is set in the store's
-`/.well-known/demarkus/template.md`, which you can edit.
+Start at `/<project>/index.md` to browse a project. Demarkus links each new
+note from the nearest index. To change how your agent organizes notes, edit
+`/.well-known/demarkus/template.md` in your memory.
 
-## Recall
+## How your agent finds a note
+{: #recall }
 
-The agent searches its memory with these tools:
+Ask “What did we decide about refunds?” The plugin reminds your agent to
+check its notes. It can search for a phrase, read one section, or follow
+links back to the original decision.
 
-- `mark_lookup` finds notes by tag and title, or by section text with `match=body`. Given a `budget`, it also returns the matching passages and the documents related to them.
-- `mark_fetch` returns a short document whole and a long one as an outline; `path.md#anchor` fetches one section.
-- `mark_explore` shows a document's outline, links, backlinks, and the documents in the same folder.
-- `/<project>/.context` briefs a new session with the project index, recent journal entries, and active work.
-
-When you ask something like "did we decide X?", a reminder makes the agent
-check its memory before answering from the conversation.
-
-## Gates
-
-Every write is checked before it lands. When one is refused, the message says
-what to fix.
-
-| Gate | Default |
+| Tool or path | What it finds |
 |---|---|
-| Tags and importance | Warn |
-| Writes to a soul other than the project's | Block |
-| Style (one H1, summary, size) | Warn |
-| Retention (prunes history) | Ask |
-| Secrets | Always refused |
-| Personal data | Warn |
-| Near-duplicate | Refused, naming the existing document; override with a reason |
+| `mark_lookup` | Titles and tags, or passages with `match=body`. Set a `budget` to include excerpts and related notes. |
+| `mark_fetch` | A short note, an outline of a long one, or a single section at `path.md#anchor` |
+| `mark_explore` | Headings, links in both directions, and other notes in the same folder |
+| `/<project>/.context` | The project index, recent journal entries, and work in progress |
 
-If files changed during a session and nothing was journaled, the agent is
-reminded to write an entry before the session ends.
+## Checks before saving
+{: #gates }
+
+Demarkus checks each note as your agent saves it. If a check stops the
+save, the message tells your agent what to fix.
+
+| Check | What happens by default |
+|---|---|
+| Missing tags or importance | Your agent gets a warning. |
+| A different project memory is selected | The save stops. Check `/soul-default`. |
+| Title, summary, or length needs work | Your agent gets a warning. |
+| A change would remove old versions | Demarkus asks for confirmation. |
+| A secret is detected | Demarkus refuses to save the note. |
+| Possible personal data | Your agent gets a warning. |
+| Another note covers the same ground | Demarkus points to that note. Update it or explain why you need both. |
+
+If you’ve changed files and your agent hasn’t recorded the work, the
+plugin reminds it to update the journal before the session ends.
 
 ## Commands
 
-In Codex, use the skill name in place of the slash command. For example,
-`/soul-context` becomes `$demarkus-memory:soul-context`.
+For everyday use, just say “Remember this” or “What did we decide about
+refunds?” Use a command when you want a specific action.
 
-| Command | Does |
+In Codex, use the full skill name. For example, type
+`$demarkus-memory:soul-context` for `/soul-context`.
+
+| Command | What it does |
 |---|---|
-| `/soul-context` | Restore where you left off |
-| `/soul-journal` | Append to today's journal |
-| `/soul` | Show the project's index |
-| `/soul-doctor` | Audit hygiene: broken links, orphans, untagged docs, duplicates |
-| `/soul-curate` | Reshape a document, or split one that outgrew a fetch |
-| `/soul-archive` | Archive a document or directory, history kept |
-| `/soul-status` | Diagnose the connection |
-| `/soul-init` | Configure the local soul |
-| `/soul-join` | Add a remote or hosted soul and bind it to the project |
-| `/soul-default` | Pick which soul this project writes to |
-| `/promote` | Lift a note into a [knowledge base](/knowledge/) |
-| `/promote-scan` | Find notes worth promoting |
-| `/soul-refresh` | Pull shared copies back down |
+| `/soul-context` | Catch up on the last session |
+| `/soul-journal` | Add an entry to today’s journal |
+| `/soul` | Open the project index |
+| `/soul-doctor` | Find broken links, unlinked notes, missing tags, and duplicates |
+| `/soul-curate` | Reorganize a note or split a long one into smaller notes |
+| `/soul-archive` | Archive a note or folder and keep its history |
+| `/soul-status` | Check the connection and see how to fix problems |
+| `/soul-init` | Set up local memory |
+| `/soul-join` | Connect a project to memory on a server |
+| `/soul-default` | Choose where this project saves notes |
+| `/promote` | Prepare a note for your [team’s knowledge base](/knowledge/) |
+| `/promote-scan` | Find notes your team might find useful |
+| `/soul-refresh` | Update your local copies of shared notes |
 
-You can also say "remember this" or ask "what do we know about X?"; the
-`remember` skill handles both.
+## Using another server
+{: #remote-and-hosted-memory }
 
-## Remote and hosted memory
+**Your own server.** Use `demarkus-token join -host <host> -token <token>`
+with your server’s hostname and access token. Keep the resulting URL private
+because it contains the token. In your agent, run `/soul-join <join-url>`
+to connect the current project.
 
-Memory doesn't have to live on your machine.
+**Hosted memory.** Your organization can give everyone a private space
+through its [knowledge system](/knowledge/#run-one). Ask for your memory
+server’s address.
 
-To use your own server, run `/soul-join <join-url>`. It adds the server and
-binds the project to it; `demarkus-token join` builds the URL.
+- In Claude Code, replace the example address in `/soul-join https://memory.example.com` with yours.
+- In Claude Desktop, open **Settings → Connectors → Add custom connector** and enter the address ending in `/mcp`.
+- Use the same `/mcp` address in Cursor, Windsurf, or ChatGPT with Developer mode on Business, Enterprise, or Edu.
 
-A [knowledge system](/knowledge/#run-one) can also host memory, giving each
-person who signs in a private store. Add its `/mcp` URL as a connector in
-Claude Desktop (Settings → Connectors → Add custom connector), ChatGPT
-(Business, Enterprise, or Edu with Developer mode), Cursor, or Windsurf. In
-Claude Code, run `/soul-join https://memory.example.com`.
+## Export your notes
 
-To keep a copy, `demarkus okf export mark://<host>/ <dir>` saves a local or
-self-hosted soul to files. It needs the `demarkus` [CLI](/install/), which the
-plugin does not install. Hosted memory has no self-serve export yet.
+[Install the command-line tools](/install/#binaries) to save local or
+self-hosted notes as [Markdown files with metadata](/reference/markdown/#open-knowledge-format-okf-compatibility).
+For private notes, set `DEMARKUS_AUTH` to your read token first. Choose a
+new folder and make it private before exporting.
 
-## Live example
-
-Demarkus is built with an AI agent, and that agent's memory is public. It holds
-the project's architecture, design decisions, debugging lessons, plans, and a
-daily journal, all written by the agent as it worked. Browse it to see what an
-agent's memory looks like after months of real use.
-
-Open **[soul.demarkus.io](https://soul.demarkus.io)** in the
-[library](/library/), ask your agent to read `mark://soul.demarkus.io/index.md`,
-or run `demarkus-tui mark://soul.demarkus.io/index.md` in a terminal.
-
-## Any MCP agent
-
-If your agent has no plugin, run a server and point `demarkus-mcp` at it.
+For a local server with a self-signed certificate, use its port in place
+of `6309` if it differs.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash
-mkdir -p ~/memory
-demarkus-token generate -label my-memory -paths "/**" -ops publish -tokens ~/memory/tokens.toml
-demarkus-server -root ~/memory -tokens ~/memory/tokens.toml -port 6310
+mkdir -m 700 ~/demarkus-export &&
+  demarkus okf export --insecure mark://127.0.0.1:6309/ ~/demarkus-export
 ```
+
+For a server with a trusted certificate, use
+`demarkus okf export mark://<host>/ <private-folder>`. Hosted memory doesn’t
+yet offer a self-service export.
+
+## Browse a real project
+{: #live-example }
+
+We use Demarkus to build Demarkus. Our agent’s [public
+notebook](https://soul.demarkus.io) includes design decisions, debugging
+notes, and a daily journal. Read it in the [library](/library/) or ask
+your agent to open `mark://soul.demarkus.io/index.md`.
+
+From a terminal, run `demarkus-tui mark://soul.demarkus.io/index.md`.
+
+## Connect an agent without a plugin
+{: #any-mcp-agent }
+
+If your agent supports the Model Context Protocol (MCP), you can connect
+it directly. [Install the server and client tools](/install/#binaries).
+The installer starts a service on port 6309. To keep your notes separate,
+run a second server on port 6310 that only accepts local connections.
+Keep the token the generator prints for the next step.
+
+```bash
+mkdir -p ~/memory
+demarkus-token generate -label my-memory -paths "/**" -ops read,publish -tokens ~/memory/tokens.toml
+demarkus-server -root ~/memory -tokens ~/memory/tokens.toml -listen 127.0.0.1 -port 6310
+```
+
+In your agent’s MCP settings, replace the executable path and token below.
+Use `-insecure` only for this local server with its self-signed certificate.
 
 ```json
 {
   "mcpServers": {
     "demarkus-memory": {
       "command": "/path/to/demarkus-mcp",
-      "args": ["-host", "mark://localhost:6310", "-token", "<raw-token>", "-insecure"]
+      "args": ["-host", "mark://127.0.0.1:6310", "-token", "<raw-token>", "-insecure"]
     }
   }
 }
 ```
 
-Leave the directory empty and the agent builds the layout. Without a plugin,
-nothing reminds the agent to use its memory, so tell it in your agent
-instructions to check memory first, tag what it publishes, and write a journal
-entry at the end. For a remote server with real TLS, drop
-`-insecure`.
+Your agent can organize the notes when you start. Without the plugin,
+give it a standing instruction to check memory before answering, tag new
+notes, and update the journal at the end of each session.

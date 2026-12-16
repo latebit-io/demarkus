@@ -1,76 +1,95 @@
 ---
 layout: default
-title: Supported Markdown Features
+title: Writing in Markdown
+description: Format a Demarkus note, add metadata, link related documents, and import or export notes in the Open Knowledge Format.
 permalink: /reference/markdown/
 ---
 
-# Supported Markdown Features
+# Writing in Markdown
+{: #supported-markdown-features }
 
-What you can rely on when authoring documents for Demarkus.
+Write your note as a UTF-8 Markdown file with a `.md` extension.
+Use headings to break it into sections your agent can read individually,
+and link to related notes so they’re easy to find.
 
-## The short version
+## How notes appear
+{: #the-short-version }
 
-Demarkus accepts UTF-8 markdown at `.md` paths and preserves the body. Clients
-render it; knowledge-system writes also pass policy and content checks.
-`demarkus-tui` uses [Glamour](https://github.com/charmbracelet/glamour) over
-[goldmark](https://github.com/yuin/goldmark): **CommonMark + GitHub Flavored
-Markdown + definition lists**.
+Demarkus keeps the Markdown you send. How it looks depends on where
+you read it.
 
-The rendering features below describe the TUI. The CLI returns markdown; MCP may
-return a section or outline. The [library](/library/) has its own renderer, with Mermaid and KaTeX.
+- The command-line client returns Markdown.
+- An agent can request a full note, an outline, or a single section.
+- The [library](/library/) can display Mermaid diagrams and KaTeX math.
+- The [terminal browser](/reference/tui-keybindings/) uses [Glamour](https://github.com/charmbracelet/glamour) and [goldmark](https://github.com/yuin/goldmark) to display CommonMark, GitHub Flavored Markdown, and definition lists.
+
+The examples below cover the terminal browser.
 
 ## CommonMark
 
-Everything in the [CommonMark spec](https://commonmark.org/) works:
+Use [CommonMark](https://commonmark.org/) for the parts of a note you
+want everyone to be able to read.
 
-- Headings (`#`, `##`, …, or Setext-style with `===` / `---`)
-- Paragraphs, hard and soft line breaks
-- Emphasis: `*italic*`, `**bold**`, `***both***`
-- Inline code: `` `code` ``
-- Fenced and indented code blocks (with optional language hint for syntax highlighting)
-- Block quotes (`>`)
-- Ordered and unordered lists, nested
-- Inline links: `[text](url)` and `[text](url "title")`
-- Inline images: `![alt](url)`
-- Autolinks: `<https://example.com>`, `<user@example.com>`
-- Horizontal rules (`---`, `***`, `___`)
-- Reference-style links: `[text][label]` with `[label]: url` elsewhere in the document
+| Format | Markdown |
+|---|---|
+| Headings | `# Title`, `## Section`, or a line of `===` or `---` under a heading |
+| Emphasis | `*italic*`, `**bold**`, `***both***` |
+| Inline code | `` `code` `` |
+| Block quote | `> Quoted text` |
+| Lists | `- Item` or `1. Item`. Indent to nest another list. |
+| Links | `[Read the decision](decision.md)` or `[text](url "title")` |
+| Reference links | `[text][label]` with `[label]: url` elsewhere in the note |
+| Images | `![Description](url)` |
+| Automatic links | `<https://example.com>` or `<user@example.com>` |
+| Horizontal rule | `---`, `***`, or `___` |
+
+You can use paragraphs, soft and hard line breaks, and indented or
+fenced code blocks. Add a language after the opening fence for syntax
+highlighting.
 
 ## GitHub Flavored Markdown (GFM)
 
-- **Tables**: pipe-delimited with a separator row:
+Separate table columns with vertical bars. Put a row of dashes between
+the headings and the first row of data.
 
-  ```md
-  | Column | Value |
-  |--------|-------|
-  | a      | 1     |
-  ```
+```md
+| Decision | Status |
+|----------|--------|
+| Use UTC  | Agreed |
+```
 
-- **Strikethrough**: `~~text~~`
-- **Task lists**: `- [ ]` and `- [x]`
-- **Linkify / bare URLs**: `https://example.com` is rendered as a clickable link without needing angle brackets
+Write `~~old text~~` for strikethrough and `- [ ]` or `- [x]` for task
+lists. The terminal browser also makes plain URLs clickable. To make
+sure a link appears on the [graph](/graph/), use a Markdown link.
 
 ## Definition lists
 
+Put a term on its own line. Start each definition with a colon and a space.
+
 ```md
-Term
-: Definition for the term
-: A second definition
+Request ID
+: A unique name for a request.
+: Reuse the same ID when you retry a payment.
 ```
 
 ## Metadata
 
-Demarkus separates *document content* (what you author) from *metadata* (attributes about the document). Metadata does not belong in the body.
+Metadata describes a note. For example, a title and tags help your
+agent find it later. Send these fields separately from the Markdown
+when you publish.
 
-### Server-managed frontmatter
+### What the server stores
+{: #server-managed-frontmatter }
 
-The server persists each version with its own YAML frontmatter block prepended to the body:
+Each saved version starts with a YAML block called frontmatter.
+Here’s what a note might look like on disk.
 
 ```yaml
 ---
 version: 3
 archived: false
 previous-hash: sha256-abc123…
+path: /architecture.md
 type: Document
 title: Architecture Notes
 tags: [architecture, notes]
@@ -79,85 +98,95 @@ meta.author: Fritz
 <your body here>
 ```
 
-The block mixes three kinds of keys:
+- The server manages `version`, `previous-hash`, and `archived`. It rejects requests that try to set them. Archiving leaves existing versions intact.
+- Standard Open Knowledge Format fields keep their names. The server saves `tags` as a YAML list.
+- Other fields you supply get a `meta.` prefix, as in `meta.author`.
 
-- **Operational** (`version`, `previous-hash`, `archived`): owned by the store. They are reserved: a publisher that tries to set them is rejected.
-- **Open Knowledge Format fields** (`type`, `title`, `description`, `resource`, `tags`, `timestamp`): stored *bare* under their OKF names, so a demarkus document is content-compatible with [OKF v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog). `tags` is written as a YAML flow list.
-- **Other publisher metadata**: namespaced under `meta.*` to keep it clear of the reserved and OKF names.
+The server removes this block from the body before it sends the note to
+a reader. You can still read your fields in the response metadata.
 
-The handler strips this whole block before returning the body to clients, so you never see it when you FETCH.
+### Add your own fields
+{: #publisher-metadata }
 
-Archive state is maintained separately; archiving does not rewrite stored versions.
+Pass `type`, `title`, `description`, `resource`, `tags`, and `timestamp`
+as request metadata on `PUBLISH`. You can also supply custom fields.
 
-### Publisher metadata
+If you leave out `type`, the server uses `Document` for `PUBLISH` and
+`APPEND`. The reserved files `index.md` and `log.md` are exceptions.
 
-To attach structured metadata to a document, pass it as request metadata on `PUBLISH`, **not** by writing YAML inside the body. Recognized OKF fields (`type`, `title`, `description`, `resource`, `tags`, `timestamp`) are stored bare; every other key is namespaced under `meta.*`. All of it is surfaced in response metadata on FETCH.
+### Fields calculated when you read
+{: #response-fields-computed-not-stored }
 
-If you don't declare a `type`, the server assigns `type: Document` on PUBLISH and APPEND, so every stored document is a typed OKF concept (the reserved `index.md` and `log.md` are exempt).
+On `FETCH`, the server uses the saved version to calculate `modified`,
+`etag`, and `content-hash`. These fields appear in the reply.
 
-Limits: up to 50 keys totaling 1024 bytes (`tags` counted at its serialized list length).
+### What happens if a note starts with `---`?
+{: #if-you-write-----at-the-top-of-your-body }
 
-### Response fields (computed, not stored)
-
-On FETCH, the server returns `modified`, `etag`, and `content-hash` as protocol metadata. These are derived from the version file at read time and are not stored in frontmatter.
-
-### If you write `---` at the top of your body
-
-It remains body content, not publisher metadata. Authoring gates may reject an
-in-body frontmatter block. Pass metadata separately.
+YAML at the top of your Markdown stays in the note itself. Some teams’
+publishing rules reject it. Use the request metadata for fields you
+want Demarkus to recognize.
 
 ## Open Knowledge Format (OKF) compatibility
 
-A single demarkus document is content-compatible with [Google's Open Knowledge Format v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog): the recognized OKF fields are stored under their OKF names (see above), and the server assigns a default `type` so every document is a typed OKF concept.
+Individual notes use the standard fields from
+[Google’s Open Knowledge Format v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog).
+Demarkus also keeps version history and a chain of SHA-256 hashes for
+each note.
 
-This is a **document-level** guarantee. At the system level demarkus is a superset, layering versioning, a SHA-256 hash chain, QUIC transport, capability auth, and LOOKUP around an OKF-compatible document. Demarkus does **not** serve or ingest OKF *bundles* over the wire (frontmatter is stripped before serving, and the `versions/` store is not a bundle tree). Bundle interop is handled out of band by the `demarkus okf` codec:
+To move a collection of notes between tools, use the `demarkus okf`
+commands. A bundle is a directory of Markdown files with their metadata.
+The Mark Protocol sends individual notes over the network, so copying
+the server’s `versions/` folder won’t produce a bundle.
 
-- `demarkus okf validate <bundle-dir>`: check a directory of markdown files for OKF v0.1 conformance.
-- `demarkus okf import <bundle-dir> mark://host/prefix`: publish an OKF bundle into a demarkus world (sanitizes/caps metadata with warnings, rewrites bundle-absolute links).
-- `demarkus okf export mark://host/prefix <out-dir>`: write a demarkus world subtree back out as a conformant OKF bundle.
+| Task | Command |
+|---|---|
+| Check a bundle against OKF v0.1 | `demarkus okf validate <bundle-dir>` |
+| Import a bundle into a space | `demarkus okf import <bundle-dir> mark://host/prefix` |
+| Export a folder and its notes | `demarkus okf export mark://host/prefix <out-dir>` |
 
-See the [protocol specification](https://github.com/latebit-io/demarkus/blob/main/docs/SPEC.md) (§14) for the full field mapping and conformance details.
+During import, Demarkus adapts links that start at the bundle root and
+warns when it has to adjust metadata. See section 9.4 of the
+[protocol specification](https://github.com/latebit-io/demarkus/blob/main/docs/SPEC.md)
+for the field mapping.
 
-## What is not supported
+## Terminal display limits
+{: #what-is-not-supported }
 
-The TUI renderer does **not** support these, even though you'll see them in other markdown ecosystems:
+The terminal browser doesn’t render footnotes, math, Mermaid, PlantUML,
+embedded SVG, wiki links, transclusions, or custom containers. Most raw
+HTML appears without styling. Use Unicode emoji directly in place of
+shortcodes like `:smile:`.
 
-- **Footnotes** (`[^1]`): not enabled in the default Glamour parser
-- **Math / LaTeX** (`$…$`, `$$…$$`): no MathJax or KaTeX equivalent
-- **Diagrams**: no Mermaid, PlantUML, or embedded SVG rendering
-- **Wiki-style links** (`[[foo]]`): not supported; write standard `[text](url)` links
-- **Embeds / transclusion**: no `![[foo]]` or similar
-- **Custom containers** (`::: note`, `:::warning`): no admonitions
-- **Raw HTML**: CommonMark allows it; Glamour passes most tags through unstyled. Do not rely on it for rendering fidelity
-- **Emoji shortcodes** (`:smile:`): use the actual Unicode character instead
+## Which links appear in the graph?
+{: #link-graph }
 
-## Link graph
+Use `[decision](decision.md)` or a reference link like `[decision][id]`
+with `[id]: decision.md` elsewhere in the file.
 
-Documents are crawlable. The link extractor (used by `demarkus graph`, document-graph views in the TUI, and federation indexing) parses with the default CommonMark parser and walks `ast.Link` nodes. It recognizes:
+The graph follows those two kinds of Markdown links. It skips plain
+URLs, angle-bracket links, and `[[wiki links]]`, even if your browser
+makes them clickable.
 
-- Inline links: `[text](url)`
-- Reference-style links: `[text][label]` + `[label]: url`
-
-It does **not** track:
-
-- Autolinks inside angle brackets: `<https://example.com>` (a different AST node type)
-- Bare URLs that Glamour linkifies at render time
-- Wiki-style `[[links]]`
-
-If you want a link to appear in the graph, use `[text](url)` or a reference link.
-
-Publisher keys such as `rel-depends-on` also declare typed document relations.
-Graph results distinguish these from ordinary links and carry source revisions.
-See [the knowledge graph](/graph/).
+To say how two notes relate, add a field such as `rel-depends-on`.
+The [graph](/graph/#typed-relations) records named relationships
+separately from ordinary links and tracks the source version.
 
 ## Document size
 
-- Body: up to 1 MiB (`MaxBodyLength = 1048576` bytes)
-- Publisher metadata: up to 50 keys, 1024 bytes total (`tags` counted at its serialized list length)
-- Stored frontmatter: up to 2 KiB on disk per version (publisher metadata plus the store's own operational fields)
+| Part of the note | Limit |
+|---|---|
+| Markdown body | 1 MiB (1,048,576 bytes) |
+| Metadata you supply | 50 fields and 4,096 bytes in total, including the saved tags list |
+| Request metadata | 64 KiB, including protocol fields |
 
-## Why so minimal?
+## Why use a small set of formats?
+{: #why-so-minimal }
 
-Demarkus is a protocol for versioned markdown, not a documentation platform. The goal is that *any* markdown renderer can consume a demarkus document sensibly, and the lowest common denominator (CommonMark + GFM) is well-understood everywhere. Features like Mermaid or math can be layered by specific clients without forcing every consumer to support them.
+The same note should make sense in an editor, a terminal, a browser,
+and an agent’s response. Standard Markdown keeps the text readable in
+all four. Readers that support diagrams and math can add those features
+without changing the original note.
 
-If a feature you need isn't here, open an issue. The renderer is swappable.
+If something you need is missing, [open an issue](https://github.com/latebit-io/demarkus/issues)
+with an example.

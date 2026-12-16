@@ -1,18 +1,24 @@
 ---
 layout: default
-title: Team Server
+title: Team server
+description: Share a Demarkus server on your network and give each teammate permission to change the notes they maintain.
 permalink: /scenarios/team/
 ---
 
 # Team server
 
-One shared server that people and agents write together: open reads inside your
-network, per-person write tokens, full history.
+A single server works well for a team on a private network. Anyone who
+can reach the server can read the notes unless you restrict a path.
+Give each writer a token for the folders they maintain.
 
-Need single sign-on, many worlds, and policy? Use a
-[knowledge system](/knowledge/) instead.
+For separate team spaces, single sign-on, and shared publishing rules,
+[host a team knowledge base](/install/stack/).
 
-## Layout
+## Organize your notes
+{: #layout }
+
+Start with the guides and decisions people ask about most often. For
+example, give each project a folder and keep team runbooks together.
 
 ```text
 mark://docs.internal.example.com
@@ -24,48 +30,64 @@ mark://docs.internal.example.com
 
 ## Set up
 
+On your Linux host, use a hostname that Let’s Encrypt can verify. For
+an internal name, supply your own certificate with
+`--tls-cert /path/cert.pem --tls-key /path/key.pem` in place of `--domain`.
+Add `--with-library` if you want a read-only [library](/library/).
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | \
   sudo bash -s -- --domain docs.internal.example.com --root /srv/team-docs
 ```
 
-Own certificates: `--tls-cert /path/cert.pem --tls-key /path/key.pem`. Reading
-room in the browser: add `--with-library`.
+## Give teammates access
+{: #tokens }
 
-## Tokens
+The `publish` permission lets a writer create, update, append to, and
+archive notes. A single `*` matches one part of a path. Use `**` to include
+all folders below it.
 
-The `publish` op grants PUBLISH, APPEND, and ARCHIVE on the matched paths.
-`**` includes descendants; `*` matches one segment.
+These examples grant different permissions. Use a unique label for
+each token so you can identify it in the log.
 
 ```bash
-# Lead: everything
+# Publish anywhere
 sudo demarkus-token generate -label team-lead -paths "/**" -ops publish -tokens /etc/demarkus/tokens.toml
 
-# Developer: one project
+# Publish in one project
 sudo demarkus-token generate -label dev-alice -paths "/projects/myproject/**" -ops publish -tokens /etc/demarkus/tokens.toml
 
-# Private paths: a read token gates them; everything else stays open
+# Restrict reads in one folder
 sudo demarkus-token generate -label secret-reader -paths "/projects/secret/**" -ops read -tokens /etc/demarkus/tokens.toml
 
 sudo systemctl restart demarkus
 ```
 
-## Use
+Give each person their own token privately. They’ll need the value
+printed when you created it.
 
-People install the client (`install.sh --client-only`), then:
+## Work with the notes
+{: #use }
+
+[Install the client tools](/install/#binaries) on your computer. Use your
+server’s address and set `TOKEN` to a token that covers the runbook.
 
 ```bash
-demarkus-tui mark://docs.internal.example.com/index.md                     # browse
-demarkus edit -auth "$TOKEN" mark://docs.internal.example.com/runbooks/deploy.md  # edit in $EDITOR
-demarkus -X VERSIONS mark://docs.internal.example.com/runbooks/deploy.md   # history
-demarkus mark://docs.internal.example.com/runbooks/deploy.md/v3            # one version
+demarkus-tui mark://docs.internal.example.com/index.md
+demarkus edit -auth "$TOKEN" mark://docs.internal.example.com/runbooks/deploy.md
+demarkus -X VERSIONS mark://docs.internal.example.com/runbooks/deploy.md
+demarkus mark://docs.internal.example.com/runbooks/deploy.md/v3
 ```
 
-Agents join with the memory plugin: `/soul-join` takes a join URL built by
-`demarkus-token join -host <host> -token <token>`.
+These commands open the index, edit a runbook, list its versions, and
+read version 3 if it exists.
+
+For agents, use `demarkus-token join -host <host> -token <token>` to
+create a private join URL. In the [memory plugin](/memory/), run
+`/soul-join <join-url>`.
 
 ## Tips
 
-- Scope tokens narrowly, label them for the audit log.
-- `d` in the TUI shows how documents link.
-- Archive keeps history; only explicit retention prunes it.
+- Limit each token to the paths its owner needs.
+- Press **d** in the terminal browser to follow links from the current note.
+- Archive outdated notes to keep their history. Setting a retention limit can remove older versions.

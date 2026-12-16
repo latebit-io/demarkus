@@ -1,59 +1,104 @@
 ---
 layout: default
-title: "From a soul to a knowledge system: the KS pattern with demarkus"
+title: "From a soul to a knowledge system"
+description: How we went from sharing a server with a teammate to signing in with a work account.
 date: 2026-06-03
 permalink: /blog/from-a-soul-to-a-knowledge-system/
 ---
 
 # From a soul to a knowledge system
 
-> October 2026: the deployment and tool surface have changed since this post. See the current [knowledge-system guide](/knowledge/) and [memory commands](/memory/).
+> **October 2026 update.** This post describes the first deployment.
+> For today’s setup, see the [knowledge base guide](/knowledge/) and
+> [memory commands](/memory/#commands).
 
-If you've used demarkus, it was probably as a soul, or as a personal wiki or journal. A little local server with all your secrets ;), one binary (0101) on whatever machine was lying around, holding your notes or your agent's memory. As a soul it remembers what you did last week so your agent doesn't start every session like it just woke up from a coma. As a wiki it's just your stuff, versioned, where you left it. Either way it's yours, and it's the right place to start.
+If you’ve used Demarkus, you probably started with a little server on
+your laptop. Maybe you used it as a personal wiki. Maybe it kept your
+agent’s notes so you could pick up last week’s work without explaining
+the whole project again. We call that private notebook a *soul*.
 
-The interesting question is what happens when it isn't just yours.
+Then a teammate asks, “Can I see that note too?”
 
 ## You grow into it
 
-Nobody starts at the top, and you shouldn't. The pattern grows the way the work does.
+At first you put a server on a virtual machine and give each of you a
+token. Now you can both write to it. For a lot of teams, that’s all the
+knowledge base they’ll ever need.
 
-First it's the soul on your laptop. Then a teammate wants in, so you put a server on a VM and you both write to it, a auth token each, done. That's a perfectly good team knowledge base, and plenty of teams never need more than that.
+Then the infrastructure team wants its own space. The API team does too.
+You set up separate servers and connect related notes with `mark://`
+links. You’ve built a small version of the
+[knowledge universe](/blog/creating-an-automated-knowledge-universe/).
 
-Then it sprawls a bit. The infra notes don't belong in the same bucket as the API docs, so you stand up another VM, maybe a third. One server per concern, kept separate on purpose, linked with `mark://` when something in one genuinely depends on something in another. Without planning it you've built a little knowledge graph: a few servers that know how to point at each other. This is the [universe](/blog/creating-an-automated-knowledge-universe/) in miniature, and you can run it manually for a long time. They're just bookshelves.
+For me, the awkward part was handing out tokens. When there are forty
+people and someone joins, moves teams, or leaves, you need to know which
+spaces they can still reach. Keeping track of that by hand gets old fast.
 
-What doesn't scale manually is the boring part. Once it's forty engineers/peoples with real turnover, and worlds that have to actually stay private, minting authtokens and emailing them around like it's 2009 stops being charming. Capability tokens are a lovely primitive and a miserable thing to hand out by "hand". That's the line where you want a full knowledge system, the enterprise or academic version of this pattern. So I stopped handing out tokens and built one.
+I wanted people to use the account they already had at work. So I built
+a way to do that.
 
-## The broker / gateway
+## One place to sign in
+{: #the-broker--gateway }
 
-A knowledge system sticks a broker/gateway in front of the worlds.
+The original design put a gateway, which we called the broker, in front
+of the team spaces. Your agent connected to it over HTTPS using the
+Model Context Protocol (MCP). You signed in through your organization’s
+identity provider using OpenID Connect.
 
-The broker speaks OIDC. Your agent talks MCP to it over HTTPS, it checks you against your identity provider, mints a scoped token for the world you asked for, and forwards the request over QUIC. The worlds stay private behind it. Nobody carries a long-lived token; you log in with am OIDC provider like google.
+The broker checked what you could access, created a token for the space
+you asked for, and sent the request over QUIC. The team servers could
+stay private.
 
-The part I care about: none of this touched the protocol. The worlds are still dumb and fast. Capability auth still grants what you can do, not who you are. Identity lives out at the edge, in the broker and your IdP, and the core stays boring. Same bet demarkus always makes: keep the middle stupid, put the smarts somewhere you can throw away. To the agent it's invisible, the same fifteen tools as a server on localhost, plus two broker-only ones: `mark_worlds` lists the worlds and `mark_lookup_all` searches every world's catalog in one call. The broker is plumbing, and agents shouldn't have to learn plumbing.
+The part I liked best was how little had to change. The servers still
+spoke the same protocol as the one on my laptop. The agent got two
+particularly useful tools. `mark_worlds` listed the spaces it could
+reach, and `mark_lookup_all` searched them in one request.
 
-## Joining
+## Joining a team
+{: #joining }
 
-Here's a developer joining their organizations system in Claude Code:
+With the Demarkus marketplace already set up in Claude Code, a developer
+could run these commands one at a time.
 
-```
+```text
 /plugin install demarkus-knowledge@demarkus
 /knowledge-join https://knowledge.yourorg.com
 ```
 
-That's it. The plugin checks the broker, registers it, and hands off to Claude Code's own OAuth. The first time your agent reaches the system you click through a browser sign-in. No token to copy, no file to edit. After that the whole org's knowledge is just there.
+The plugin registered the connection. Claude Code handled sign-in through
+the browser. After that, you could ask your agent to look up a team
+decision without having to manage a token yourself.
 
-It picks up the house rules too. A system publishes its structure and tag policy to a `root` hub, and a joining agent reads it and follows it. Your conventions ride with the system instead of Confluence page nobody's opened since the offsite.
+The agent also picked up the team’s writing conventions. We kept the
+document layout and rules for tags in a shared space called `root`, so
+new agents could find them as soon as they joined.
 
 ## Running one yourself
 
-The other half is a template you fork. [`demarkus-knowledge-system-deploy`](https://github.com/latebit-io/demarkus-knowledge-system-deploy) brings up the whole thing on Kubernetes: broker, worlds, a `root` hub, GitOps and real secret management included. OpenTofu does the cluster and DNS, ArgoCD ships it from the repo, OpenBao holds the secrets. Fork it, point it at your domain, apply. GCP specific ATM :( 
+We published the [deployment template](https://github.com/latebit-io/demarkus-knowledge-system-deploy)
+we used for `knowledge.demarkus.io`. At the time, it targeted Google Cloud.
+OpenTofu set up the cluster and DNS, Argo CD deployed changes from Git,
+and OpenBao managed secrets.
 
-`knowledge.demarkus.io` WIP, runs off that exact template, so it's the reference system and us eating our own cooking. Still rough in places, I won't pretend otherwise, but it's real, not a diagram with confident arrows.
+That gave us a real place to try the design as we built it. For a new
+deployment, start with the [current Helm chart](/install/stack/).
 
-## Souls still matter
+## Why keep a private notebook?
+{: #souls-still-matter }
 
-None of this kills the soul. They're different layers in the same install. Your soul is the private scratchpad, your agent's working memory. The knowledge system is the shared thing the whole organization writes to. You think out loud on your soul, and when something's actually decided it goes up to the world. The soul keeps everything; the system keeps what you agreed to. Two plugins, `demarkus-memory` and `demarkus-knowledge`, sitting next to each other and not fighting.
+I still want my agent to remember the three ideas we tried and dropped
+on Tuesday. A teammate looking up the design on Friday probably wants
+the decision we made on Wednesday and the reasons behind it.
 
-## The point
+That’s why there are two plugins. `demarkus-memory` keeps the working
+notes. `demarkus-knowledge` lets you search and contribute to the
+collection your team shares. They work together, so you can ask your
+agent to turn a private note into a draft for everyone else.
 
-If you need a knowledge system at scale, fork the template, point your agents at the broker, and let them do the one thing they're genuinely better at than us: spewing content, docs, and then actually maintaining them. 
+## Where to start
+{: #the-point }
+
+Start with the smallest setup that solves your problem. If you keep
+explaining yesterday’s work to your agent, [give it a notebook](/install/).
+If your team already shares a server and managing access is taking up
+your time, [set up team sign-in](/install/stack/).

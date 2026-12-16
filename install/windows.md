@@ -1,31 +1,33 @@
 ---
 layout: default
 title: Install on Windows (WSL2)
+description: Use Demarkus on Windows with WSL2. Set up the client or server and check the connection from Linux or PowerShell.
 permalink: /install/windows/
 ---
 
 # Install on Windows (WSL2)
 
-Demarkus runs natively on Linux. On Windows, install it inside WSL2 (Windows Subsystem for Linux).
+On Windows, run Demarkus inside the Windows Subsystem for Linux (WSL2).
+If you already have a Linux terminal in WSL2, you can skip the first step.
 
 ## Prerequisites
 
 ### 1. Enable WSL2
 
-Open PowerShell as Administrator:
+Open PowerShell as an administrator and install WSL.
 
 ```powershell
 wsl --install
 ```
 
-Restart when prompted. This installs Ubuntu by default. Open "Ubuntu" from the Start menu or run `wsl` in PowerShell.
+Restart Windows if prompted. Open Ubuntu from the Start menu or run `wsl`
+in PowerShell to start the default Linux distribution.
 
 ### 2. Enable systemd (server only)
 
-The server runs as a systemd service. If your WSL distribution has not enabled
-systemd, add the setting below. Skip this for client-only installs.
-
-Inside your WSL2 terminal:
+Skip this step if you only need the client or if systemd is already running.
+For a server install, check `/etc/wsl.conf` in your Linux terminal. If it
+already has a `[boot]` section, set `systemd=true` there. Otherwise, add one.
 
 ```bash
 sudo tee -a /etc/wsl.conf >/dev/null <<'EOF'
@@ -35,13 +37,13 @@ systemd=true
 EOF
 ```
 
-Then from a Windows PowerShell:
+Save your work in WSL. In PowerShell, stop WSL so it can reload the settings.
 
 ```powershell
 wsl --shutdown
 ```
 
-Re-open WSL. Verify systemd is running:
+Reopen WSL and check that systemd is running.
 
 ```bash
 systemctl is-system-running
@@ -49,13 +51,16 @@ systemctl is-system-running
 
 ## Install inside WSL2
 
+Run one of the following commands in your Linux terminal.
+
 ### Client only
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash -s -- --client-only
 ```
 
-### Full server + client
+### Server and client
+{: #full-server--client }
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | sudo bash
@@ -63,22 +68,21 @@ curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
 
 ## Access from Windows
 
-Demarkus uses **QUIC over UDP**. Run its clients inside WSL2:
-
-Any client running inside WSL2 reaches the server directly at `mark://localhost:6309`:
+If you installed a local server with the default self-signed certificate,
+check it from inside WSL2.
 
 ```bash
 demarkus --insecure mark://localhost:6309/health
 ```
 
-From PowerShell or CMD, invoke the WSL binary:
+You can run the same check from PowerShell or Command Prompt through `wsl`.
 
 ```powershell
 wsl demarkus --insecure mark://localhost:6309/health
 ```
 
-Windows `netsh interface portproxy` forwards TCP, not UDP. For access from other
-machines, configure [WSL mirrored networking](https://learn.microsoft.com/en-us/windows/wsl/networking#mirrored-mode-networking)
+Demarkus uses QUIC over UDP. Windows `netsh interface portproxy` only forwards
+TCP. To reach the server from other computers, configure [WSL mirrored networking](https://learn.microsoft.com/en-us/windows/wsl/networking#mirrored-mode-networking)
 and its firewall, or deploy the server on a Linux host.
 
 ## Related

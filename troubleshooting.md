@@ -1,212 +1,221 @@
 ---
 layout: default
 title: Troubleshooting
+description: Fix missing memory tools, sign-in problems, installation errors, failed connections, and notes that won’t save.
 permalink: /troubleshooting/
 nav: docs
 ---
 
 # Troubleshooting
 
-## Plugin issues
+If your agent can’t find its notes, start with `/soul-status`. In Codex,
+run `$demarkus-memory:soul-status`. The result shows which memory your
+project uses and what to check next.
 
-### Memory tools missing or failing
+## Agent plugins
+{: #plugin-issues }
 
-Run `/soul-status`: it checks the connection and says what to fix. `/soul-init`
-reconfigures the local soul. The session status line also shows a ⚠️ warning
-when something is unhealthy.
+### Memory tools are missing
+{: #memory-tools-missing-or-failing }
 
-- **Cursor**: if `demarkus-memory` shows as failed before the first conversation, toggle it once under Settings → MCP.
-- **OpenCode**: restart after install; the first session provisions the memory.
-- In **pi** with the older MCP adapter, run `/mcp` once or restart to connect the new server.
-- In **Codex**, review the Demarkus hooks in `/hooks`, start a fresh thread, and run `$demarkus-memory:soul-status`. See the [Codex setup guide](/install/#codex).
+Start a new chat in the project after you install the plugin. If you
+still can’t see the tools, check your agent’s settings.
 
-### Knowledge system won't connect
+- In **Cursor**, open **Settings → MCP**. If `demarkus-memory` shows a failure before your first chat, turn it off and back on once.
+- In **OpenCode**, restart the app. The first session sets up your memory.
+- In **pi** with the older MCP adapter, run `/mcp` or restart to connect.
+- In **Codex**, open `/hooks`, review the Demarkus hooks, and [finish the setup](/install/#codex) in a fresh thread.
 
-Check the full `https://` address and follow the
-[join steps for your agent](/knowledge/#join). Restart Cursor or OpenCode V2
-after joining to load the new server. In Cursor, sign in under Settings → MCP.
-In OpenCode V2, open `/mcps`, select the server, and sign in.
+Use `/soul-init` if you need to set up local memory again.
 
-In Codex, use `$demarkus-knowledge:knowledge-join <url>`. If sign-in is
-pending, run `codex mcp login <slug>` in your terminal with the name from
-`codex mcp list`. Restart Codex and start a new thread.
+### You can’t connect to a knowledge base
+{: #knowledge-system-wont-connect }
 
-### A write is refused
+Check the full address, including `https://`, and follow the
+[join steps for your agent](/knowledge/#join).
 
-The refusal names the fix:
+- **Cursor** and **OpenCode V2** need a restart after you join. Sign in under **Settings → MCP** in Cursor. In OpenCode, select the server in `/mcps` and sign in.
+- In **Codex**, join with `$demarkus-knowledge:knowledge-join <url>`. If sign-in is pending, run `codex mcp list` in a terminal to find the server name, then run `codex mcp login <slug>` with that name. Restart Codex and open a new thread.
 
-- **Missing tags or axes**: add them to `metadata`, using values from the policy.
-- **Secret detected**: remove it; the line is named.
-- **Near-duplicate**: update the document it names, or pass `near-duplicate-override` with a reason to keep both.
-- **Wrong destination**: the project writes to its bound memory; `/soul-default` changes the binding.
+### A note won’t save
+{: #a-write-is-refused }
 
----
+Read the message that came back with the note. It identifies the check
+that stopped the save.
 
-## Install issues
+| Message | What to do |
+|---|---|
+| Missing tags or required fields | Add the values your team’s [policy](/knowledge/#policy) requires to `metadata`. |
+| Secret detected | Remove the secret from the line the message identifies. |
+| Near-duplicate | Update the existing note. If both are useful, pass `near-duplicate-override` with a reason. |
+| Wrong destination | Run `/soul-default` to choose where this project saves notes. |
+
+## Installation
+{: #install-issues }
 
 ### `Permission denied` writing to `/usr/local/bin`
 
-The installer tries sudo when `/usr/local/bin` is not writable, including when
-piped from curl. If sudo is unavailable, a fresh install uses `~/.local/bin`.
+For a client install, the installer tries `sudo` if it can’t write to
+`/usr/local/bin`. On a fresh install without `sudo`, it can use
+`~/.local/bin`. Check the install location in the output. On Linux, a
+[server install](/install/linux/) needs permission to set up systemd.
 
-If you see permission errors, check that `~/.local/bin` is in your PATH:
+### `command not found: demarkus`
+
+Check that your shell looks in the folder where the installer put the
+tools. If it used `~/.local/bin`, check your `PATH`.
 
 ```bash
-echo $PATH | grep -o "$HOME/.local/bin"
+echo "$PATH" | tr ':' '\n' | grep -Fx "$HOME/.local/bin"
 ```
 
-If not:
+If that prints nothing and you use zsh, add the folder and reload your
+shell settings.
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 source ~/.zshrc
 ```
 
-### `command not found: demarkus`
-
-The install directory isn't in PATH. See above.
-
 ### Checksum mismatch
 
-The download may be corrupt. Delete the temp files and retry:
+The downloaded file doesn’t match the release checksum. Run your
+[install command](/install/#binaries) again to download a fresh copy.
+If the error continues, [report it](https://github.com/latebit-io/demarkus/issues)
+with the release and platform.
 
-```bash
-# Just re-run the install script
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash -s -- --client-only
-```
-
----
-
-## Connection issues
+## Connections
+{: #connection-issues }
 
 ### `x509: certificate signed by unknown authority`
 
-The server is using the built-in self-signed certificate. Add `--insecure`:
+Your client couldn’t verify the server’s certificate. On a remote server,
+check the certificate and its chain. For a local test using the built-in
+self-signed certificate, check the connection with `--insecure`.
 
 ```bash
-demarkus --insecure mark://localhost:6309/index.md
-demarkus-tui --insecure mark://localhost:6309/index.md
+demarkus --insecure mark://localhost:6309/health
 ```
-
-Only use `--insecure` for local/trusted servers.
 
 ### `connection refused` or timeout
 
-The server isn't running. Check:
+Check the server address and port. Then check whether the service is
+running and read the recent logs.
 
-**macOS (launchd):**
+**macOS with launchd**
 
 ```bash
-# Check if the service is loaded
 launchctl list | grep demarkus
-
-# View logs
 tail -f ~/.demarkus/logs/demarkus.err
 ```
 
-**Linux (systemd):**
+**Linux with systemd**
 
 ```bash
 sudo systemctl status demarkus
 journalctl -u demarkus -f
 ```
 
-**Manual start (any platform):**
+If you normally start the server by hand, use your notes folder in
+place of `~/my-docs`.
 
 ```bash
-demarkus-server -root ~/my-docs
+demarkus-server -root ~/my-docs -listen 127.0.0.1
 ```
 
-### Can't connect from another machine
+### You can’t connect from another computer
+{: #cant-connect-from-another-machine }
 
-Make sure UDP port 6309 is open in your firewall:
+If the server is meant to accept remote connections, check its listening
+address and firewall rules. On Linux, look for a UDP listener on port 6309.
 
 ```bash
-# Linux
-sudo ufw allow 6309/udp
-
-# Verify the server is listening
 ss -ulnp | grep 6309
 ```
 
----
+A server bound to `127.0.0.1` accepts only local connections. For a
+public server, check the [network setup](/scenarios/public-hub/#set-up).
 
-## Server issues
+## Server
+{: #server-issues }
 
 ### `No such file or directory` on startup
 
-The content root doesn't exist. Create it:
+Check the path you passed to `-root`. If this is a new server and the
+directory doesn’t exist, create it and give the service user access.
+For example, if you run the server yourself, you can use a folder in
+your home directory.
 
 ```bash
-mkdir -p /srv/site
-demarkus-publish -root /srv/site -path /index.md -body "# Hello"
+mkdir -p ~/my-docs
+demarkus-publish -root ~/my-docs -path /index.md -body "# Hello"
 ```
 
-### Writes returning `unauthorized` or `forbidden`
+### Saving returns `unauthorized` or `forbidden`
+{: #writes-returning-unauthorized-or-forbidden }
 
-No tokens file is configured, or the token is wrong. Check:
+1. Check that the server reads the right token file with `-tokens /path/to/tokens.toml`.
+2. Make sure the token grants `publish` on the path you’re editing.
+3. Use the raw token that `demarkus-token generate` printed. The token label only identifies it in the logs.
 
-1. Start the server with `-tokens /path/to/tokens.toml`
-2. Make sure the token value matches what `demarkus-token generate` printed
-3. Use `-auth <raw-token>` in the client (not the token ID)
+### The service won’t start with `launchctl load` on macOS 14 or later
+{: #server-wont-start-after-launchctl-load-macos-14 }
 
-### Server won't start after `launchctl load` (macOS 14+)
-
-`launchctl load` is deprecated on macOS 14+. Use:
+Use `launchctl bootstrap` to load the service for your user account.
 
 ```bash
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/io.latebit.demarkus.plist
 ```
 
----
+## Terminal browser
+{: #tui-issues }
 
-## TUI issues
+### The browser opens to a blank screen
+{: #tui-shows-blank-screen }
 
-### TUI shows blank screen
-
-The TUI requires a document path, not just a host:
+Include a document path in the address. For a local server with an
+index and a self-signed certificate, try this command.
 
 ```bash
-# Wrong
-demarkus-tui --insecure mark://localhost:6309
-
-# Correct
 demarkus-tui --insecure mark://localhost:6309/index.md
 ```
 
-### Links don't navigate
+### A link won’t open
+{: #links-dont-navigate }
 
-Use `Tab` to cycle links, then `Enter` to follow. The highlighted link text shows the current selection.
+Press **Tab** until the link is highlighted, then press **Enter**.
+[See all keyboard shortcuts](/reference/tui-keybindings/).
 
----
-
-## MCP issues
+## MCP connections
+{: #mcp-issues }
 
 ### `demarkus-mcp` not found
 
-The MCP binary is installed alongside `demarkus` and `demarkus-tui`. If it's missing, reinstall:
+The [client installer](/install/#binaries) includes `demarkus-mcp` alongside
+`demarkus` and `demarkus-tui`. Check your `PATH` and reinstall the client
+tools if the file is missing.
+
+### MCP tools are missing in Claude Code
+{: #mcp-tools-not-appearing-in-claude-code }
+
+For a manual setup, put `.mcp.json` in the project’s top folder and use
+the full path to `demarkus-mcp` in the `command` field. This command prints
+the path.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash -s -- --client-only
-```
-
-### MCP tools not appearing in Claude Code
-
-Check your `.mcp.json` path is in the project root and the `command` path is absolute:
-
-```bash
-which demarkus-mcp
-# Use that absolute path in .mcp.json
+command -v demarkus-mcp
 ```
 
 ### `mark_publish` returns `conflict`
 
-Your `expected_version` is stale. Review the returned merge candidate, or fetch
-the latest body and reconcile your changes before retrying at the new version.
+The note changed after you opened it. Review the suggested merge or fetch
+the latest version and apply your edits to it. Try again with that
+version number as `expected_version`.
 
----
+## Get help
+{: #getting-help }
 
-## Getting help
-
-- [GitHub Issues](https://github.com/latebit-io/demarkus/issues)
-- Browse the project memory: `demarkus-tui mark://soul.demarkus.io/index.md`
+[Open a GitHub issue](https://github.com/latebit-io/demarkus/issues) with
+your platform, version, and the steps that led to the error. Remove any
+tokens and private notes before sharing logs. You can also search
+[our project notes](https://soul.demarkus.io) for previous fixes.

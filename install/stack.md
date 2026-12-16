@@ -1,48 +1,56 @@
 ---
 layout: default
-title: Install a Knowledge System
+title: Host a team knowledge base
+description: Set up team spaces, single sign-on, agent access, and the library on Kubernetes using the Demarkus Helm chart.
 permalink: /install/stack/
 ---
 
-# Install a knowledge system
+# Host a team knowledge base
+{: #install-a-knowledge-system }
 
-One Helm chart, `demarkus-knowledge-system`, installs the worlds, single
-sign-on, the MCP gateways, and an optional [library](/library/). Declare each
-world once in one values file.
+Use the `demarkus-knowledge-system` Helm chart to give teams their own
+spaces and let everyone sign in with a work account. You can configure
+access for agents and turn on the [library](/library/) in the same file.
 
-## What runs
+## What the chart installs
+{: #what-runs }
 
 | Component | Role |
 |---|---|
-| `demarkus-knowledge` | Worlds, OIDC login, knowledge and memory gateways, cross-world graph |
-| `demarkus-library` | Web reading room, with an optional AI agent |
+| `demarkus-knowledge` | Serves team spaces, handles sign-in, connects agents, and builds a map of linked notes |
+| `demarkus-library` | Lets people read notes in a browser and optionally ask an AI agent questions |
 
-- **Two or more replicas**, stateless. Each world keeps its history in its own GCS bucket; writes commit by compare-and-swap.
-- **New worlds on first start.** An empty bucket becomes a world, seeded with the chart's initial policy.
-- **Background work** (sweeper, cross-world graph) runs on one replica under a Kubernetes Lease.
+Each team space, or **world**, keeps its history in a Google Cloud Storage
+(GCS) bucket. The first time Demarkus opens an empty bucket, it creates
+the space and adds the chart’s initial policy.
+
+Run at least two replicas. They check the stored version before committing
+a change. A Kubernetes Lease assigns background work, including the shared
+graph, to one replica at a time.
 
 ## Prerequisites
 
-- Kubernetes with workload identity, and one GCS bucket per world
-- An OIDC provider and a registered client
+- A Kubernetes cluster with workload identity and a GCS bucket for each space
+- An OpenID Connect (OIDC) provider and a registered client
 - Ingress and TLS for the gateway and the library
 
 ## Install
 
-Start from the chart's
-[example values](https://github.com/latebit-io/demarkus/tree/main/deploy/helm/demarkus-knowledge-system),
-then:
+Copy the [example values](https://github.com/latebit-io/demarkus/tree/main/deploy/helm/demarkus-knowledge-system)
+into `knowledge-system.yaml`. Add each space once, set the hostnames and
+login details, then install the chart.
 
 ```bash
 helm upgrade --install demarkus oci://ghcr.io/latebit-io/charts/demarkus-knowledge-system \
   --namespace demarkus --create-namespace --values knowledge-system.yaml
 ```
 
-Publish your policy, template, and style guide to
-`mark://root/.well-known/demarkus/`. Joining agents read them, so your
-conventions need no separate onboarding doc.
+Publish your [policy, template, and style guide](/knowledge/#policy) to
+`mark://root/.well-known/demarkus/`. Agents read these when they join.
 
-Users join:
+Give teammates the [setup instructions for their agent](/knowledge/#join)
+and your server address. For example, in Claude Code they can run this
+command with your hostname.
 
 ```text
 /knowledge-join https://knowledge.example.com
@@ -50,24 +58,27 @@ Users join:
 
 ## Hosted memory
 
-Give the gateway a second hostname (`broker.memory.publicURL`) and it serves
-hosted memory: one private world per signed-in person, provisioned on first use
-(`static`, `allowlisted`, or `open`). Users connect any MCP host to
-`https://memory.example.com/mcp`. [Memory →](/memory/#remote-and-hosted-memory)
+To give each person a private notebook, set `broker.memory.publicURL` to a
+second hostname and choose who can use it (`static`, `allowlisted`, or
+`open`). Demarkus creates each notebook on first use. Teammates can
+[connect to hosted memory](/memory/#remote-and-hosted-memory) using an
+address like `https://memory.example.com/mcp`.
 
 ## References
 
-- [Chart README](https://github.com/latebit-io/demarkus/tree/main/deploy/helm/demarkus-knowledge-server): every value, rate limits, HA
-- [Reference deployment](https://github.com/latebit-io/demarkus-knowledge-system-deploy): GKE and GitOps
-- [Local harness](https://github.com/latebit-io/demarkus/tree/main/deploy/kind): kind with a mock OIDC and fake GCS
+- [Chart settings, rate limits, and availability](https://github.com/latebit-io/demarkus/tree/main/deploy/helm/demarkus-knowledge-server)
+- [Example deployment with GKE and GitOps](https://github.com/latebit-io/demarkus-knowledge-system-deploy)
+- [Test locally with kind, simulated login, and storage](https://github.com/latebit-io/demarkus/tree/main/deploy/kind)
 
-## Smaller
+## Run a single server
+{: #smaller }
 
-One world on one Linux host, with a read-only reading room, no single sign-on:
+If one shared space with open reads is enough, run a server and a
+read-only library on a Linux host. This setup omits single sign-on.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | \
   sudo bash -s -- --domain docs.example.com --root /srv/site --with-library
 ```
 
-See the [team server guide](/scenarios/team/) for shared writes with tokens.
+See the [team server guide](/scenarios/team/) to give each person a token for publishing.

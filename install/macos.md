@@ -1,30 +1,33 @@
 ---
 layout: default
 title: Install on macOS
+description: Install the Demarkus command-line tools on a Mac, start a server at login, or build from source.
 permalink: /install/macos/
 ---
 
 # Install on macOS
 
-Want memory for your agent? The [plugin](/memory/#install) needs none of this.
+Use this guide to work in Terminal or run your own server. For local agent
+memory, [install the plugin](/install/#memory-for-your-agent) and you’re set.
 
-## Client only (recommended first step)
+## Install the client tools
+{: #client-only-recommended-first-step }
 
-Install the CLI, TUI browser, and MCP server with one command:
+This command installs the command-line client, terminal browser, and MCP server.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash -s -- --client-only
 ```
 
-The installer prefers `/usr/local/bin`, falling back to `~/.local/bin` when sudo
-is unavailable. If it uses the fallback, add it to your PATH:
+The installer tries `/usr/local/bin` first. If it uses `~/.local/bin`, add
+that folder to your shell’s `PATH`. For zsh, run these two lines.
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 source ~/.zshrc
 ```
 
-Verify:
+Check that each tool prints its help.
 
 ```bash
 demarkus --help
@@ -32,7 +35,14 @@ demarkus-tui --help
 demarkus-mcp --help
 ```
 
-## Server + client (full install)
+## Install the server and client
+{: #server--client-full-install }
+
+Choose one of these commands to run the server when you log in.
+The service listens on all network interfaces by default, and reads
+are open unless you [restrict access](/security/#authentication).
+For a notebook you use only on this Mac, [use the memory plugin](/install/)
+or [run a server on the loopback address](#running-manually-without-launchd).
 
 ### With your own TLS certificate
 
@@ -41,13 +51,15 @@ curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
   bash -s -- --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem
 ```
 
-### With self-signed TLS (dev/local)
+### With a self-signed certificate
+{: #with-self-signed-tls-devlocal }
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash
 ```
 
-This uses a built-in self-signed certificate. Use `--insecure` on the client when connecting.
+Use this option on a test network. If you connect from the same Mac,
+add `--insecure` to the client command for the self-signed certificate.
 
 ### What the installer does
 
@@ -57,19 +69,25 @@ This uses a built-in self-signed certificate. Use `--insecure` on the client whe
 - Starts the server automatically on login
 - Copies TLS certificates to `~/.demarkus/tls/` if provided
 
-## Running manually (without launchd)
+## Run the server in Terminal
+{: #running-manually-without-launchd }
+
+To run a local server by hand, choose a folder for your documents. If the
+login service is already running, use a different port, such as `-port 6310`.
 
 ```bash
-demarkus-server -root ~/my-docs
+demarkus-server -root ~/my-docs -listen 127.0.0.1
 ```
 
-With TLS:
+To use your own certificate, include the paths to both files.
 
 ```bash
-demarkus-server -root ~/my-docs -tls-cert ~/cert.pem -tls-key ~/key.pem
+demarkus-server -root ~/my-docs -listen 127.0.0.1 -tls-cert ~/cert.pem -tls-key ~/key.pem
 ```
 
 ## Build from source
+
+Install Go 1.27 or later and run the build from the repository root.
 
 ```bash
 git clone https://github.com/latebit-io/demarkus.git
@@ -77,7 +95,8 @@ cd demarkus
 make all
 ```
 
-Binaries are placed in `server/bin/`, `client/bin/`, `tools/bin/`, and `knowledge/bin/`. Requires Go 1.27 or later.
+The build puts the tools in `server/bin/`, `client/bin/`, `tools/bin/`,
+and `knowledge/bin/`.
 
 ## Upgrade
 
@@ -85,9 +104,11 @@ Binaries are placed in `server/bin/`, `client/bin/`, `tools/bin/`, and `knowledg
 demarkus-install update
 ```
 
-Or re-run the install script. It preserves your tokens, TLS certs, and content directory.
+You can also run the installer again. It keeps your tokens, certificates, and notes.
 
 ## Uninstall
+
+[Check what the uninstaller removes](/upgrade/#uninstall) before you run it.
 
 ```bash
 demarkus-install uninstall
@@ -95,5 +116,5 @@ demarkus-install uninstall
 
 ## Related
 
-- [Personal knowledge base scenario](/scenarios/personal-wiki/)
+- [Set up a personal wiki](/scenarios/personal-wiki/)
 - [Troubleshooting](/troubleshooting/)

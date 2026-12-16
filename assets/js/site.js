@@ -110,6 +110,25 @@ function setupDemo(link) {
   })
 }
 
+function setupAtlas(atlas) {
+  const button = atlas.querySelector(".motion-toggle")
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)")
+  function setMotion() {
+    button.hidden = reduced.matches
+    atlas.classList.toggle("animated", !reduced.matches)
+  }
+  setMotion()
+  reduced.addEventListener("change", setMotion)
+  button.addEventListener("click", () => {
+    const paused = atlas.classList.toggle("paused")
+    button.setAttribute("aria-label", paused ? "Play animation" : "Pause animation")
+  })
+  new IntersectionObserver(([entry]) => {
+    atlas.classList.toggle("offscreen", !entry.isIntersecting)
+  }).observe(atlas)
+}
+
+document.querySelectorAll(".atlas").forEach(setupAtlas)
 document.querySelectorAll("[data-agents]").forEach(setupAgents)
 document.querySelectorAll(".agent-guide pre, .copyable pre").forEach(enableCopy)
 document.querySelectorAll(".contents").forEach(setupContents)

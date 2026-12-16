@@ -1,40 +1,54 @@
 ---
 layout: default
 title: Install on Linux
+description: Install the Demarkus server and client on Linux. Set up certificates, run the systemd service, or serve a read-only collection of notes.
 permalink: /install/linux/
 ---
 
 # Install on Linux
 
-Want memory for your agent? The [plugin](/memory/#install) needs none of this.
+Use this guide to host notes on Linux or work from the command line.
+For local agent memory, [install the plugin](/install/#memory-for-your-agent)
+and it will set up the server for you.
 
-## Quick install (server + client)
+## Install the server and client
+{: #quick-install-server--client }
+
+The server listens on all network interfaces by default. Review
+[who can read your notes](/security/#authentication) before adding data.
+
+The installer needs permission to write to `/usr/local/bin` and set up a
+systemd service. Run `bash` with `sudo` so those permissions apply to the installer.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | sudo bash
 ```
 
-> Pipe into `sudo bash` (not `sudo curl`) so the **installer** runs as root; it needs to write to `/usr/local/bin` and install the systemd service. `sudo curl … | bash` only elevates `curl`, and the server install will abort.
+You get the server, token and publishing tools, command-line client,
+terminal browser, and MCP server. [See what each tool does](/ecosystem/#binaries).
 
-This installs `demarkus-server`, `demarkus-token`, `demarkus-publish`, `demarkus`, `demarkus-tui`, and `demarkus-mcp`.
+Add `--with-library` to let people read notes in a browser. To give teams
+separate spaces and single sign-on, [set up a knowledge system](/install/stack/).
 
-Add `--with-library` for a read-only web reading room. For many worlds and OIDC login, use the [knowledge-system chart](/install/stack/).
+## Use a Let’s Encrypt certificate
+{: #with-lets-encrypt-tls }
 
-## With Let's Encrypt TLS
+Point your domain at the server and allow incoming TCP traffic on port 80
+so Let’s Encrypt can verify the domain. Replace `yourdomain.com` below.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | \
   sudo bash -s -- --domain yourdomain.com --root /srv/site
 ```
 
-The installer:
-1. Runs `certbot certonly --standalone` to obtain the certificate
-2. Configures the server to use it
-3. Sets up a cron job for auto-renewal with zero-downtime reload (`SIGHUP`)
+The installer runs Certbot, configures the server, and schedules renewals.
+After renewal, `SIGHUP` tells the server to load the new certificate while
+it’s running.
 
-**Prerequisite:** Port 80 must be open for the Let's Encrypt HTTP challenge.
+## Use your own TLS certificate
+{: #with-your-own-tls-certificate }
 
-## With your own TLS certificate
+Supply the paths to your certificate and private key.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | \
@@ -48,16 +62,23 @@ curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
   bash -s -- --client-only
 ```
 
-No sudo needed for client-only. Installs to `~/.local/bin` if `/usr/local/bin` is not writable.
+You can run this without `sudo`. If the installer can’t write to
+`/usr/local/bin`, it uses `~/.local/bin`.
 
-## Read-only server (maximum security)
+## Run a read-only server
+{: #read-only-server-maximum-security }
+
+If visitors only need to read your notes, use the read-only installer.
+For a public site, get the certificate first. This installer copies an
+existing Let’s Encrypt certificate for the domain you specify.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install-readonly.sh | \
   sudo bash -s -- --domain yourdomain.com
 ```
 
-Installs the server inside a chroot with zero write access. Publish content locally with `demarkus-publish`. See [Security Model](/security/) for details.
+It runs the server in a read-only directory tree using `chroot`. Publish
+changes on the host with [`demarkus-publish`](/security/#publishing-content-locally).
 
 ## What the installer does
 
@@ -68,13 +89,17 @@ Installs the server inside a chroot with zero write access. Publish content loca
 
 ## Firewall
 
-Open UDP port 6309:
+To accept connections from other computers, allow UDP traffic on port 6309.
+For example, if you use UFW, run this command.
 
 ```bash
 sudo ufw allow 6309/udp
 ```
 
-## Managing the service
+## Manage the service
+{: #managing-the-service }
+
+Use the line for the action you want. The last command follows the logs.
 
 ```bash
 sudo systemctl status demarkus
@@ -89,9 +114,11 @@ journalctl -u demarkus -f
 sudo demarkus-install update
 ```
 
-Or re-run the install script. It preserves tokens, TLS certs, and the content directory.
+You can also run the installer again. It keeps your tokens, certificates, and notes.
 
 ## Uninstall
+
+[Check what the uninstaller removes](/upgrade/#uninstall) before you run it.
 
 ```bash
 sudo demarkus-install uninstall
@@ -99,16 +126,16 @@ sudo demarkus-install uninstall
 
 ## Build from source
 
+Install Go 1.27 or later, then build the project.
+
 ```bash
 git clone https://github.com/latebit-io/demarkus.git
 cd demarkus
 make all
 ```
 
-Requires Go 1.27 or later.
-
 ## Related
 
-- [Public hub scenario](/scenarios/public-hub/)
+- [Host a public site](/scenarios/public-hub/)
 - [Install a knowledge system](/install/stack/)
 - [Troubleshooting](/troubleshooting/)

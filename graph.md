@@ -1,69 +1,74 @@
 ---
 layout: default
-title: The Knowledge Graph
-description: See how Markdown links connect decisions, project notes, and bug fixes so agents and teammates can follow the history of a change.
+title: The knowledge graph
+description: Follow the links between a bug fix, the decision behind it, and the notes that depend on it. Explore the graph from a browser, terminal, or agent.
 permalink: /graph/
 ---
 
 # The knowledge graph
 
-When a question spans several notes, the agent follows the links between them
-and reads only the sections it needs. A fix links to the decision it depends on,
-and a new decision records the one it replaced, so the history stays easy to
-follow. Every markdown link is tracked, and you can also record how two
-documents relate.
+The graph is a map of your notes. Each dot is a document. A line between
+two dots means the documents are connected.
+
+Say a bug report links to a fix, and the fix links to a design decision.
+You can follow those links to find out why the code works the way it does.
+Your agent can follow them too, reading just the sections it needs.
 
 <figure class="shot">
   <a href="/demarkus-soul-graph.svg">
-    <img src="/demarkus-soul-graph.svg" width="3200" height="2100" alt="Open the full map of 261 documents and 840 links in the Demarkus agent’s memory" />
+    <img src="/demarkus-soul-graph.svg" width="3200" height="2100" alt="Open the map of 261 documents and 840 links in the Demarkus project" />
   </a>
-  <figcaption>A snapshot of the agent’s memory for Demarkus. Open the graph to zoom in on individual notes.</figcaption>
+  <figcaption>A snapshot of our agent’s project notes. Open the map to zoom in and read the labels.</figcaption>
 </figure>
 
-## How links are tracked
+## Explore the graph
+{: #see-it }
 
-Any markdown link between two documents counts. The graph records the link
-text, the section the link sits in, and how often it appears, and it updates on
-every publish.
+- **In the [library](/library/#see-the-graph)**, open a team’s space and choose its map to see the notes or its canvas to follow links.
+- **In the [terminal browser](/reference/tui-keybindings/)**, press `d` for links from this note, `r` for links back to it and other relationships, or `t` for the whole map.
+- **In a chat**, ask “Which decisions depend on this one? Show me the notes.” With the full `demarkus-mcp` tool set, `mark_graph_export` saves a Markdown map and `mark_graph_publish` shares it.
 
-A new document is linked from the nearest index when first published; if there
-is no index to link from, the publish says so. `/soul-doctor` and
-`/knowledge-doctor` report broken links, orphaned documents, and missing
-indexes.
+## How notes connect
+{: #how-links-are-tracked }
 
-## Typed relations
+Add a [Markdown link](/reference/markdown/#link-graph) from one note to
+another. When you publish, Demarkus records the link text, which section
+it came from, and how often it appears. The graph stays on disk between
+sessions.
 
-To record *why* two documents connect, add `rel-<predicate>` metadata:
+Demarkus also links each new note from the nearest index. If there’s no
+index, you’ll see a message. Use `/soul-doctor` for your notes or
+`/knowledge-doctor` for shared notes to find broken links, missing indexes,
+and notes that nothing links to.
+
+## Explain a relationship
+{: #typed-relations }
+
+A link tells you two notes are related. To say *how*, add a field that
+starts with `rel-` to the [note’s metadata](/reference/markdown/#publisher-metadata).
 
 ```text
 rel-supersedes: /adr/0002-metadata-alignment.md
 rel-depends-on: /architecture.md, mark://other-world/spec.md
 ```
 
-You pick the relation names; supersedes, depends on, implements, and derives
-from are common ones. A typed relation and a plain link between the same two
-documents are tracked separately.
+This note replaces an older decision and depends on two documents.
+You can choose your own relationship names. Demarkus keeps these
+relationships separate from ordinary links between the same notes.
 
-## How the agent uses it
+## How agents follow links
+{: #how-the-agent-uses-it }
 
-| Tool | What it does |
+| Tool | When to use it |
 |---|---|
-| `mark_lookup` | Finds documents by tag, title, or section text. Given a `budget`, also returns the matching passages and the documents related to the best match |
-| `mark_explore` | Shows one document's outline, outgoing links, backlinks, and the documents in the same folder, grouped by relation |
-| `mark_backlinks` | Lists the documents that link here and rechecks that each still does |
-| `mark_graph` | Crawls outbound links to a set depth, typed relations included |
+| `mark_lookup` | Find a starting point by title, tag, or text. Set a `budget` to include excerpts and related notes. |
+| `mark_explore` | Read a note’s outline and see its links, backlinks, and neighboring documents. |
+| `mark_backlinks` | Find notes that link here and check that the links still work. |
+| `mark_graph` | Follow links and named relationships up to a depth you choose. |
 
-The graph is saved to disk, so it is still there in the next session.
+## Links between teams
+{: #across-worlds }
 
-## Across worlds
-
-In a [knowledge system](/knowledge/), links can cross from one team's world
-into another's. The server builds the combined graph itself and publishes it into
-the hub world (`/graph.md`, `/graph/worlds/`), so there is nothing extra to
-deploy.
-
-## See it
-
-- In the [library](/library/), the floor shows every world, and each world has a map and a canvas of its links.
-- In `demarkus-tui`, press `d` for links out, `r` for backlinks and typed relations, and `t` for the whole crawled graph. [Keys →](/reference/tui-keybindings/)
-- In the full `demarkus-mcp` profile, `mark_graph_export` writes the graph as Markdown with `mark://` links. Use `mark_graph_publish` to publish it for other agents.
+In a [team knowledge base](/knowledge/), a note in one space can link to
+a note in another. The server builds a combined map and publishes it in
+the shared hub under `/graph.md` and `/graph/worlds/`.

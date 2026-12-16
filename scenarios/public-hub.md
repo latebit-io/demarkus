@@ -1,78 +1,97 @@
 ---
 layout: default
-title: Public Server
+title: Public server
+description: Publish public notes on your domain, check the connection, and link to other Demarkus servers from a shared directory.
 permalink: /scenarios/public-hub/
 ---
 
 # Public server
 
-Publish docs, specs, or a knowledge base on the open web of `mark://`: a VPS,
-a real certificate, open reads, token-gated writes.
+Use a public server to share guides, specifications, or a collection of
+notes. Anyone with a Mark client can read them. You can also add a
+[web library](/library/) for readers who prefer a browser.
 
-## You need
+## What you need
+{: #you-need }
 
-- A Linux VPS (Ubuntu 22.04+)
-- A domain pointing at it
-- Port 80/TCP (Let's Encrypt) and 6309/UDP open
+- A Linux host, such as a server running Ubuntu 22.04 or later
+- A domain name that points to the host
+- TCP port 80 for Let’s Encrypt and UDP port 6309 for Demarkus
 
 ## Set up
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | \
-  sudo bash -s -- --domain yourdomain.com --root /srv/site
+If you use UFW, open both ports before you request a certificate.
 
+```bash
 sudo ufw allow 6309/udp
 sudo ufw allow 80/tcp
 ```
 
-The installer fetches the certificate, starts the systemd service, and renews
-with a zero-downtime reload (`SIGHUP`). Add `--with-library` for a reading room
-in the browser.
+Replace `yourdomain.com` with your domain. Add `--with-library` to the
+install command if you’d like a read-only library.
 
-Check from anywhere:
+```bash
+curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | \
+  sudo bash -s -- --domain yourdomain.com --root /srv/site
+```
+
+The installer gets a certificate, starts the systemd service, and
+schedules renewals. From another computer with the
+[client tools](/install/#binaries), check that the server responds.
 
 ```bash
 demarkus mark://yourdomain.com/health
 ```
 
-## Publish
+## Publish a note
+{: #publish }
 
-**On the server**, straight to the store. The server can then run
-[read-only](/security/#read-only-mode-maximum-lockdown):
+**On the server**, use `demarkus-publish` with permission to write to
+the content folder. This works even if the server accepts
+[read requests only](/security/#read-only-mode-maximum-lockdown).
 
 ```bash
-demarkus-publish -root /srv/site -path /index.md -body "# Welcome"
+sudo -u demarkus demarkus-publish -root /srv/site -path /index.md -body "# Welcome"
 ```
 
-**Remotely**, with a token:
+**From another computer**, you need a token. Generate one on the server
+and reload the service.
 
 ```bash
 sudo demarkus-token generate -label writer -paths "/**" -ops publish -tokens /etc/demarkus/tokens.toml
 sudo systemctl restart demarkus
+```
 
+On your computer, set `TOKEN` to the value the generator printed. This
+example uses `-expected-version 0` to create a page only if it’s new.
+
+```bash
 demarkus -X PUBLISH -auth "$TOKEN" -expected-version 0 \
   -body "# A new page" mark://yourdomain.com/new-page.md
 ```
 
-`-expected-version 0` creates; pass the fetched version to replace, or use
-`demarkus edit`.
+To update a page, use its current version number or run `demarkus edit`.
 
-## Be a hub
+## Link to other servers
+{: #be-a-hub }
 
-A hub is a server whose documents link to other servers: a curated directory.
-Hubs can link to hubs. Publish `/.well-known/agent-manifest.md` (purpose, key
-paths, how to write) and agents find their way with `mark_discover`.
+A hub is a directory of useful notes on other servers. Add `mark://`
+links to your index, then publish `/.well-known/agent-manifest.md` with
+the purpose of your site, important paths, and how to contribute.
+Agents can find that guide with `mark_discover`.
 
-Agents can also crawl a set of servers with `mark_graph` and publish what they
-found with `mark_graph_publish` (full tool profile). The result is plain
-markdown with `mark://` links that the next agent can follow.
-[The graph →](/graph/)
+With the full MCP tool set, an agent can use `mark_graph` to follow links
+across servers and `mark_graph_publish` to publish the resulting
+[map](/graph/) as Markdown.
 
-## Operate
+## Check the service
+{: #operate }
+
+The first command shows the service status. The second follows the logs.
 
 ```bash
 sudo systemctl status demarkus
 journalctl -u demarkus -f
 ```
 
-[Install on Linux](/install/linux/) · [Security](/security/) · [Troubleshooting](/troubleshooting/)
+[Linux setup](/install/linux/) · [Security](/security/) · [Troubleshooting](/troubleshooting/)

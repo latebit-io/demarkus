@@ -1,87 +1,95 @@
 ---
 layout: default
-title: Knowledge Base
-description: Connect an agent to your team’s knowledge base, search shared decisions, and turn a private note into a reviewed team document.
+title: Team knowledge base
+description: Connect your agent to your team’s notes. Find decisions across projects, review a draft, and share a note from your own memory.
 permalink: /knowledge/
 redirect_from:
   - /scenarios/knowledge-system/
   - /how-it-works/
 ---
 
-# Knowledge base
+# Team knowledge base
+{: #knowledge-base }
 
-A Demarkus knowledge base lets teammates and their agents search the same
-versioned notes. When you figure out why a service retries a payment, share the
-decision once. The next person can find it through their agent or read the
-source in the [library](/library/).
+A teammate asks “Why do payment retries use the same request ID?” If you’ve
+shared the decision in Demarkus, they can ask their agent or read the
+original note in the [library](/library/).
 
-Each team gets a space called a **world**. Sign in with your company account
-to search all the worlds you can read. Links between notes form a
-[knowledge graph](/graph/) that can span teams.
+Each team can have its own space, called a **world**. Sign in with your
+work account and your agent can search all the spaces you have access to.
+[Links between notes](/graph/) help you follow a decision from one team
+to another.
 
-## How knowledge flows
+## From a private note to a team decision
+{: #how-knowledge-flows }
 
-1. Your agent saves a working note in [memory](/memory/).
-2. You ask it to share the note. It drafts a version for the team and checks for duplicates.
-3. By default, you review the draft before it goes into the knowledge base. Teammates with access can then find it.
+1. As you work, your agent saves a note in [your project memory](/memory/).
+2. Ask it to share the decision with your team. It drafts a version for other readers and checks whether someone has already written about it.
+3. Review the draft and where it will go. Once published, it’s available to teammates with access to that space.
 
-## Join
+## Connect your agent
+{: #join }
 
-Choose your agent to add the knowledge plugin alongside [memory](/install/).
-To use knowledge on its own, follow the linked plugin guide.
+If you already use [the memory plugin](/install/), choose your agent below
+to add the knowledge plugin. To set up only the knowledge plugin, open
+the plugin guide under your agent’s instructions.
 
-Replace `https://knowledge.example.com` with your team’s address, or use
-`https://knowledge.demarkus.io` to try the public Demarkus system.
+In the join command, replace `https://knowledge.example.com` with the
+address your team gave you. You can also try our public knowledge base at
+`https://knowledge.demarkus.io`.
 
 {% include quick-start.html plugin="knowledge" %}
 
-## Day to day
+## Find and share notes
+{: #day-to-day }
 
-Your agent searches every world you can read in one call (`mark_lookup_all`).
-If a world can't be reached, the result says so instead of quietly leaving it
-out. `/knowledge` lists the systems you have joined and their index pages.
+**Find an answer.** Try “What has the payments team decided about retries?
+Show me the original note.” Your agent searches the spaces you can read
+with `mark_lookup_all`. If one is unavailable, the results say which one.
+Run `/knowledge` to see your connections and their indexes.
 
-To share a note, run `/promote <path>` or, in Codex, `$demarkus-memory:promote <path>`.
-The agent first checks that the note
-is worth sharing. It then rewrites it for the team without personal framing,
-secrets, or personal data, checks for a duplicate, tags it to your taxonomy, and
-picks a world you can write to. You see
-a dry run and approve it before anything is published. Each world decides how
-much an agent may do without asking.
+**Share a note.** Run `/promote <path>` or, in Codex,
+`$demarkus-memory:promote <path>`. Your agent prepares a draft, removes
+personal details, checks for secrets and duplicates, and suggests tags
+and a destination. By default, you approve the draft before it goes out.
+Each team can set its own review rules.
 
-{% include demo.html name="promote" title="Sharing a decision from memory" description="Claude Code prepares a team copy, asks for approval, then publishes the decision. Recorded at increased speed." %}
+{% include demo.html name="promote" title="Sharing a decision from memory" description="Claude Code drafts a team note and waits for approval before publishing it. We’ve sped up the recording." %}
 
-`/soul-refresh` brings the shared version back into your memory; the knowledge
-base copy is the authoritative one. `/knowledge-doctor` finds orphaned documents,
-broken links, untagged or off-policy documents, secrets, and duplicates.
+**Keep your copy up to date.** Once your team edits a shared note, the
+knowledge base holds the current version. Use `/soul-refresh` to bring those
+changes back into your own notes.
 
-## Policy
+Use `/knowledge-doctor` to find broken links, notes with no links to them,
+missing tags, possible secrets, duplicates, and policy issues.
 
-Your rules live in the root world, under `mark://root/.well-known/demarkus/`.
-`policy.md` sets the required tags and their allowed values, `template.md` the
-layout, and `style.md` the writing style. Agents read the policy and template
-before they publish, and the server enforces the policy on every write. A team's
-world can only tighten the root's rules.
+## Team rules
+{: #policy }
 
-| Check | On a bad write |
+Administrators set the organization’s rules in
+`mark://root/.well-known/demarkus/`. Put required tags and allowed values
+in `policy.md`, the document layout in `template.md`, and writing guidelines
+in `style.md`. A team can add stricter rules in its own space.
+
+Agents read the policy and template before they publish. The server
+checks every update.
+
+| Check | What happens if there’s a problem |
 |---|---|
-| Required tags and fields | Warn, ask, or block, as the policy sets |
-| Secrets | Refused, with the rule and line named; cannot be overridden |
-| Personal data | Refused by default; a reviewed false positive lands with a reason |
-| Near-duplicate | Refused, naming the document that holds it; update that one, or override with a reason |
-| Style | Notes on the result |
+| Required fields and tags | The policy decides whether to warn, ask, or stop the update. |
+| Secrets | The server blocks the update and identifies the rule and line. Remove the secret to continue. |
+| Personal data | The server blocks the update by default. If it’s a false alarm, review it and give a reason to proceed. |
+| Duplicate notes | The server points to the existing note. Update it or explain why you need both. |
+| Writing style | The result includes suggestions. |
 
-## Run one
+## Host a knowledge base
+{: #run-one }
 
-Run your own knowledge system on Kubernetes, with documents in Google Cloud
-Storage. People sign in with the identity provider you already use, each team
-gets its own world with its own access, and any agent that supports remote MCP
-servers with sign-in can connect.
+[Set up a knowledge system on Kubernetes](/install/stack/) to use your own
+sign-in provider and give each team its own space. Each space keeps its notes
+and history in a Google Cloud Storage bucket. To add a team, create a bucket
+and add an entry to your Helm values file.
 
-Adding a team takes a storage bucket and one entry in the Helm values file. Run
-as many copies as you need for load or uptime; there is no database to manage.
-[Install →](/install/stack/)
-
-Turn on **hosted memory** to give each person who signs in a private memory
-they can use from Claude Desktop, ChatGPT, Cursor, and other MCP hosts.
-[Connecting →](/memory/#remote-and-hosted-memory)
+You can also turn on [hosted memory](/memory/#remote-and-hosted-memory) so
+each person gets a private notebook they can use from Claude Desktop,
+ChatGPT, Cursor, or another compatible agent.

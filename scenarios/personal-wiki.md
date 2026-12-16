@@ -1,54 +1,78 @@
 ---
 layout: default
-title: Personal Knowledge Base
+title: Personal wiki
+description: Keep a personal wiki on your computer. Write notes in your editor, follow links in a terminal, and look up previous versions.
 permalink: /scenarios/personal-wiki/
 ---
 
-# Personal knowledge base
+# Personal wiki
+{: #personal-knowledge-base }
 
-A private wiki on your machine: write from the CLI, your editor, or your agent;
-browse in the TUI; every save versioned. No cloud, no account.
+You can use Demarkus as a notebook for yourself, even without an agent.
+Write in your usual editor, browse notes in a terminal, and look back at
+earlier versions.
 
-If you run the [memory plugin](/memory/), you already have one: it is your soul.
-This guide sets one up by hand.
+If you already use the [memory plugin](/memory/), you have a local
+notebook. Follow these steps to create a separate one.
 
 ## Set up
 
+You’ll need the server and client tools for [macOS](/install/macos/) or
+[Linux](/install/linux/). This example uses port 6310 so it can run
+alongside the default service on port 6309.
+
+Create a folder for the wiki and generate a token for reading and writing.
+Keep the token somewhere private. The command shows it only once.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash
+mkdir -p ~/my-wiki
+demarkus-token generate -label my-wiki -paths "/**" -ops read,publish -tokens ~/my-wiki/tokens.toml
 ```
 
-The installer starts the server as a service and saves an initial token to
-`~/.demarkus/initial-token.txt`. For private reads too, make a token with both
-ops and restart the server:
+Start the server and leave this terminal open. The `-listen` option
+limits access to this computer.
 
 ```bash
-demarkus-token generate -label my-wiki -paths "/**" -ops read,publish -tokens ~/.demarkus/tokens.toml
+demarkus-server -root ~/my-wiki -tokens ~/my-wiki/tokens.toml -listen 127.0.0.1 -port 6310
+```
+
+## Write your first note
+{: #write }
+
+Open a second terminal. Set `DEMARKUS_AUTH` to the token you saved.
+The `--insecure` flag is for this local server’s self-signed certificate.
+
+```bash
 export DEMARKUS_AUTH='<raw-token>'
+demarkus edit --insecure mark://127.0.0.1:6310/notes.md
 ```
 
-macOS paths shown; Linux uses `/var/lib/demarkus` for content and
-`/etc/demarkus` for config.
-
-## Write
+Write a few lines, then save and close the editor. Next, create an index
+that links to the note.
 
 ```bash
-demarkus edit --insecure mark://localhost:6309/notes.md     # opens $EDITOR, publishes on save
-
 demarkus --insecure -X PUBLISH -expected-version 0 \
   -body "# My Wiki
 
-- [Notes](notes.md)" mark://localhost:6309/index.md
+- [Notes](notes.md)" mark://127.0.0.1:6310/index.md
 ```
 
-Always write through the server, never to the directory: only published
-writes get a version, a hash, and history.
+Use `demarkus edit` for future changes so the server can record each
+version and its hash.
 
-## Read
+## Read and review changes
+{: #read }
+
+Open the index. Press **Tab** to select the link and **Enter** to follow it.
 
 ```bash
-demarkus-tui --insecure mark://localhost:6309/index.md      # Tab, Enter, [ ], d for the graph
-demarkus --insecure -X VERSIONS mark://localhost:6309/index.md
+demarkus-tui --insecure mark://127.0.0.1:6310/index.md
 ```
 
-[TUI keys](/reference/tui-keybindings/) · [macOS](/install/macos/) · [Linux](/install/linux/)
+Press **q** to return to your shell, then check the note’s history.
+
+```bash
+demarkus --insecure -X VERSIONS mark://127.0.0.1:6310/notes.md
+```
+
+[More keyboard shortcuts](/reference/tui-keybindings/) · [Troubleshooting](/troubleshooting/)

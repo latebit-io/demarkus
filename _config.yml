@@ -1,6 +1,6 @@
 title: Demarkus
 slogan: Memory for agents, knowledge for teams
-description: Demarkus gives AI agents a project memory across sessions. Save decisions and fixes locally and share selected notes with your team.
+description: Demarkus helps your AI agent remember project decisions across chats. Keep notes on your computer and share the ones your team needs.
 url: https://www.demarkus.io
 baseurl: ""
 repository: latebit-io/demarkus

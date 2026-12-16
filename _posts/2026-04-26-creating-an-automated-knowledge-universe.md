@@ -1,134 +1,176 @@
 ---
 layout: default
 title: "Creating an automated knowledge universe"
+description: How an agent on one team finds a decision another team made weeks ago.
 date: 2026-04-26
 permalink: /blog/creating-an-automated-knowledge-universe/
 ---
 
 # Creating an automated knowledge universe
 
-> October 2026: the protocol now includes WATCH, and the knowledge server derives the cross-world graph. See the current [reference](/reference/) and [knowledge-system guide](/knowledge/).
+> **October 2026 update.** We’ve since added `WATCH` to the protocol.
+> The knowledge server now builds the graph across teams. See the
+> [current reference](/reference/) and [knowledge base guide](/knowledge/).
 
-Humans are bad at documentation. Really bad. Not some of us, most of us. Maybe 1% of engineers consistently write and maintain accurate docs. The rest write it once and have intention of maintaining, but never do.
+We’re usually pretty good at explaining a decision while we’re making
+it. Ask us six months later and we’ll spend half an hour looking for
+the conversation.
 
-We develop or use systems that assume otherwise. Wikis, Confluence spaces, Notion databases, README files, all with intention to create up-to-date knowledge bases.
+Maybe we wrote it down. Now we have to remember whether it went in a
+README, a ticket, the team wiki, or a chat nobody on the team can find
+anymore. And if we do find it, we have one more question. Is that still
+what we do?
 
-There is a another problem that has grows quietly alongside the first. Knowledge is scattered across too many tools, each with its own structure, its own search, its own way of keeping information locked up. When AI agents arrived, we bolted some MCP tools on expecting them to navigate these heavy weight systems that were never designed for machines.
+An AI agent runs into the same problem much sooner. Open a new session
+and you may find yourself explaining a decision you made together
+yesterday. If the decision came from another team, you might never have
+heard about it in the first place.
 
-To compound knowledge issues. Agents have short lived memories. Every session starts cold. Context that lives in one team is invisible to another. An agent working on a feature has no idea what a neighbouring team decided last week, even when that decision spans over many teams or users and can have implications. 
+That’s the problem we set out to solve with Demarkus.
 
-We keep asking how to get context across teams? How do we give agents better memory? We keep reaching for tools developed for legacy ways of humans interacting with knowledge to solve it.
+## Let agents take notes as they work
+{: #let-agents-do-what-they-are-good-at }
 
-Time to stop doing that.
+Think about the last tricky bug you fixed with an agent. By the time you
+had a fix, the agent had seen the symptoms, the things you tried, and the
+test that finally passed. That’s a great time to ask it to write down
+what mattered.
 
----
+A week later, the same agent can find that note, add what you’ve learned,
+and link to the code or decision that changed. The interesting part is
+giving it a reliable place to do that across projects and teams.
 
-## Let Agents Do What They Are Good At
+## What is Demarkus?
+{: #what-is-demarkus }
 
-Agents are good at producing and maintaining structured information. They do not get bored. They do not skip writing the decision record because the sprint is ending. They do not forget to update the doc when the code changes (most of the time?). Given the right tools and the right protocol, agents will build and maintain a knowledge base that humans can't.
+The name comes from “decentralized Markdown for us.” We started with a
+simple idea. Give people and agents the same way to read, write, and
+connect Markdown documents.
 
-The missing piece has been the protocol. Agents have been trying to work with tools designed for people, web interfaces, search engines, version control systems, and the friction is real. What agents need is something they can genuinely master: a simple, predictable, composable protocol that maps to how they already think.
+I think of a server as a bookshelf. You can see what’s on it, take down a
+document, and put a new edition beside the old one. If you know how to
+use one shelf, you know how to use the next.
 
-That is what demarkus is.
+### Why every version matters
+{: #versioning-is-non-negotiable }
 
----
+Agents get things wrong. So do we. When a note changes, I want to see
+what it said yesterday, what changed today, and when the change happened.
 
-## What is demarkus
+Demarkus gives each save a version number and links it to the previous
+version with a hash. You can read the old note and compare it with the
+current one.
 
-demarkus (de-centralized markdown for us) is a protocol built for agents and humans reading and writing markdown documents. Not a platform, not a knowledge base you buy and configure. A protocol, like HTTP, but for knowledge.
+### What goes over the wire
+{: #the-wire-format }
 
-Think of a demarkus server as a bookshelf. Not a database, not version control. A bookshelf. You put documents on it, you take documents off it, you easily see what is in the library. That is the whole mental model. The simplicity is the point.
+A request starts with an action and a path, like `FETCH /design.md`.
+It can include a YAML block for details such as a version number and a
+Markdown body for the note itself. A reply carries the status and, for a
+read, the text you asked for.
 
-When a server is simple you can solve complexities on top of it. When a server starts complex it can only do that one complex thing and stays rigid forever (confluence?). Agents also understand simple very well. A complete, predictable interface fits in a single context window and agents become genuine experts at using it fast.
+### The original seven commands
+{: #seven-verbs }
 
-### Versioning is Non-Negotiable
+The first version of the protocol fit on this list.
 
-demarkus versions every document. Agents hallucinate. Agents make mistakes. People make mistakes. When an agent publishes something wrong you want to know exactly what changed, when, and be able to go back. Every write creates a new immutable version, v1, v2, v3, with a content hash chain. No branching, no merge conflicts, no reconciliation. Just an auditable history of everything any agent wrote.
-
-### The Wire Format
-
-Every interaction has three parts. A verb and a path telling the server what you want to do. A YAML frontmatter block with metadata like who published and version numbers. A markdown body with the content. Responses come back the same way, frontmatter with the status, body with the content. Agents understand this immediately. It maps to how they already think.
-
-### Seven Verbs
-
-```
+```text
 FETCH      Read a document
-LIST       Discover what exists at a path
-VERSIONS   Get the full version history
+LIST       See what’s in a folder
+VERSIONS   Look up a document’s history
 PUBLISH    Create or update a document
-APPEND     Add to an existing document without resending it
-ARCHIVE    Mark a document as superseded
-LOOKUP     Metadata/Category lookup
+APPEND     Add text to an existing document
+ARCHIVE    Retire a document and keep its history
+LOOKUP     Find documents by their metadata
 ```
 
-The verb set is complete and closed. Every missing verb is a class of bugs that cannot exist. All seven map directly to MCP tools. There is one additional MCP tool not tied to a verb: mark_graph, which crawls a server and builds a document graph for discovery. Seven verbs, seven tools, and agents can master all of them in one session.
+Each action had a corresponding tool an agent could call through the
+Model Context Protocol (MCP). One extra tool, `mark_graph`, could start
+at a document and follow its links to build a map.
 
-### Lightweight by Design
+### A server you can run on a laptop
+{: #lightweight-by-design }
 
-A demarkus server is a single binary. No database to configure, no cloud dependency, no license fee. Because spinning one up costs almost nothing, you can run many of them, one per team, one per domain, one per developer, and each one stays focused on its own concern.
+A standalone Demarkus server is a single binary that stores files on
+disk. You can start one on your laptop today and run another for your
+team when you have something to share.
 
----
+## How teams organize their notes
+{: #building-worlds }
 
-## Building Worlds
+We call a collection of notes a **world**. A compiler team might keep
+its design decisions in one world and an API team might keep its
+specifications in another. Each team looks after its own documents.
 
-Once you have simple servers everywhere, you build worlds.
+A decision in one world can link directly to a note in another with a
+`mark://` address. That link tells the next reader where the reasoning
+came from.
 
-A world can be team's or group's server. Their knowledge base, their decisions, their documents. The compiler team has a world. The API team has a world. The infra team has a world. Each one is independent by default, owned by that team, written to by their agents.
+### Finding connections between teams
+{: #hubs-connect-worlds }
 
-Worlds are not locked. Documents in one world can link directly to documents in another using mark:// URIs. Worlds can copy documents when they need local context from a neighbouring domain. Because every server speaks the same protocol, agents move between them without friction.
+Suppose the compiler team changes the format it uses to represent a
+program. The team that generates machine code needs to know. How does
+its agent find that decision if nobody thought to send them the link?
 
-### Hubs Connect Worlds
+That’s why we added a **hub**. It’s a shared index of documents and the
+links between them. In the original design, an agent visited each world
+and collected those links. Other agents could search the hub and go
+straight to the source.
 
-You connect worlds through hubs. A hub is just another demarkus server whose job is indexing. Hub agents crawl the connected worlds, build document graphs, and publish cross-references that make the whole network discoverable.
+### A notebook of your own
+{: #developer-souls }
 
-When a compiler team agent publishes a decision about a new IR format, the hub discovers it. When a codegen agent needs to understand what constraints apply to its output, it asks the hub. No ticket. No meeting. No waiting.
+Some of what you write during a project is useful only to you. Maybe
+you’ve just ruled out three approaches to a problem. You want your agent
+to remember that tomorrow, even if you’re still a long way from a team
+decision.
 
-The hub is a formal way of connecting worlds, but it is not the only way. Worlds can link directly. The hub adds an indexing layer, a place where cross-domain relationships are named and navigable, but the connections exist in the documents themselves.
+That’s what we call a **soul**. It’s the private notebook your agent
+uses as you work. You can refine an idea over several sessions and share
+the part your team needs when it’s ready.
 
-### Developer Souls
+## How the pieces fit
+{: #the-universe-pattern }
 
-Around each world orbit the developers or knowledge creators, they have their own personal servers, their local agent memory. These are scratch pads.
+Your agent keeps working notes in your soul. Your team keeps agreed
+decisions in its world. A hub helps everyone find the connections between
+worlds. We called the whole collection a knowledge universe.
 
-An engineer working on a feature drafts notes on their local soul first. The agent refines across sessions, building context, connecting to decisions from other domains. When the work is ready the agent publishes to the team world. The local "soul" remembers everything across sessions. The team world holds what has been agreed. The hub makes it all discoverable.
+All three use the same protocol. An agent can write up today’s work
+while another follows links through last month’s decisions.
 
-The soul pattern solves the agent memory problem without special infrastructure. A local demarkus server is persistent memory for an AI agent that costs nothing to run and speaks the same protocol as every other node in the network.
+## An example from a query engine
+{: #in-practice-synapse }
 
----
+Imagine a company called Synapse building a query engine. Three teams
+work on the query planner, the storage engine, and the wire protocol.
 
-## The Universe Pattern
+The planner team decides which filters it can safely send to the storage
+engine. It records the rules for this optimization, called *predicate
+pushdown*, and explains which assumptions the planner makes about stored
+data.
 
-At scale, demarkus networks become something you can reason about clearly.
+A few weeks later, the storage team works on a new file format. Its agent
+searches the hub for notes about filters, finds the planner’s decision,
+and reads it. Now the team can check the new format against the planner’s
+assumptions before shipping it.
 
-Teams have worlds. Worlds connect to hubs. Developers have souls that orbit their team's world. The whole structure is a distributed knowledge graph, every node speaking the same protocol, every document addressable from anywhere by content hash.
+Later, the protocol team changes how a value is encoded. Its decision
+links to the two earlier notes. An engineer joining any of the three
+teams can follow those links to see why the format looks the way it does.
 
-Agent interactions happen in parallel. An agent in one team appends a session note to its soul while a hub agent crawls all the connected worlds and publishes updated cross-references. None of this needs coordination. By the time you need context, it is already there.
+## Try it yourself
+{: #getting-started }
 
----
+[Install the memory plugin](/install/) and ask your agent to remember one
+decision. Open a new chat tomorrow and ask why you made it. You can also
+[browse our own project notes](https://soul.demarkus.io) to see what
+months of work look like.
 
-## In Practice: synapse
+## What I want from the system
+{: #the-point }
 
-Consider a fictional distributed systems company called synapse, building a query engine. Three teams: the query planner, the storage engine, and the wire protocol.
-
-The query planner team publishes an ADR about how predicate pushdown will work, what the optimizer can assume, what it cannot. Their world holds the design docs, the decision log, the rationale.
-
-The storage engine team is working on a new block format. Their agent fetches the hub graph and finds the cross-reference to the predicate pushdown ADR. It reads the document, understands the constraints the planner relies on, and factors them into the block format design. The planner team never filed a ticket. The storage team never asked. The context flowed through the protocol.
-
-The wire protocol team has a similar story. Their decisions about encoding affect both teams above them. When they publish a change, the hub indexes it. Both downstream teams discover it on their next hub query and update their own documents to reflect the new constraints.
-
-Three developer souls orbit the three worlds. Engineers draft locally, refine across sessions, publish when ready. The hub holds the cross-domain picture. New engineers joining the team do not need to ask what was decided or why. Their agent fetches the hub graph and reads it.
-
----
-
-## Getting Started
-
-Everything you need to get up and running is at [demarkus.io](https://demarkus.io) including installation, server setup, CLI usage, and MCP integration.
-
----
-
-## The Point
-
-Stop building knowledge systems that will never be maintained. Build for agents who will do it continuously.
-
-Give agents a protocol they can master. Give them servers simple enough to reason about completely. Give them the tools to read, write, version, and connect knowledge across any boundary.
-
-The knowledge base will not be the one you designed. It will be the one your agents built with your guidance. And it will stay current because agents, unlike most humans, do not forget to update the documentation (most of the time?).
+I want to be able to ask “Why did we do it this way?” and get back the
+note we wrote when we still knew the answer. If that note came from a
+different team, I want to know that too.

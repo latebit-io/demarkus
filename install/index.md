@@ -1,43 +1,48 @@
 ---
 layout: default
-title: Install
+title: Installation
 description: Install Demarkus for Claude Code, Codex, Cursor, OpenCode, Antigravity, pi, or Cowork. Test recall and connect your team's knowledge base.
 permalink: /install/
 redirect_from:
   - /setup/
 ---
 
-# Install
+# Install Demarkus
+{: #install }
 
-Choose the memory plugin for your own projects. Add the knowledge plugin when
-you want to search your team’s notes or share one of yours.
+To give your agent a project notebook, install the memory plugin. It sets
+up local storage for you. Add the [knowledge plugin](#join-a-knowledge-base)
+when you want to search or share team notes.
 
 ## Memory for your agent
 
-Choose your agent below. The plugins share a local memory under
-`~/.demarkus`, so you can switch agents on the same machine. Use macOS,
-Linux, or [WSL2 on Windows](/install/windows/).
+Choose your agent below. On macOS, Linux, or [Windows with WSL2](/install/windows/),
+all the plugins on your computer share the notes in `~/.demarkus`.
 
 {% include quick-start.html %}
 
-### Try it in two sessions
+### Try it in two chats
+{: #try-it-in-two-sessions }
 
-1. In a test project, tell your agent “Remember that we use UTC for every timestamp in the activity log.”
-2. Start a fresh session in the same project and ask “Which time zone should the activity log use?”
-3. Ask to see the note. You should see the decision about UTC and where your agent saved it.
+1. In a test project, tell your agent “Remember that we use UTC for timestamps.”
+2. Open a new chat in the same project and ask “Which time zone do we use?”
+3. Your agent should answer “UTC.” Ask it to show you the note so you can see where it saved the decision.
 
-[See how memory works](/memory/) · [Connect a different MCP agent](/memory/#any-mcp-agent)
+[See how memory works](/memory/) · [Connect an agent without a plugin](/memory/#any-mcp-agent)
 
 ## Join a knowledge base
 
-[Install the knowledge plugin for your agent](/knowledge/#join){: data-agent-link="true"}, enter the
-address your team gave you, and sign in. You can also try the public system
-at `https://knowledge.demarkus.io`.
+[Install the knowledge plugin for your agent](/knowledge/#join){: data-agent-link="true"}
+and enter the address your team gave you. To try it first, use our public
+knowledge base at `https://knowledge.demarkus.io`.
 
-## Run a knowledge system
+## Host a team knowledge base
+{: #run-a-knowledge-system }
 
-To run your team's knowledge base on Kubernetes, [prepare a Helm values file](/install/stack/).
-It configures team spaces, single sign-on, MCP access, and the [library](/library/).
+If you manage your team’s Kubernetes cluster, [prepare a Helm values
+file](/install/stack/) with your team spaces, sign-in settings, and access
+for agents. You can also enable the [library](/library/). Then run the
+install command.
 
 ```bash
 helm upgrade --install demarkus oci://ghcr.io/latebit-io/charts/demarkus-knowledge-system \
@@ -45,11 +50,14 @@ helm upgrade --install demarkus oci://ghcr.io/latebit-io/charts/demarkus-knowled
 ```
 {: .copyable }
 
-## Binaries
+## Install the command-line tools or server
+{: #binaries }
 
-For a manual install, choose one of the following commands.
+You can skip this section if you only need the plugins. To work in a
+terminal or host Demarkus yourself, choose one of the commands below.
 
-**Client only on macOS or Linux** includes the CLI, terminal browser, and MCP server.
+**Client tools for macOS or Linux** include the command-line client, the
+terminal browser, and the MCP server.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash -s -- --client-only
@@ -72,9 +80,9 @@ curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
 
 | Platform | Guide |
 |---|---|
-| macOS | [launchd service, TLS, build from source](/install/macos/) |
-| Linux | [systemd, Let's Encrypt, read-only chroot, reading room](/install/linux/) |
-| Windows | [inside WSL2](/install/windows/) |
-| Docker | [multi-arch image, compose, TLS](/install/docker/) |
+| macOS | [Run at login, configure TLS, or build from source](/install/macos/) |
+| Linux | [Set up systemd, certificates, or a read-only library](/install/linux/) |
+| Windows | [Install in WSL2](/install/windows/) |
+| Docker | [Use Docker Compose and TLS](/install/docker/) |
 
-[Upgrade & uninstall](/upgrade/) · [Troubleshooting](/troubleshooting/) · [Self-hosting guides](/scenarios/)
+[Update or uninstall](/upgrade/) · [Troubleshooting](/troubleshooting/) · [Self-hosting guides](/scenarios/)

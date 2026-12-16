@@ -278,11 +278,107 @@ p {
     text-wrap: pretty;
 }
 
+.atlas {
+    position: relative;
+    --motion: running;
+}
+
 .hero-art {
     display: block;
     width: 100%;
     height: auto;
-    mix-blend-mode: screen;
+    overflow: visible;
+}
+
+.signals, .echoes circle {
+    opacity: 0;
+}
+
+.motion-toggle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    color: var(--muted);
+    border: 1px solid var(--rule);
+    padding: 0;
+}
+
+.motion-toggle:hover {
+    color: var(--accent-bright);
+    background: var(--surface);
+}
+
+.motion-toggle .icon {
+    display: block;
+    margin: auto;
+    width: 1rem;
+}
+
+.atlas:not(.paused) .icon:last-child,
+.atlas.paused .icon:first-child {
+    display: none;
+}
+
+.atlas.paused, .atlas.offscreen, body:has(dialog[open]) .atlas {
+    --motion: paused;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .atlas.animated .signals {
+        opacity: 1;
+    }
+
+    .animated .signals use {
+        stroke-dasharray: 25 440;
+        stroke-dashoffset: 26;
+        animation: trace 7s linear var(--at) infinite var(--motion);
+    }
+
+    .animated .echoes circle {
+        animation: receive 7s ease-out var(--at) infinite var(--motion);
+    }
+
+    .animated .entry path {
+        stroke-dasharray: 34 40;
+        animation: type-in 7s linear var(--at) infinite var(--motion) backwards;
+    }
+
+    .atlas.animated .flare {
+        animation: gleam 3.5s ease-in-out infinite alternate var(--motion);
+    }
+
+    .atlas.animated .cursor {
+        animation: gleam 1.2s ease-in-out infinite alternate var(--motion);
+    }
+
+    .atlas.animated .constellation {
+        animation: gleam 3s ease-in-out -1s infinite alternate-reverse var(--motion);
+    }
+}
+
+@keyframes trace {
+    0% { stroke-dashoffset: 26; }
+    48%, 100% { stroke-dashoffset: -360; }
+}
+
+@keyframes receive {
+    0% { r: 10px; opacity: 0; }
+    3% { opacity: .78; }
+    18%, 100% { r: 27px; opacity: 0; }
+}
+
+@keyframes type-in {
+    0%, 100% { stroke-dashoffset: 36; opacity: 0; }
+    5%, 84% { stroke-dashoffset: 0; opacity: 1; }
+    91% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@keyframes gleam {
+    from { opacity: .46; }
+    to { opacity: 1; }
 }
 
 .actions {
@@ -359,6 +455,17 @@ p {
     align-items: center;
     gap: 1rem;
     margin-bottom: 1.65rem;
+}
+
+.first-try {
+    color: var(--ink-soft);
+    margin-top: 1.25rem;
+    text-wrap: pretty;
+}
+
+.first-try strong {
+    color: var(--ink);
+    font-weight: 600;
 }
 
 .quick-start {
@@ -833,6 +940,10 @@ figcaption {
     text-decoration: none;
 }
 
+.prose .post-list p {
+    margin-block: .6rem;
+}
+
 .post-date {
     display: block;
     margin-top: 0.65rem;
@@ -925,7 +1036,7 @@ figcaption {
 
     .hero-art {
         max-height: max(23rem, 49vh);
-        object-fit: contain;
+        margin-inline: auto;
     }
 
     .hero .eyebrow {

@@ -1,24 +1,33 @@
 ---
 layout: default
-title: TUI Keybindings
+title: Terminal keyboard shortcuts
+description: Navigate project notes in demarkus-tui. Follow links, bookmark a page, see backlinks, and open the map.
 permalink: /reference/tui-keybindings/
 ---
 
-# TUI Keybindings
+# Terminal keyboard shortcuts
+{: #tui-keybindings }
 
-Full keyboard reference for `demarkus-tui`.
+Open a note with `demarkus-tui`. Press **Tab** to select a link,
+**Enter** to follow it, and **[** to go back. Try it with our public
+project index.
+
+```bash
+demarkus-tui mark://soul.demarkus.io/index.md
+```
+{: .copyable }
 
 ## Navigation
 
 | Key | Action |
 |-----|--------|
-| `Tab` | Cycle through links on the current page |
-| `Enter` | Follow selected link / fetch URL in address bar |
+| `Tab` | Select the next link |
+| `Enter` | Open the selected link or the address you typed |
 | `[` or `Alt+Left` | Go back |
 | `]` or `Alt+Right` | Go forward |
-| `f` | Focus address bar |
-| `r` | Open cached relations view |
-| `Esc` | Blur address bar / exit bookmarks / dismiss help |
+| `f` | Type an address |
+| `r` | Show saved links and relationships for this note |
+| `Esc` | Leave the address bar, bookmarks, or help |
 
 ## Scrolling
 
@@ -26,46 +35,47 @@ Full keyboard reference for `demarkus-tui`.
 |-----|--------|
 | `j` or `Down` | Scroll down |
 | `k` or `Up` | Scroll up |
-| `g` | Go to top |
-| `G` | Go to bottom |
+| `g` | Jump to the top |
+| `G` | Jump to the bottom |
 
 ## Bookmarks
 
 | Key | Action |
 |-----|--------|
-| `b` | Toggle bookmark for current page |
-| `B` | View all bookmarks |
+| `b` | Add or remove a bookmark for this page |
+| `B` | Show all bookmarks |
 
-## Graph View
+## Graph view
 
-Press `d` to open the document graph, a tree of all linked documents reachable from the current URL. The graph is **persistent**: crawl results are stored at `~/.mark/graph.json` and accumulate across sessions. When you open the graph view, the stored graph loads instantly while a live crawl runs in the background to discover new links.
-
-The CLI command `demarkus graph` also persists to the same store.
+Press **d** to see where a note links. The terminal browser and
+`demarkus graph` save the [map of connected notes](/graph/) in
+`~/.mark/graph.json`. When you open it again, you’ll see the saved map
+while the browser checks for new links.
 
 | Key | Action |
 |-----|--------|
-| `d` | Show outbound links; close if already in that view |
-| `r` | Relations view: incoming links and typed relations |
-| `t` | Topology view: the whole crawled graph |
-| `[` / `]` | Previous / next relations page |
-| `j` or `Down` | Select next node |
-| `k` or `Up` | Select previous node |
-| `Enter` | Navigate to selected node |
-| `Esc` | Close graph view, return to document |
+| `d` | Show or hide links from this note |
+| `r` | See links back to this note and named relationships |
+| `t` | See the full map of known notes |
+| `[` or `]` | Move to the previous or next page of relationships |
+| `j` or `Down` | Select the next note |
+| `k` or `Up` | Select the previous note |
+| `Enter` | Open the selected note |
+| `Esc` | Return to the note you were reading |
 | `q` | Quit |
 
 ## General
 
 | Key | Action |
 |-----|--------|
-| `?` | Toggle help screen |
+| `?` | Show or hide help |
 | `q` or `Ctrl+C` | Quit |
 
-## Address Bar
+## Address bar
 
-When the address bar is focused (`f` to activate):
+Press **f** to enter a `mark://` address.
 
 | Key | Action |
 |-----|--------|
-| `Enter` | Fetch the URL |
-| `Esc` or `Tab` | Return focus to document |
+| `Enter` | Open the address |
+| `Esc` or `Tab` | Return to the current note |

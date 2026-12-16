@@ -1,104 +1,118 @@
 ---
 layout: default
-title: Upgrade & Uninstall
+title: Update or uninstall
+description: Update an agent plugin, server, or terminal tool. Check the installed version and see what the uninstaller removes before you run it.
 permalink: /upgrade/
 nav: docs
 ---
 
-# Upgrade & Uninstall
+# Update or uninstall Demarkus
+{: #upgrade--uninstall }
 
-## Plugins
+Choose the steps that match how you installed Demarkus. If you only
+installed a plugin, you can skip the server and client instructions.
 
-Update through your agent's plugin manager. Each plugin release pins its
-binaries; the next session installs them into `~/.demarkus/bin`. Your memory is
-untouched.
+## Agent plugins
+{: #plugins }
 
-## Knowledge systems
+Plugin updates keep your notes. If you installed both memory and knowledge,
+update both plugins. Start a new session when you’re done.
 
-Upgrade through Helm or your GitOps configuration.
+| Agent | How to update |
+|---|---|
+| Claude Code or Cowork | Refresh the Demarkus marketplace and update the plugin in your plugin manager. |
+| Codex | Update your local copy of the repository, [rebuild the helper and repeat the install steps](/install/#codex). Review any new entries in `/hooks`. |
+| Cursor | Choose **Refresh** in marketplace settings. Restart Cursor if the connection settings changed. |
+| OpenCode | Run `opencode plugin check` and follow the [package update steps](https://github.com/latebit-io/demarkus/tree/main/plugins/opencode-memory/#update). |
+| Antigravity | Run `git pull` in the repository, then [repeat the plugin install](https://github.com/latebit-io/demarkus/tree/main/plugins/antigravity-memory/#update) on the same folder. |
+| pi | [Update the package](https://github.com/latebit-io/demarkus/tree/main/plugins/pi-memory/#update) using the same source you installed it from. |
 
-## Binaries
+## Team knowledge bases
+{: #knowledge-systems }
 
-### Using demarkus-install (recommended)
+Update your [Helm release](/install/stack/) or change the version in
+your GitOps configuration.
 
-If you installed via the install script, use the built-in update command:
+## Server and client tools
+{: #binaries }
+
+### Use the update helper
+{: #using-demarkus-install-recommended }
+
+If you ran the install script, use the command for your system.
+On macOS, run the helper as your usual user.
 
 ```bash
-# macOS (no sudo needed; installs to ~/.local/bin or /usr/local/bin based on original install)
 demarkus-install update
+```
 
-# Linux server install (sudo required if installed to /usr/local/bin)
+For a Linux server installed system-wide, run it with `sudo`.
+
+```bash
 sudo demarkus-install update
 ```
 
-This downloads the latest server and client releases, verifies checksums, replaces binaries, and restarts the service.
+The helper downloads the latest releases, checks the files against their
+checksums, replaces the installed tools, and restarts the service.
 
-### Re-running the install script
+### Run the installer again
+{: #re-running-the-install-script }
 
-Re-running the install script is safe and idempotent. It:
-
-- Preserves your tokens file
-- Preserves your TLS certificates
-- Does not touch your content directory
-- Stops and restarts the service cleanly
+You can also repeat your original [installation command](/install/#binaries).
+Use the same options to keep the service configuration. For example,
+to update just the client tools on macOS or Linux, run this command.
 
 ```bash
-# macOS client update
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash -s -- --client-only
-
-# Linux server + client update
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | sudo bash
 ```
 
 ## What gets updated
 
-- `demarkus-server` (server release), `demarkus-token` and `demarkus-publish` (tools release)
-- `demarkus`, `demarkus-tui`, `demarkus-mcp` (client releases)
-- `demarkus-library`, when installed via `--with-library`
-- `demarkus-install` (the update helper itself)
+- The server, `demarkus-token`, and `demarkus-publish` on server installations
+- The command-line client, terminal browser, and MCP server
+- The library if you installed it with `--with-library`
+- The `demarkus-install` helper itself
 
-## What is preserved
+## What stays in place
+{: #what-is-preserved }
 
-- `/etc/demarkus/tokens.toml` (or `~/.demarkus/tokens.toml` on macOS)
-- TLS certificates in `/etc/demarkus/tls/` (or `~/.demarkus/tls/`)
-- Your content directory (untouched)
-- Service configuration (plist or systemd unit): only rewritten if flags change
+Updates keep your notes, tokens, and TLS certificates. The installer
+only rewrites the service configuration if you change its options.
 
-## Check installed version
+| Files | Linux | macOS |
+|---|---|---|
+| Tokens | `/etc/demarkus/tokens.toml` | `~/.demarkus/tokens.toml` |
+| TLS certificates | `/etc/demarkus/tls/` | `~/.demarkus/tls/` |
+| Notes by default | `/var/lib/demarkus` | `~/.demarkus/content` |
 
-`demarkus-server -version` and `demarkus-mcp -version` print their releases.
-The installer also records the installed release in a version marker:
+## Check your version
+{: #check-installed-version }
 
-```bash
-# Linux
-cat /etc/demarkus/version
-
-# macOS
-cat ~/.demarkus/version
-```
-
-`demarkus-install update` reads this same marker and reports the current vs.
-latest release before updating.
+Run `demarkus-server -version` or `demarkus-mcp -version` to see which
+release you have. The installer also records the version in
+`/etc/demarkus/version` on Linux or `~/.demarkus/version` on macOS.
+The update helper reads that file to compare your version with the latest release.
 
 ## Uninstall
 
-```bash
-# macOS
-demarkus-install uninstall
+**Before you uninstall**, save any tokens or certificates you’ll need later.
+The helper removes the tools, service, and installer configuration, including
+tokens and TLS certificates. It asks before removing your notes.
+Add `--keep-data` to keep the notes without a prompt.
 
-# Linux
-sudo demarkus-install uninstall
+**On macOS**, if you installed before October 23, 2026, run
+`demarkus-install update` first. The current helper leaves the memory
+plugins’ files and notes in `~/.demarkus` alone.
+
+```bash
+demarkus-install uninstall
 ```
 
-This removes the binaries, the service, and the installer's config: tokens,
-TLS certificates, the version marker. You are asked before the content
-directory is removed; `--keep-data` keeps it without asking.
+**On Linux**, the uninstaller removes the entire `/etc/demarkus` directory.
 
-- **Linux**: config is `/etc/demarkus`, removed whole.
-- **macOS**: `~/.demarkus` is shared with the memory plugins. Only the installer's own files go; the plugins' binaries, state, and soul stay.
-
-Installed before October 23, 2026? Run `demarkus-install update` first: it
-fetches the current helper, whose macOS uninstall keeps the plugins' files.
+```bash
+sudo demarkus-install uninstall
+```
 
 ## Related
 

@@ -1,79 +1,86 @@
 ---
 layout: default
-title: Security Model
+title: Security and access
+description: Learn who can read or change Demarkus notes, how access tokens work, and how to run a read-only server.
 permalink: /security/
 nav: docs
 ---
 
-# Security Model
+# Security and access
+{: #security-model }
 
-Memory and knowledge live in servers that store versioned markdown and nothing else. Attack surface, threat model, and hardening below.
+The [memory plugin](/memory/) keeps your notes on your computer by default.
+If you run your own server, decide who should be able to reach it and
+which notes they can read. A standalone server allows reads by default.
+It requires a token to change a note.
 
-## Attack Surface
+## What the server does
+{: #attack-surface }
 
-The server is deliberately minimal:
+The server stores Markdown and keeps a history of changes. It treats
+notes as text. Scripts and templates in a note never run on the server.
 
-- **No code execution**: serves and stores markdown text, nothing else
-- **No shell access**: no CGI, no templates, no scripting
-- **Versioned storage**: local files, or per-world GCS buckets in a knowledge system
-- **No protocol cookies**: OIDC gateways and the library manage login separately
-- **Scoped storage**: reads and writes stay within the selected world
-- **8 verbs**: FETCH, LIST, VERSIONS, LOOKUP, WATCH (read), PUBLISH, APPEND, ARCHIVE (write)
-- **Encrypted transport**: QUIC with TLS (self-signed for local, real certs for production)
-- **Size limits**: 1 MiB body, 64 KB frontmatter per request
-- **Rate limiting**: per-IP request throttling built in
-- **Logs go to stderr**: captured by systemd journal, the server writes nothing outside the content directory
+- The [Mark Protocol](/about/) uses QUIC with TLS. Use a trusted certificate for a public server. The built-in self-signed certificate is for local testing.
+- A standalone server stores notes in a content directory. A team knowledge system uses a Google Cloud Storage bucket for each space.
+- Requests stay within the selected space. Each request can contain up to 1 MiB of content and 64 KiB of request metadata.
+- The server limits requests by IP address and sends logs to standard error. On Linux, systemd collects the logs in the journal.
+- The protocol itself uses no cookies. The [library](#knowledge-system) handles browser sign-in separately.
 
-## Authentication
+## Who can read and write
+{: #authentication }
 
-Standalone-server writes (PUBLISH, APPEND, ARCHIVE) require a capability token: a random
-secret stored server-side as a SHA-256 hash, scoped to paths and operations.
+For a standalone server, create an access token with
+`demarkus-token generate`. The token grants specific permissions on paths
+you choose. The server keeps a SHA-256 hash of the token, and the log
+identifies each write by its token label.
 
-- Tokens are generated offline with `demarkus-token generate`
-- Tokens scope paths: `/docs/*` matches one segment, `/docs/**` includes descendants. The `publish` op grants PUBLISH, APPEND, and ARCHIVE together. The separate `read` op gates reads on its paths.
-- Every write is logged with the token label for auditing
-- Tokens are revocable by removing them from the tokens file and sending SIGHUP
-- Read auth is opt-in: configure read tokens for private paths when needed
+| Permission | What it controls |
+|---|---|
+| `read` | Restricts reads on matching paths. Other paths stay open unless another rule covers them. |
+| `publish` | Allows the holder to create and update notes, append text, and archive notes on matching paths. |
+| `govern` | Covers governance documents under `/.well-known/demarkus/`. |
 
-Without a valid token, write requests are rejected. Without read tokens configured, all content is public (the default for public servers).
+For example, `/docs/*` covers one level under `/docs/`. Use `/docs/**` to
+include nested folders. See [how to set up team tokens](/scenarios/team/#tokens).
 
-## What a Compromised Token Gets You
+**Before you revoke a read token**, make sure another read token covers
+every path you want to keep private. Removing the last read rule for a
+path opens it to anyone who can reach the server.
 
-If an attacker obtains a write token, they can:
+Remove the old token entry from the server’s token file and send `SIGHUP`
+to reload it. Check that the old token no longer works and that private
+paths still require a token.
 
-- Publish, overwrite, or archive markdown files within the token's path scope
-- Prune version history on a document they can write, by setting `retention` on a publish
-- Nothing else: no code execution, no filesystem escape, no privilege escalation
+## If someone gets a write token
+{: #what-a-compromised-token-gets-you }
 
-Retention is the store's only destructive operation. Deletion targets come from
-the document's own stored versions, never from request input; each pruned range
-is audit-logged with the writer's label.
+Someone with the token can change or archive notes in its permitted
+folders. The token doesn’t give them a shell on the server.
 
-Mitigation:
+Each save creates a version. **A writer can remove older versions** by
+setting `retention` on a note they can change. The server logs the range
+of versions it prunes and the writer’s label.
 
-- Scope tokens narrowly (e.g., `/blog/**` instead of `/**`)
-- Rotate tokens periodically
-- Review audit logs for unexpected writes
-- Versions are immutable; older content remains unless explicitly pruned
+Give each person a separate token, limit it to the folders they need,
+and review the logs for unexpected changes. Revoke and replace a token
+if you think someone else has it.
 
-## What a Compromised Server Gets You
+## If someone gains control of the server
+{: #what-a-compromised-server-gets-you }
 
-If an attacker gains control of the server process, they can:
+Anyone controlling the server process can access the files available to
+its service account. On a standard installation, that includes reading
+and writing the notes in the content directory.
 
-- Read and write files in the content directory
+The Linux installer uses systemd to restrict access to the rest of the
+host. The service gets a private temporary directory, limited write access,
+and restrictions on gaining privileges or loading kernel modules.
 
-With systemd hardening (see below), they **cannot**:
+## Linux service permissions
+{: #systemd-hardening }
 
-- Access `/home` (`ProtectHome=yes`: omitted automatically if the content root is under `/home`)
-- Write to `/etc`, `/usr`, or anywhere outside the content root (mounted read-only)
-- Escalate privileges
-- Load kernel modules
-- See the host `/tmp` (private mount)
-- Create setuid/setgid binaries
-
-## Systemd Hardening
-
-For production Linux deployments, the install script automatically adds these directives to the systemd unit:
+The installer adds the following settings to the systemd unit. This
+example uses `/srv/site` for the notes.
 
 ```ini
 [Service]
@@ -89,98 +96,116 @@ RestrictNamespaces=yes
 RestrictSUIDSGID=yes
 ```
 
-`ProtectSystem=strict` makes the entire filesystem read-only. `ReadWritePaths` grants an exception for the content directory only. The kernel enforces these restrictions, with no application changes needed.
+`ProtectSystem=strict` makes the file system read-only for the service
+with limited exceptions. Set `ReadWritePaths` to the same directory as
+`DEMARKUS_ROOT`. The server needs only read access to its certificates
+and token file.
 
-Set `ReadWritePaths` to match your `DEMARKUS_ROOT`. The server only reads the tokens file and TLS certificates, so paths like `/etc/demarkus` don't need write access; `ProtectSystem=strict` already allows reads.
+`ProtectHome=yes` hides home directories. The installer leaves that setting
+out if your notes live under `/home`, `/root`, or `/run/user`.
 
-Verify hardening is active:
+Check the settings on a running service with this command.
 
 ```bash
 systemctl show demarkus -p ProtectSystem,ProtectHome,NoNewPrivileges,ReadWritePaths
 ```
 
-### Existing Installs
+### Existing installations
+{: #existing-installs }
 
-Running `demarkus-install update` detects if the systemd unit is missing hardening and prompts you to apply it. If the service fails to start after hardening, it automatically rolls back to the previous config.
+If an older service is missing these settings, `demarkus-install update`
+can offer to add them. If the service fails to start with the new settings,
+the helper restores the previous configuration.
 
-## Read-Only Mode (Maximum Lockdown)
+## Run a read-only server
+{: #read-only-mode-maximum-lockdown }
 
-For Gemini-level security, run the server in read-only mode. All PUBLISH, APPEND, and ARCHIVE requests are rejected, and the server needs zero write access to the filesystem.
+For a public collection of notes, you may want readers to browse while
+you publish updates directly on the host. In read-only mode the server
+rejects `PUBLISH`, `APPEND`, and `ARCHIVE` requests.
 
 ### Quick setup
+
+Use the `-read-only` flag when starting the server.
 
 ```bash
 demarkus-server -read-only -root /srv/site
 ```
 
-Or via environment variable:
+You can also set the environment variable `DEMARKUS_READ_ONLY`.
 
 ```bash
 DEMARKUS_READ_ONLY=1 demarkus-server -root /srv/site
 ```
 
-### Chroot install
+### Isolate the server with chroot
+{: #chroot-install }
 
-For maximum isolation, use the read-only install script. It runs the server inside a chroot with a fully read-only filesystem:
+The Linux read-only installer limits the files the service can see.
+If you use Let’s Encrypt, obtain the certificate before running this
+command and replace `example.com` with your domain.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install-readonly.sh | sudo bash -s -- --domain example.com
 ```
 
-The chroot structure:
+The installer sets up this directory tree.
 
-```
+```text
 /srv/demarkus/
-  bin/demarkus-server    <- binary inside chroot
-  content/               <- documents
-  tls/cert.pem           <- certificates
+  bin/demarkus-server
+  content/
+  tls/cert.pem
   tls/key.pem
 ```
 
-The systemd unit uses `RootDirectory` and `ReadOnlyPaths=/`, so the process cannot see or write anything outside the chroot.
+The systemd unit sets `RootDirectory` to this tree and `ReadOnlyPaths=/`
+to make it read-only for the service.
 
-### Publishing content locally
+### Publish from the host
+{: #publishing-content-locally }
 
-Publish with `demarkus-publish`. It writes directly to the versioned store on disk, bypassing the server:
+Use `demarkus-publish` on the host with permission to write to the content
+directory. The tool saves versions using the same storage code as the server.
 
 ```bash
 demarkus-publish -root /srv/demarkus/content -path /index.md -body "# Hello"
-echo "# Hello" | demarkus-publish -root /srv/demarkus/content -path /index.md
 ```
 
-Full versioning is preserved: `demarkus-publish` uses the same store code as the server. The server just serves what's on disk.
+## Checks on notes
+{: #content-checks }
 
-## Content checks
+- **Secrets** block a save. The message identifies the rule and line without repeating the secret. You must remove it to continue.
+- **Personal data** triggers a warning in personal memory and blocks a save in a team knowledge base by default. For a reviewed false alarm, use `content-check-override: <reason>`.
+- **Near-duplicates** prompt you to update the existing note. If the notes serve different purposes, use `near-duplicate-override: <reason>` to keep both.
 
-Every write, to a soul or a knowledge system, passes the same checks at the store.
+## Team sign-in and private memory
+{: #knowledge-system }
 
-- **Secrets** are refused, naming the rule and line, never the value. No override.
-- **Personal data** is refused by default in a knowledge system and warned in a soul. A reviewed false positive lands with `content-check-override: <reason>`.
-- **Near-duplicates** are refused, naming the existing document. `near-duplicate-override: <reason>` keeps both.
+In a [team knowledge base](/knowledge/), people sign in with the
+organization’s identity provider using OpenID Connect. The gateway
+checks access to each space.
 
-## Knowledge system
+- A space’s `allow` rules determine who can read it. Changes must also fall within the permitted `writeScope` paths.
+- Hosted memory gives each person a private space. The server checks access when an agent reads a note, calls a tool, or follows links.
+- The library keeps access tokens on the server. The browser receives a session cookie. Requests that change data include protection against cross-site request forgery. The library’s agent can read only what the signed-in reader can access.
+- The gateway supports OAuth discovery, dynamic client registration, authorization codes with PKCE, tokens tied to a resource, and rotating refresh tokens.
 
-OIDC gateways front the worlds. Users sign in with your identity provider; no
-world tokens are minted or copied.
+Anyone who controls the knowledge server process could reach the spaces
+and storage buckets its service identity can access.
 
-- **Standard MCP auth**: discovery (RFC 8414, 9728), dynamic client registration (RFC 7591), authorization code with PKCE, resource-bound tokens (RFC 8707), rotating refresh tokens.
-- **Per-world access**: reads need the world's `allow`; writes also land only in its `writeScope` paths.
-- **Hosted memory**: each identity maps to exactly one world. Reads and writes are locked to it; cross-tenant access is denied at the tool, resource, and crawl layers.
-- **Library**: a confidential web client. Tokens stay server-side; the browser holds an opaque session cookie; state-changing requests carry CSRF protection. Its agent reads only what the reader can.
-- **Blast radius**: a compromised knowledge process reaches the worlds and buckets its service identity can.
+## Choose an access model
+{: #comparison }
 
-## Comparison
-
-| Capability | SSH | Web + CGI | Gemini | Demarkus |
-|---|---|---|---|---|
-| Code execution | Shell access | Scripts/templates | None | None |
-| Database | Full access | Often | None | None |
-| Write scope | Entire machine | Varies | None (read-only) | Content dir only |
-| Auth model | Keys / passwords | Sessions / cookies | Client certs | Capability tokens |
-| Write-token compromise | Full access within account | Application-dependent | Not applicable | Scoped content changes and history pruning |
+| Setup | Who can read | Who can change notes |
+|---|---|---|
+| [Personal wiki](/scenarios/personal-wiki/) | A local client with your read token | A local client with your publish token |
+| [Standalone team server](/scenarios/team/) | Anyone who can reach an open path, or a token holder for a private path | People with tokens for the relevant paths |
+| [Read-only server](#read-only-mode-maximum-lockdown) | Readers allowed by your network and read rules | A publisher with direct access to the files on the host |
+| [Team knowledge base](/install/stack/) | Signed-in members with access to the space | Members with permission to write to those paths |
 
 ## Related
 
 - [Install on Linux](/install/linux/)
-- [Publish a Public Hub](/scenarios/public-hub/)
-- [Organizational knowledge system](/knowledge/)
+- [Set up a public server](/scenarios/public-hub/)
+- [Set publishing rules for your team](/knowledge/#policy)

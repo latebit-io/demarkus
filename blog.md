@@ -1,12 +1,13 @@
 ---
 layout: default
 title: Blog
+description: How we built Demarkus, from the first local project notebook to a shared knowledge base for teams.
 permalink: /blog/
 ---
 
 # Blog
 
-Notes, ideas, and design thinking from the demarkus project.
+How we built Demarkus and what we learned along the way.
 
 {% if site.posts.size == 0 %}
 _No posts yet._
@@ -15,7 +16,8 @@ _No posts yet._
 {% for post in site.posts %}
   <li>
     <a href="{{ post.url | relative_url }}">{{ post.title }}</a>
-    <span class="post-date">{{ post.date | date: "%Y-%m-%d" }}</span>
+    {% if post.description %}<p>{{ post.description }}</p>{% endif %}
+    <span class="post-date">{{ post.date | date: "%B %-d, %Y" }}</span>
   </li>
 {% endfor %}
 </ul>
