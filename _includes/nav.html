@@ -1,12 +1,17 @@
 <nav class="top-nav" aria-label="Main">
-  {% assign sections = 'memory,knowledge,graph,library,install,reference,blog' | split: ',' %}
+  {% assign sections = 'memory,knowledge,graph,library,reference,blog' | split: ',' %}
   {% assign current = page.url | split: '/' | slice: 1 | first %}
   {% if page.nav == 'docs' or current == 'scenarios' %}{% assign current = 'reference' %}{% endif %}
-  {% for section in sections %}
-    {% assign path = section | prepend: '/' | append: '/' %}
-    <a href="{{ path | relative_url }}"{% if page.url == path %} aria-current="page"{% elsif section == current %} aria-current="true"{% endif %}>{{ section | replace: 'reference', 'docs' | capitalize }}</a>
-  {% endfor %}
+  <div class="nav-sections">
+    {% for section in sections %}
+      {% assign path = section | prepend: '/' | append: '/' %}
+      <a href="{{ path | relative_url }}"{% if page.url == path %} aria-current="page"{% elsif section == current %} aria-current="true"{% endif %}>{{ section | replace: 'reference', 'docs' | capitalize }}</a>
+    {% endfor %}
+  </div>
+  <div class="nav-actions">
+    <a class="github-link" href="https://github.com/{{ site.repository }}">
+      <span class="brand-icon" aria-hidden="true"></span>GitHub {% include icon.html name="external" %}
+    </a>
+    <a class="nav-install" href="{{ '/install/' | relative_url }}"{% if page.url == '/install/' %} aria-current="page"{% elsif current == 'install' %} aria-current="true"{% endif %}>Install {% include icon.html name="arrow" %}</a>
+  </div>
 </nav>
-<a class="github-link" href="https://github.com/{{ site.repository }}">
-  <span class="brand-icon" aria-hidden="true"></span>GitHub {% include icon.html name="external" %}
-</a>

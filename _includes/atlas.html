@@ -1,128 +1,61 @@
-<div class="atlas">
-  <svg class="hero-art" viewBox="0 0 660 510" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-    <defs>
-      {% include art/ink.html %}
-      <g id="terminal">
-        <path d="M330 466Q464 389 632 414V422Q453 406 348 473L330 479Z" fill="#244733" stroke="#6fa781" stroke-width="1.3"/>
-        <path d="M330 327Q444 253 547 271L632 414Q464 389 343 466L330 470" fill="#0f2019" stroke="url(#rim)" stroke-width="1.7"/>
-        <path d="M349 457Q463 391 623 407L543 278" stroke="#608e6b"/>
-        <path d="M330 450Q469 373 616 400L614 408Q450 390 342 460L330 464Z" fill="#274632" stroke="#82bb8b"/>
-        <path d="M330 294Q435 210 540 246L618 389V402Q461 379 330 459Z" fill="url(#leaf)" stroke="#70a481"/>
-        <g stroke="#b9edba" stroke-width=".95">
-          <path d="M330 456Q460 377 618 401L541 261" opacity=".45"/>
-          <path d="M330 452Q465 372 618 397L541 257" opacity=".65"/>
-          <path d="M330 448Q466 368 618 394L541 253"/>
-          <path d="M330 444Q470 358 618 392L541 250" opacity=".7"/>
-          <path d="M330 440Q473 351 618 390L541 247"/>
-        </g>
-        <path d="M330 294Q435 210 540 246L618 389Q474 343 330 437Z" fill="url(#glass)" stroke="url(#rim)" stroke-width="2.7"/>
-        <path d="M338 296Q439 218 537 251L608 381Q468 341 338 426Z" stroke="#bae4ba" stroke-width=".9"/>
-        <path d="M347 299Q444 229 533 257L597 373Q463 339 347 412Z" fill="url(#scan-lines)" stroke="#b3e7b0" stroke-dasharray="1 3" opacity=".59"/>
-        <path d="M328 436Q467 344 617 389" stroke="#d4ffce" stroke-width=".75"/>
-        <path d="M346 464Q361 453 383 443M594 412l28 2" stroke="#edffdc" stroke-width="2.4"/>
+<figure class="atlas universe-plate" aria-label="The Demarkus universe">
+  <svg class="hero-art" viewBox="0 0 720 560" fill="none" aria-hidden="true">
+    {% include art/ink.html %}
+    <g transform="translate(360 280)">
+      <g stroke="currentColor" stroke-width=".95">
+        <circle r="239" stroke-dasharray="1 5"/>
+        <ellipse rx="202" ry="243" transform="rotate(39)" opacity=".6"/>
+        <ellipse rx="250" ry="125" transform="rotate(32)" stroke-dasharray="3 5"/>
+        <ellipse rx="341" ry="105" transform="rotate(-24)"/>
+        <ellipse rx="335" ry="98" transform="rotate(-24)" stroke-dasharray="1 4"/>
+        <ellipse rx="285" ry="72" transform="rotate(-24)"/>
+        <path d="M-262 0H262M0-262V262" stroke-dasharray="2 6" opacity=".45"/>
+        <circle r="171"/>
+        <circle r="160" stroke-width="6" stroke-dasharray=".85 4.18"/>
+        <circle r="137" stroke-dasharray="1 4.4"/>
       </g>
-      <g id="port">
-        <circle r="5.6" stroke="#c7f7bf" stroke-width="1.5" fill="#173427"/>
-        <circle r="2" fill="#edffdb"/>
+      <use href="#sun-print" transform="scale(1.23)"/>
+      <g transform="rotate(-24)">
+        <path d="M-341 0a341 105 0 0 0 682 0" stroke="currentColor" stroke-width="1.2"/>
+        <path d="M-335 0a335 98 0 0 0 670 0" stroke="currentColor" stroke-dasharray="1.2 4.2"/>
+        <path d="M-285 0a285 72 0 0 0 570 0" stroke="currentColor" stroke-width="1.2"/>
+        <g class="traveller long-orbit"><circle r="4.7" fill="currentColor"/></g>
       </g>
-      <path id="circuit" d="M564 330L523 326L490 309Q463 309 421 326L398 322Q369 335 338 357"/>
-      <path id="core" d="M330 353V227L306 132L346 55"/>
-      <path id="west" d="M330 227L227 177L143 126L93 183"/>
-      <path id="east" d="M330 227L440 169L496 96L561 142"/>
-    </defs>
-    <ellipse cx="330" cy="261" rx="316" ry="230" fill="url(#pixel-grid)" opacity=".18"/>
-    <ellipse cx="330" cy="341" rx="318" ry="162" fill="url(#aurora)" opacity=".7"/>
-    <ellipse cx="330" cy="449" rx="296" ry="40" fill="url(#aurora)" opacity=".34"/>
-    <g stroke="#8ac497" fill="none">
-      <ellipse cx="338" cy="179" rx="270" ry="82" transform="rotate(-17 338 179)" stroke-dasharray="1 6" opacity=".7"/>
-      <ellipse cx="315" cy="196" rx="262" ry="102" transform="rotate(21 315 196)" stroke-dasharray="1 5" opacity=".45"/>
-      <ellipse cx="331" cy="184" rx="231" ry="122" transform="rotate(-10 331 184)" opacity=".16"/>
-    </g>
-    <g fill="#b7daad" opacity=".72">
-      <path d="M118 92h4v4h-4zM401 65h4v4h-4zM195 140h5v5h-5zM578 190h4v4h-4zM458 215h3v3h-3zM252 44h3v3h-3zM62 232h4v4h-4z"/>
-      <path d="M155 195h10m-5-5v10m126-24h7m-3.5-3.5v7m124-75h10m-5-5v10m-147-21h7m-3.5-3.5v7m274 110h11m-5-5v10" stroke="#acdbae"/>
-    </g>
-    <use href="#terminal"/>
-    <use href="#terminal" transform="translate(660) scale(-1 1)"/>
-    <path d="M309 458Q330 468 351 458L348 474Q330 485 312 474Z" fill="#172a20" stroke="#80ae84" stroke-width="1.5"/>
-    <path d="M319 468Q330 474 341 468" stroke="#dbffd9" stroke-width="3"/>
-    <g stroke-width="3">
-      <path d="M151 261l8 7-16 8" stroke="#f1f6cc" stroke-width="3.6"/>
-      <path class="cursor" d="M159 276l14-.5" stroke="#f1f6cc" stroke-width="3.6"/>
-      <path d="M120 291l15-2m10-1 25 .1M142 308l26-.4m11 .5 16 1.6m21 4.2 23 6.8M119 328l12-1m39 0 26 3m10 2 17 4.6M110 340l29-3m36 1 24 3M126 347l29-.5" stroke="#c9eabd"/>
-      <path d="M179 289q15 .5 37 5M129 300l14-2m9 0h27m11 1 40 8m12 4 22 9M137 318l22-1m9 1 16 1m8 1 31 6m11 4 17 6M139 327h19m76 13 35 13M149 337h15m46 7 14 3M107 349l9-1" stroke="#87cc99"/>
-      <g class="entry" stroke="#b5ebae">
-        <path d="M165 347l22 2" style="--at: 2.6s"/>
-        <path d="M199 351l30 8" style="--at: 2.9s"/>
-        <path d="M238 361l13 5" style="--at: 3.25s"/>
+      <g class="rotation" style="--angle:-147deg;--period:175s">
+        <circle cx="171" r="11" fill="currentColor"/>
+        <circle cx="-171" r="5" fill="currentColor"/>
       </g>
+      <g class="rotation" style="--angle:114deg;--period:240s">
+        <circle cx="239" r="8" fill="var(--print)"/>
+        <circle cx="-239" r="3.5" fill="currentColor"/>
+      </g>
+      <use href="#moon-print" transform="translate(-167 130) scale(.53)"/>
+      <use href="#globe-print" transform="translate(202 -129) rotate(16) scale(.41)"/>
+      <use href="#moon-print" transform="translate(10 -212) scale(.153)"/>
+      <use href="#point" x="-293" y="75"/>
+      <use href="#point" x="66" y="158"/>
+      <use href="#north-star" x="-182" y="-134"/>
+      <use href="#north-star" x="243" y="73"/>
+      <use href="#north-star" transform="translate(284 -197) scale(.6)"/>
+      <use href="#north-star" transform="translate(-262 -58) scale(.65)"/>
+      <use href="#register" y="261"/>
+      <use href="#register" y="-261"/>
+      <use href="#register" x="-262"/>
+      <use href="#register" x="262"/>
     </g>
-    <g stroke="#a3dbae" stroke-width="1.8">
-      <use href="#circuit"/>
-      <path d="M338 345Q368 324 404 310L414 292Q456 276 486 274M370 351L392 355L428 341L471 342L501 358M414 316L430 300L495 291L539 294M449 317L469 326L507 325L536 342"/>
-      <path d="M353 318L389 295L396 277M403 371L422 356L450 348M495 291L514 307L541 309" opacity=".7"/>
+    <g stroke="currentColor" stroke-width="1.05">
+      <path d="M317 235L201 119H78"/>
+      <path d="M193 410L130 473H43"/>
+      <path d="M539 349L606 416H699"/>
     </g>
-    <use href="#port" x="486" y="274"/>
-    <use href="#port" x="539" y="294"/>
-    <use href="#port" x="564" y="330"/>
-    <use href="#port" x="536" y="342"/>
-    <use href="#port" x="501" y="358"/>
-    <use href="#spark" x="396" y="277"/>
-    <use href="#spark" x="450" y="348"/>
-    <use href="#spark" x="541" y="309"/>
-    <path d="M330 294V437" stroke="url(#rim)" stroke-width="2"/>
-    <path d="M203 126L330 356L458 126Z" fill="url(#ray)" opacity=".24"/>
-    <path d="M306 174L330 404L354 174Z" fill="url(#ray)" opacity=".45"/>
-    <path d="M307 179V326M352 169V337M298 215V300M361 210V316M230 167V262M440 145V281M282 180V265M376 200V285" stroke="url(#ray)" stroke-width="1.4" stroke-dasharray="2 6"/>
-    <ellipse cx="330" cy="354" rx="37" ry="111" fill="url(#lumen)" opacity=".72"/>
-    <ellipse cx="330" cy="350" rx="129" ry="29" fill="url(#lumen)" class="flare"/>
-    <use href="#glint" transform="translate(330 350) scale(1.6 2.6)"/>
-    <g stroke="#9acf9f" opacity=".78">
-      <path d="M93 183L152 224L227 177L218 78L306 132L227 177L346 55L399 114L496 96L481 213L561 142M143 126L218 78L346 55L440 169L306 132L399 114L440 169L481 213L330 227L152 224L143 126" stroke-width="1.1"/>
-      <path d="M227 177L330 305L440 169M152 224L330 305L481 213M218 78L330 227L399 114" opacity=".62"/>
-    </g>
-    <g stroke="#c2e5b3" stroke-width="1.6">
-      <use href="#core"/>
-      <use href="#west"/>
-      <use href="#east"/>
-    </g>
-    <g class="signals" stroke="#fffde2" stroke-width="3.5">
-      <use href="#circuit" style="--at: -3.35s"/>
-      <use href="#core" style="--at: -1.15s"/>
-      <use href="#west" style="--at: 0s"/>
-      <use href="#east" style="--at: .35s"/>
-    </g>
-    <g class="echoes" stroke="#c9eabd" stroke-width="1.4">
-      <circle cx="306" cy="132" r="10" style="--at: .85s"/>
-      <circle cx="227" cy="177" r="10" style="--at: 1.08s"/>
-      <circle cx="440" cy="169" r="10" style="--at: 1.5s"/>
-      <circle cx="143" cy="126" r="10" style="--at: 1.92s"/>
-      <circle cx="496" cy="96" r="10" style="--at: 2.35s"/>
-    </g>
-    <use href="#spark" x="93" y="183"/>
-    <use href="#spark" x="152" y="224"/>
-    <use href="#spark" x="218" y="78"/>
-    <use href="#spark" x="399" y="114"/>
-    <use href="#spark" x="481" y="213"/>
-    <use href="#spark" x="561" y="142"/>
-    <use href="#spark" x="330" y="305"/>
-    <use href="#hub" x="143" y="126"/>
-    <use href="#hub" x="227" y="177"/>
-    <use href="#hub" x="306" y="132"/>
-    <use href="#hub" x="440" y="169"/>
-    <use href="#hub" x="496" y="96"/>
-    <g transform="translate(330 227)">
-      <circle r="34" fill="url(#lumen)"/>
-      <circle r="20.5" stroke="#c5e8b5" fill="#1b3528" stroke-width="1.6"/>
-      <use href="#glint" transform="scale(1.12)"/>
-    </g>
-    <g class="constellation">
-      <use href="#glint" transform="translate(346 55) scale(1.5)"/>
-      <use href="#glint" transform="translate(112 212) scale(.7)"/>
-      <use href="#glint" transform="translate(538 220) scale(.75)"/>
-      <use href="#glint" transform="translate(275 97) scale(.52)"/>
-      <use href="#glint" transform="translate(424 54) scale(.48)"/>
+    <g fill="currentColor">
+      <circle cx="317" cy="235" r="4.5"/>
+      <circle cx="193" cy="410" r="4.5" stroke="var(--paper)" stroke-width="1.5"/>
+      <circle cx="539" cy="349" r="4.5"/>
     </g>
   </svg>
+  <a class="label soul-label" href="#soul">Soul</a>
+  <a class="label world-label" href="#world">World</a>
+  <a class="label universe-label" href="#universe">Universe</a>
   {% include motion.html %}
-</div>
+</figure>

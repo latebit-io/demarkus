@@ -1,9 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 44" fill="none">
-  <path fill="#94c5a0" d="M24 0c.8 6.1 2.5 8.1 8.5 9-6 .8-7.7 2.9-8.5 9-.9-6.1-2.6-8.2-8.5-9 5.9-.9 7.6-2.9 8.5-9Z"/>
-  <circle cx="12" cy="11" r="1.6" fill="#94c5a0"/>
-  <circle cx="36" cy="11" r="1.6" fill="#94c5a0"/>
-  <g stroke="#94c5a0" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M24 40C19 34 14 32 6 31V15c8 1 14 4 18 10 4-6 10-9 18-10v16c-8 1-13 3-18 9Zm0-15v15"/>
-    <path d="M1.5 20v16.3c8.4-.3 15 1.8 22.5 5.6 7.5-3.8 14.1-5.9 22.5-5.6V20"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <style>
+    @media (max-width: 32px) {
+      .planet { transform: scale(1.12) rotate(-25deg) }
+      .latitude { display: none }
+      .bands { stroke-width: 3.3 }
+    }
+    @media (prefers-color-scheme: dark) {
+      .moon { fill: #faf9f3 }
+    }
+  </style>
+  <defs>
+    <mask id="engraving">
+      <circle r="19" fill="white"/>
+      <g class="bands" stroke="black" stroke-width="2.15">
+        <path d="M-20-1Q0 12 20-1M-19 5Q0 17 19 5"/>
+        <path class="latitude" d="M-16 11Q0 20 16 11"/>
+      </g>
+      <circle cx="15" cy="-10" r="7.25" fill="black"/>
+    </mask>
+  </defs>
+  <g transform="translate(24 24)">
+    <g class="planet" transform="rotate(-25)">
+      <circle r="19" fill="#ef4316" mask="url(#engraving)"/>
+      <circle class="moon" cx="15" cy="-10" r="4.8" fill="#1c1d19"/>
+    </g>
   </g>
 </svg>

@@ -18,11 +18,11 @@ action_icon: arrow
 recording: promote
 story_id: how-knowledge-flows
 story_label: From your notes to your team
-story_heading: Why do retries use the same ID?
+story_heading: Share what fixed the double charge
 story: |
-  You’ve just fixed a double charge. Ask your agent to share the fix. It checks for an existing note and drafts an explanation for your team.
+  A customer paid twice for one order. Once you’ve fixed the bug, ask your agent to write up what happened. It checks for an existing note and drafts one for your team.
 
-  Review the wording and choose where to publish. The next person working on payments can find the answer and see why it matters.
+  You review the draft and choose where to publish it. A teammate working on refunds can now look up the fix.
 story_link: See how sharing works
 story_url: "#day-to-day"
 video_title: Sharing a decision from memory
@@ -38,7 +38,7 @@ Each team can have its own space, called a **world**. Sign in with your work
 account to read the spaces you have access to. Open the [library](/library/)
 to browse them or [follow links](/graph/) between teams.
 
-**Find an answer.** Try “What has the payments team decided about retries?
+**Find an answer.** Try “Why do we release updates on Tuesdays?
 Show me the original note.” Your agent searches the spaces you can read
 with `mark_lookup_all`. If one is unavailable, the results say which one.
 Run `/knowledge` to see your connections and their indexes.

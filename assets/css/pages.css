@@ -8,9 +8,12 @@
     max-width: min(36rem, 94%);
 }
 
-.opening .button.secondary .icon {
-    width: 1.1rem;
+.opening .secondary:not([data-watch]) .icon {
+    width: 1.2rem;
+    height: 1.2rem;
     color: var(--accent);
+    border: 0;
+    padding: 0;
 }
 
 .opening .hero-art {
@@ -42,7 +45,7 @@
     display: grid;
     grid-template-columns: 66% 34%;
     border: 1px solid var(--rule);
-    border-radius: 15px;
+    border-radius: 3px;
     overflow: hidden;
     margin-top: 2.15rem;
     background: var(--panel);
@@ -52,17 +55,17 @@
     position: relative;
     width: 100%;
     align-self: center;
-    background: radial-gradient(ellipse at 47% 52%, rgb(73 134 88 / .19), transparent 72%);
+    color: var(--ink);
 }
 
 .sky::before {
     position: absolute;
     content: "";
     inset: 0;
-    opacity: .23;
-    background-image: radial-gradient(var(--accent-deep) .8px, transparent 1px);
+    opacity: .21;
+    background-image: radial-gradient(var(--muted) .7px, transparent 1px);
     background-size: 18px 18px;
-    mask-image: radial-gradient(ellipse, black 45%, transparent 80%);
+    pointer-events: none;
 }
 
 .sky > svg {
@@ -86,17 +89,14 @@
     display: inline-flex;
     align-items: center;
     gap: .55em;
-    font-size: clamp(.79rem, 1.1vw, .96rem);
-    font-weight: 550;
-    line-height: 1.4;
+    font: 400 clamp(.77rem, 1vw, .93rem)/1.4 var(--mono);
     color: var(--ink);
-    background: #14231b;
+    background: var(--paper);
     text-decoration: none;
-    border: 1px solid #5d8365;
-    border-radius: 2rem;
+    border: 1px solid var(--ink);
+    border-radius: 2px;
     white-space: nowrap;
-    padding: .55em .9em;
-    box-shadow: 0 3px 18px #09110bc2;
+    padding: .55em .8em;
 }
 
 .map-controls a::before {
@@ -104,8 +104,7 @@
     width: .5em;
     height: .5em;
     border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 7px var(--accent-deep);
+    background: currentColor;
 }
 
 .map-controls a:hover {
@@ -114,22 +113,21 @@
 }
 
 .map-controls a[aria-selected="true"] {
-    background: var(--accent-bright);
-    border-color: #e7f1d6;
-    color: var(--panel);
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
     box-shadow: 0 0 24px #a4e9b84f;
 }
 
 .map-controls a[aria-selected="true"]::before {
-    background: #234a34;
-    box-shadow: none;
+    background: var(--print);
 }
 
 .map-detail {
     display: grid;
     align-content: center;
     border-left: 1px solid var(--rule);
-    background: linear-gradient(125deg, #19291e, var(--bg-2));
+    background: var(--paper);
 }
 
 .map-detail section {
@@ -285,8 +283,7 @@
     width: 100%;
     height: auto;
     border: 1px solid var(--rule);
-    border-radius: 12px;
-    box-shadow: 0 18px 46px rgb(0 0 0 / .18);
+    border-radius: 3px;
 }
 
 .story .recording {
@@ -319,7 +316,7 @@
     display: block;
     position: relative;
     cursor: zoom-in;
-    border-radius: 12px;
+    border-radius: 3px;
     border: 0;
 }
 
@@ -404,9 +401,9 @@ kbd {
     grid-template-columns: 1fr 1fr;
     padding: 0;
     margin: 1.75rem 0;
-    background: linear-gradient(105deg, var(--surface), var(--bg-2));
+    background: var(--panel);
     border: 1px solid var(--rule);
-    border-radius: 12px;
+    border-radius: 3px;
 }
 
 .conversation li {
@@ -422,7 +419,7 @@ kbd {
 }
 
 .conversation li > p + p {
-    font: italic 430 clamp(1.4rem, 2.1vw, 2rem)/1.32 var(--display);
+    font: 430 clamp(1.4rem, 2.1vw, 2rem)/1.32 var(--display);
     max-width: 27ch;
 }
 
@@ -453,7 +450,7 @@ kbd {
     align-items: center;
     background: var(--panel);
     border: 1px solid var(--accent-deep);
-    border-radius: 9px;
+    border-radius: 3px;
     padding: 0 1rem;
     color: var(--accent);
 }
@@ -620,6 +617,7 @@ kbd {
 }
 
 .guide-head h1 em {
+    font-style: normal;
     font-weight: 420;
     color: var(--accent);
     margin-left: .04em;
@@ -735,7 +733,6 @@ kbd {
 }
 
 .prose > p, .prose li, .prose blockquote {
-    border-radius: 0 9px 9px 0;
     max-width: 76ch;
     text-wrap: pretty;
 }
@@ -762,7 +759,7 @@ kbd {
 }
 
 .prose blockquote {
-    border-radius: 0 9px 9px 0;
+    border-radius: 0 3px 3px 0;
     border-left: 2px solid var(--accent-deep);
     background: var(--bg-2);
     margin: 1.4rem 0;
@@ -788,7 +785,7 @@ kbd {
 .prose div.highlight, .prose > pre {
     background: var(--panel);
     border: 1px solid var(--rule);
-    border-radius: 8px;
+    border-radius: 3px;
     padding: 1.1rem 1.25rem;
     margin: 1.45rem 0;
 }
@@ -811,7 +808,7 @@ kbd {
     border-collapse: separate;
     border-spacing: 0;
     border: 1px solid var(--rule);
-    border-radius: 10px;
+    border-radius: 3px;
     overflow: hidden;
     font-size: 1rem;
     margin-block: 1.5rem;
@@ -895,5 +892,4 @@ kbd {
     width: .44rem;
     border-radius: 50%;
     background: var(--accent);
-    box-shadow: 0 0 10px var(--accent-deep);
 }

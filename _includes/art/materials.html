@@ -1,46 +1,15 @@
-<linearGradient id="jade" x1=".1" x2=".8" y2=".93">
-  <stop stop-color="#518362"/>
-  <stop offset=".24" stop-color="#274c37"/>
-  <stop offset=".69" stop-color="#122a20"/>
-  <stop offset="1" stop-color="#31583d"/>
-</linearGradient>
-<linearGradient id="silver" x1="0" x2=".9" y1=".4" y2=".5">
-  <stop stop-color="#9ac99c"/>
-  <stop offset=".28" stop-color="#f4efd0"/>
-  <stop offset=".63" stop-color="#a6dcb0"/>
-  <stop offset=".8" stop-color="#edf1d2"/>
-  <stop offset="1" stop-color="#8bbd8b"/>
-</linearGradient>
-<radialGradient id="pool" cx=".5" cy=".23" r=".78">
-  <stop stop-color="#3a674b"/>
-  <stop offset=".7" stop-color="#14291d"/>
-  <stop offset="1" stop-color="#09130f"/>
-</radialGradient>
-<linearGradient id="page-edge" x1="0" x2="0" y2="1">
-  <stop stop-color="#769578"/>
-  <stop offset=".34" stop-color="#365840"/>
-  <stop offset=".7" stop-color="#1c3526"/>
-  <stop offset="1" stop-color="#709570"/>
-</linearGradient>
-<g id="cross">
-  <path d="M-5 0H5M0-5V5" stroke="#a7dcac" stroke-width="1.3"/>
-</g>
-<g id="star-light">
-  <circle r="33" fill="url(#lumen)" opacity=".86"/>
-  <use href="#glint" transform="scale(1.3)"/>
-</g>
-<g id="orbit-dust">
-  <g opacity=".75">
-    <use href="#cross" x="70" y="162"/>
-    <use href="#cross" x="137" y="66"/>
-    <use href="#cross" x="167" y="422"/>
-    <use href="#cross" x="582" y="324"/>
-    <use href="#cross" x="557" y="102"/>
-    <path fill="#bbd9ae" d="M82 330h4v4h-4zM522 48h4v4h-4zM418 30h3v3h-3zM165 119h4v4h-4zM606 253h5v5h-5zM248 452h3v3h-3zM486 424h5v5h-5zM114 214h3v3h-3z"/>
+<defs>
+  <pattern id="hatching" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+    <path d="M1 0V4" stroke="currentColor" stroke-width="1.4"/>
+  </pattern>
+  <pattern id="halftone" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
+    <circle cx="2" cy="2" r=".8" fill="currentColor"/>
+  </pattern>
+  <g id="registration">
+    <use href="#register" x="-299"/>
+    <use href="#register" x="299"/>
+    <use href="#register" y="-230"/>
+    <use href="#register" y="230"/>
+    <path d="M-281 0H281M0-212V212" stroke="currentColor" stroke-dasharray="1 6" opacity=".52"/>
   </g>
-  <use href="#spark" x="95" y="249"/>
-  <use href="#glint" transform="translate(140 380) scale(.78)"/>
-  <use href="#glint" transform="translate(595 188) scale(.68)"/>
-  <use href="#spark" x="467" y="78"/>
-  <use href="#spark" x="540" y="404"/>
-</g>
+</defs>

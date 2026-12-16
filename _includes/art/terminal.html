@@ -1,54 +1,40 @@
-<defs>
-  <path id="upload-right" d="M350 131V69H490L544 123V241"/>
-  <path id="upload-left" d="M106 239H60V310L160 411H295"/>
-</defs>
-<use href="#orbit-dust" class="constellation"/>
-<ellipse cx="330" cy="411" rx="246" ry="46" fill="url(#aurora)"/>
-<ellipse cx="330" cy="252" rx="302" ry="134" transform="rotate(-25 330 252)" stroke="#7ea384" stroke-dasharray="1 5"/>
-<ellipse cx="330" cy="235" rx="297" ry="155" transform="rotate(31 330 235)" stroke="#7ea384" opacity=".34"/>
-<g stroke="#87c890" stroke-width="1.5">
-  <use href="#upload-right"/>
-  <use href="#upload-left"/>
+<use href="#registration"/>
+<g stroke="currentColor">
+  <ellipse rx="312" ry="116" transform="rotate(-24)"/>
+  <ellipse rx="300" ry="107" transform="rotate(-24)" stroke-dasharray="1 5"/>
+  <circle r="221" stroke-dasharray="1 4"/>
 </g>
-<g class="signals" stroke="#ffffde" stroke-width="4">
-  <use href="#upload-right" style="--at:1.6s"/>
-  <use href="#upload-left" style="--at:3.5s"/>
+<g class="rotation" style="--angle:-145deg;--period:135s">
+  <circle cx="221" r="7" fill="currentColor"/>
+  <circle cx="-221" r="6" fill="var(--print)"/>
 </g>
-<use href="#hub" x="490" y="69"/>
-<use href="#hub" x="160" y="411"/>
-<use href="#spark" x="544" y="123"/>
-<use href="#star-light" x="60" y="310"/>
-<g transform="matrix(1 -.1 0 1 99 123)">
-  <rect x="12" y="12" width="402" height="258" rx="21" fill="url(#glass)" stroke="#b3d99e" stroke-width="2.5"/>
-  <rect width="402" height="258" rx="18" fill="url(#jade)" stroke="url(#rim)" stroke-width="3"/>
-  <path d="M0 52H402V238Q402 258 382 258H20Q0 258 0 238Z" fill="#0b1b15" stroke="url(#rim)" stroke-width="2.5"/>
-  <rect x="10" y="62" width="382" height="185" rx="10" fill="url(#scan-lines)" stroke="#38674e"/>
-  <g fill="url(#rim)">
-    <circle cx="33" cy="26" r="7"/><circle cx="59" cy="26" r="7"/><circle cx="85" cy="26" r="7"/>
-    <path d="M321 24h52v4h-52z"/>
+<use href="#sun-print" transform="translate(151 -118) scale(1.04)"/>
+<use href="#moon-print" transform="translate(-231 96) scale(.43)"/>
+<use href="#north-star" x="-239" y="-69"/>
+<use href="#north-star" x="262" y="28"/>
+<g stroke="currentColor" stroke-width="2.2">
+  <path d="M-143 112H143V148H-143Z" fill="var(--paper)"/>
+  <path d="M-143 112H143V148H-143Z" fill="url(#hatching)"/>
+  <rect x="-162" y="-161" width="322" height="291" rx="14" fill="var(--paper)"/>
+  <rect x="-155" y="-154" width="308" height="277" rx="10" fill="none" stroke-width="1"/>
+  <path d="M-137-120Q-137-136-119-136H117Q135-136 135-120V32Q135 48 117 48H-119Q-137 48-137 32Z" fill="url(#halftone)"/>
+  <path d="M-120-108Q-119-120-100-121Q0-127 98-121Q116-120 118-108Q124-43 118 19Q116 31 98 32Q0 38-100 32Q-119 31-120 19Q-126-43-120-108Z" fill="currentColor"/>
+  <g stroke="var(--paper)" stroke-width="6">
+    <path d="M-76-68L-49-45L-76-22M-40-22H-5"/>
+    <g class="install-arrow">
+      <path d="M51-79V-19M32-38L51-19L70-38"/>
+    </g>
   </g>
-  <path d="M45 86L71 108L45 130M90 130H121" stroke="#fffbda" stroke-width="8"/>
-  <path d="M45 164H99M117 164H201M45 188H74M93 188H139M45 212H119" stroke="#9ed6a9" stroke-width="6"/>
-  <path d="M221 164H270M157 188H236M138 212H190" stroke="#e5eec4" stroke-width="6"/>
-  <g class="entry" stroke="#acf6b1" stroke-width="6">
-    <path d="M208 212H237" style="--at:1s"/>
-    <path d="M255 212H273" style="--at:1.6s"/>
+  <g fill="currentColor" stroke="none">
+    <path d="M-9 79H118V87H-9Z"/>
+    <path d="M-118 68V99M-110 68V99M-102 68V99M-94 68V99M-86 68V99M-78 68V99M-70 68V99" stroke="currentColor" stroke-width="3.6"/>
+    <circle cx="-41" cy="83" r="7" fill="var(--print)"/>
   </g>
-  <path d="M294 202V220" class="cursor" stroke="#e5ffd7" stroke-width="4"/>
-  <path d="M386 66L231 244H170L325 66Z" fill="#aae1a8" opacity=".045"/>
+  <path d="M-156 150H154L196 202V216H-198V202Z" fill="var(--paper)"/>
+  <path d="M-198 203H196V216H-198Z" fill="url(#hatching)"/>
+  <path d="M-147 162H146M-155 172H153M-161 182H161M-170 192H169" stroke-dasharray="15 3" stroke-width="7"/>
+  <path d="M-64 192H64" stroke-width="7"/>
+  <path d="M181 185C229 182 189 110 251 108C285 107 284 151 260 159C226 172 220 122 158 125"/>
 </g>
-<g transform="translate(487 338)">
-  <circle r="111" stroke="#c3ebb7" stroke-dasharray="1 6" stroke-width="1.4"/>
-  <circle r="98" fill="url(#leaf)" stroke="url(#rim)" stroke-width="2.5"/>
-  <circle r="89" fill="url(#pool)" stroke="url(#silver)" stroke-width="2"/>
-  <circle r="81" fill="url(#scan-lines)" stroke="#6ab783" stroke-dasharray="1 6"/>
-  <path d="M-44 30V46H44V30" stroke="url(#rim)" stroke-width="7"/>
-  <g class="install-arrow" stroke="url(#rim)" stroke-width="8">
-    <path d="M-32-10L0 21L32-10M0 21V-50"/>
-  </g>
-  <use href="#star-light" class="flare" x="68" y="-71"/>
-  <use href="#spark" x="-68" y="71"/>
-</g>
-<use href="#star-light" x="237" y="109"/>
-<use href="#star-light" x="107" y="376"/>
-<use href="#spark" x="315" y="411"/>
+<use href="#point" x="251" y="108"/>
+<use href="#north-star" x="211" y="53"/>

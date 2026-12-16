@@ -1,0 +1,13 @@
+<nav class="partners" aria-label="Install for your agent">
+  <span>Works with</span>
+  {% for agent in site.data.agents %}
+    <a href="#{{ agent.id }}">
+      {% if agent.icon %}
+        <span class="brand-icon" style="--icon: url('{{ '/assets/icons/' | append: agent.icon | append: '.svg' | relative_url }}')" aria-hidden="true"></span>
+      {% else %}
+        <span class="pi-icon" aria-hidden="true">π</span>
+      {% endif %}
+      {{ agent.name }}
+    </a>
+  {% endfor %}
+</nav>

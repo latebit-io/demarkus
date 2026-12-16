@@ -1,59 +1,42 @@
-<defs>
-  <path id="memory-sheet" d="M113 281L320 199Q330 195 341 199L503 260L548 286Q558 292 547 297L343 384Q330 390 317 384L113 297Q96 290 113 281Z"/>
-  <g id="memory-leaf">
-    <path d="M105 289v9q0 4 8 8l204 87q13 6 26 0l204-87q8-4 8-8v-8l-225 95Z" fill="url(#glass)" stroke="#96ca9f" stroke-width="1.6"/>
-    <use href="#memory-sheet" fill="url(#jade)" stroke="url(#rim)" stroke-width="2.2"/>
-    <use href="#memory-sheet" fill="url(#scan-lines)"/>
-    <path d="M122 290L330 207L539 290L330 379Z" stroke="#91c696" stroke-width="1.1"/>
-    <path d="M157 321l14 6m8 3 36 15m218 4 37-16m8-3 18-8" stroke="#c6ecbb" stroke-width="2.5"/>
-  </g>
-  <path id="history-left" d="M233 108L146 157V268"/>
-  <path id="history-right" d="M436 146L514 192V302"/>
-</defs>
-<use href="#orbit-dust" class="constellation"/>
-<ellipse cx="330" cy="230" rx="258" ry="157" transform="rotate(-27 330 230)" stroke="#7ea384" stroke-dasharray="1 6"/>
-<ellipse cx="330" cy="258" rx="278" ry="128" transform="rotate(29 330 258)" stroke="#7ea384" opacity=".48"/>
-<ellipse cx="330" cy="437" rx="232" ry="49" fill="url(#aurora)"/>
-<g stroke="#9cd4a6">
-  <use href="#history-left"/>
-  <use href="#history-right"/>
-  <path d="M258 81L104 170V300M417 112L553 196V327" stroke-dasharray="1 5"/>
+<use href="#registration"/>
+<g stroke="currentColor">
+  <circle r="212" stroke-dasharray="1 5"/>
+  <ellipse rx="315" ry="109" transform="rotate(-20)"/>
+  <ellipse rx="310" ry="103" transform="rotate(-20)" stroke-dasharray="1 4"/>
+  <ellipse rx="242" ry="162" transform="rotate(32)" opacity=".48"/>
 </g>
-<g class="signals" stroke="#f6fbd6" stroke-width="3.3">
-  <use href="#history-left" style="--at:.3s"/>
-  <use href="#history-right" style="--at:3.2s"/>
+<g transform="translate(-3 6)">
+  <circle r="180" fill="url(#hatching)" stroke="currentColor"/>
 </g>
-<use href="#hub" x="146" y="157"/>
-<use href="#hub" x="514" y="192"/>
-<use href="#star-light" x="510" y="110"/>
-<use href="#star-light" x="90" y="219"/>
-<g transform="translate(330 166)">
-  {% include art/dial.html %}
-  <path d="M0 0L-61-45M0 0L57-79" stroke="#142a1f" stroke-width="12"/>
-  <path d="M-61-45L0 0L57-79" stroke="url(#rim)" stroke-width="6"/>
-  <g class="second-hand">
-    <path d="M0 18V-98" stroke="#b2e2b5" stroke-width="1.7"/>
-    <use href="#spark" y="-98"/>
-  </g>
-  <circle r="15" fill="#0e1e16" stroke="url(#rim)" stroke-width="2"/>
-  <use href="#star-light" class="flare"/>
-  <use href="#star-light" x="-117" y="-84"/>
-  <use href="#spark" x="122" y="-76"/>
+{% include art/dial.html %}
+<g font-size="21" fill="currentColor" text-anchor="middle" font-family="var(--display)">
+  <text y="-115">12</text>
+  <text x="122" y="7">3</text>
+  <text y="131">6</text>
+  <text x="-122" y="7">9</text>
 </g>
-<use href="#memory-leaf" y="78"/>
-<use href="#memory-leaf" y="39"/>
-<use href="#memory-leaf"/>
-<path d="M405 229L181 315M150 289L330 217L502 289" stroke="#a2cda2" opacity=".53"/>
-<path d="M518 301L477 286L489 313Z" stroke="url(#rim)" stroke-width="1.4" fill="url(#leaf)"/>
-<g transform="matrix(.95 .39 -1 .42 328 221)" stroke-width="5">
-  <path d="M10 18H65M80 18H97M10 38H38M10 58H57M71 58H139M10 78H32M61 78H108M122 78H145M10 118H58M10 138H27M39 138H81" stroke="#94cda2"/>
-  <path d="M51 38H98M110 38H158M46 78H48M10 98H78M94 98H121M76 118H126" stroke="#f4f1cf"/>
-  <g class="entry" stroke="#f5f9dc">
-    <path d="M94 138H126" style="--at:1.4s"/>
-    <path d="M137 138H155" style="--at:1.9s"/>
+<use href="#sun-print" transform="translate(-2 0) scale(.94)"/>
+<circle r="70" stroke="var(--paper)" stroke-dasharray="2 5" stroke-width="1.4"/>
+<g stroke="currentColor" stroke-width="1.6" fill="var(--paper)">
+  <path d="M0 8L-72-45L-82-63L-61-59L8-2Z"/>
+  <path d="M-9-1L81-66L103-65L92-49L1 8Z"/>
+</g>
+<path d="M0 0L-82-63L-61-59L7-1L81-66L103-65Z" fill="currentColor"/>
+<g transform="rotate(156)">
+  <g class="second-hand" stroke="currentColor" stroke-width="1.9">
+    <path d="M0-149V50"/>
+    <circle r="6.5" cy="43" fill="var(--paper)"/>
   </g>
 </g>
-<use href="#star-light" x="330" y="388" class="flare"/>
-<use href="#star-light" x="554" y="360"/>
-<use href="#spark" x="196" y="371"/>
-<use href="#spark" x="463" y="412"/>
+<circle r="12" fill="currentColor"/>
+<circle r="5" fill="var(--paper)"/>
+<g class="rotation" style="--angle:-41deg;--period:180s">
+  <circle cx="212" r="8" fill="currentColor"/>
+  <circle cx="-212" r="5" fill="var(--print)"/>
+</g>
+<use href="#moon-print" transform="translate(222 -126) scale(.45)"/>
+<use href="#globe-print" transform="translate(-205 141) rotate(-15) scale(.32)"/>
+<use href="#point" x="-212"/>
+<use href="#north-star" x="-208" y="-91"/>
+<use href="#north-star" x="234" y="96"/>
+<use href="#north-star" transform="translate(185 158) scale(.65)"/>

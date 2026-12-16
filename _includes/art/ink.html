@@ -1,52 +1,28 @@
-<radialGradient id="aurora">
-  <stop stop-color="#b6ffd0" stop-opacity=".38"/>
-  <stop offset=".45" stop-color="#73c591" stop-opacity=".17"/>
-  <stop offset="1" stop-color="#73c591" stop-opacity="0"/>
-</radialGradient>
-<radialGradient id="lumen">
-  <stop stop-color="#ffffe4" stop-opacity=".98"/>
-  <stop offset=".2" stop-color="#d9f5c6" stop-opacity=".64"/>
-  <stop offset=".48" stop-color="#98e8ac" stop-opacity=".23"/>
-  <stop offset="1" stop-color="#64d386" stop-opacity="0"/>
-</radialGradient>
-<linearGradient id="glass" x2="1" y2=".1">
-  <stop stop-color="#93cf9a"/>
-  <stop offset=".04" stop-color="#437856"/>
-  <stop offset=".22" stop-color="#204333"/>
-  <stop offset=".55" stop-color="#29543d"/>
-  <stop offset=".92" stop-color="#183327"/>
-  <stop offset="1" stop-color="#37654b"/>
-</linearGradient>
-<linearGradient id="rim" x2="1" y2="0">
-  <stop stop-color="#fffce3"/>
-  <stop offset=".31" stop-color="#b2dcaa"/>
-  <stop offset=".68" stop-color="#fdf8dd"/>
-  <stop offset="1" stop-color="#98e6af"/>
-</linearGradient>
-<linearGradient id="leaf" x2="0" y2="1">
-  <stop stop-color="#4d7657"/>
-  <stop offset=".32" stop-color="#1c3729"/>
-  <stop offset=".72" stop-color="#0c2019"/>
-  <stop offset="1" stop-color="#518b69"/>
-</linearGradient>
-<linearGradient id="ray" x2="0" y2="1">
-  <stop stop-color="#9afaac" stop-opacity="0"/>
-  <stop offset="1" stop-color="#b1f6ba" stop-opacity=".65"/>
-</linearGradient>
-<pattern id="pixel-grid" width="18" height="18" patternUnits="userSpaceOnUse">
-  <circle cx="2" cy="2" r=".95" fill="#a6dbb2"/>
-</pattern>
-<pattern id="scan-lines" width="3" height="3" patternUnits="userSpaceOnUse">
-  <path d="M0 0H3" stroke="#9cdeaf" stroke-opacity=".18"/>
-</pattern>
-<path id="glint" d="M0-14Q1.1-1.4 11 0Q1.1 1.4 0 14Q-1.1 1.4-11 0Q-1.1-1.4 0-14" fill="#fffbe0"/>
-<g id="spark">
-  <circle r="15" fill="url(#lumen)"/>
-  <circle r="3" fill="#f7fbd6"/>
-</g>
-<g id="hub">
-  <circle r="29" fill="url(#lumen)" opacity=".62"/>
-  <circle r="10" stroke="#b6daaf" fill="#162d20" stroke-width="1.3"/>
-  <circle r="5.6" fill="#daefc5"/>
-  <circle r="3" fill="#fffbe4"/>
-</g>
+<defs>
+  <g id="sun-print">
+    <circle r="100" fill="var(--paper)"/>
+    <image href="{{ '/assets/atlas/sun.png' | relative_url }}" width="200" height="200" x="-100" y="-100"/>
+  </g>
+  <g id="moon-print">
+    <circle r="100" fill="var(--paper)"/>
+    <image href="{{ '/assets/atlas/moon.png' | relative_url }}" width="200" height="200" x="-100" y="-100"/>
+    <circle r="100" fill="none" stroke="currentColor" stroke-width="1.5"/>
+  </g>
+  <g id="graticule" stroke="currentColor" fill="none" stroke-width="var(--grid-width, 1.8)">
+    <circle r="100"/>
+    <ellipse rx="36" ry="100"/>
+    <ellipse rx="70" ry="100"/>
+    <ellipse rx="91.5" ry="100"/>
+    <path d="M0-100V100M-100 0H100M-97-25Q0-10 97-25M-86-51Q0-28 86-51M-68-73Q0-50 68-73M-45-89Q0-78 45-89M-97 25Q0 40 97 25M-86 51Q0 74 86 51M-68 73Q0 96 68 73M-45 89Q0 102 45 89"/>
+  </g>
+  <g id="globe-print">
+    <circle r="100" fill="var(--paper)"/>
+    <use href="#graticule"/>
+  </g>
+  <path id="north-star" d="M0-10L1.3-1.3L8 0L1.3 1.3L0 10L-1.3 1.3L-8 0L-1.3-1.3Z" fill="currentColor"/>
+  <path id="register" d="M-4.5 0H4.5M0-4.5V4.5" stroke="currentColor"/>
+  <g id="point">
+    <circle r="7.5" fill="var(--paper)" stroke="currentColor" stroke-width="1.35"/>
+    <circle r="3.2" fill="currentColor"/>
+  </g>
+</defs>

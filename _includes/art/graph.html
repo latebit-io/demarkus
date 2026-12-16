@@ -1,110 +1,49 @@
 <defs>
-  <radialGradient id="globe-light" cx=".42" cy=".35" r=".66">
-    <stop stop-color="#10221a" stop-opacity=".4"/>
-    <stop offset=".75" stop-color="#1a3627" stop-opacity=".55"/>
-    <stop offset=".94" stop-color="#366c48" stop-opacity=".5"/>
-    <stop offset="1" stop-color="#8cc799" stop-opacity=".8"/>
-  </radialGradient>
-  <path id="route-a" d="M168 292L247 264L330 210L408 154L442 81"/>
-  <path id="route-b" d="M484 303L411 260L330 210L256 149L211 87"/>
-  <path id="route-c" d="M330 431V337L284 310L247 264L181 187L168 132"/>
-  <g id="joint">
-    <circle r="10.5" fill="url(#lumen)"/>
-    <circle r="3.3" fill="#cceac4"/>
-    <circle r="1.8" fill="#ffffdc"/>
-  </g>
+  <path id="trail" d="M-239-42L-130-114L10-50L138-133L244-76M10-50L-79 75L44 143L133 71L244-76M133 71L10-50M-239-42L-186 97L-79 75"/>
+  <path id="connection" d="M-191-142L-130-114L-110-191M-251 94L-239-42L-128 0L-130-114L-79 75L-128 0L10-50L-40-160L-130-114M-128 0L-186 97L-66 161L-79 75L133 71L44 12L138-133L-40-160L72-195L138-133L152-24L244-76L262 33L133 71L152-24L44 12L-79 75M152-24L203 124L133 71L103 186L44 143L-66 161L-14 210L44 143L44 12L10-50M-186 97L-251 94L-128 0M-40-160L-110-191M-191-142L-239-42M-110-191L10-50M72-195L152-24"/>
 </defs>
-<use href="#orbit-dust" class="constellation"/>
-<g stroke="#9fd9ae">
-  <ellipse cx="330" cy="212" rx="287" ry="130" transform="rotate(28 330 212)" stroke-dasharray="1 6" opacity=".6"/>
-  <ellipse cx="330" cy="212" rx="290" ry="102" transform="rotate(-21 330 212)" opacity=".38"/>
-  <ellipse cx="330" cy="212" rx="221" ry="172" transform="rotate(-52 330 212)" stroke-dasharray="1 5" opacity=".65"/>
-  <circle cx="330" cy="212" r="195" stroke-dasharray="1 8" opacity=".35"/>
+<use href="#registration"/>
+<g stroke="currentColor">
+  <ellipse rx="283" ry="195" transform="rotate(-19)"/>
+  <ellipse rx="292" ry="203" stroke-dasharray="1 5" transform="rotate(-19)"/>
+  <circle r="218" stroke-dasharray="1 5"/>
+  <ellipse rx="307" ry="131" transform="rotate(29)" stroke-dasharray="3 7" opacity=".6"/>
+  <use href="#connection" stroke-width=".85" opacity=".72"/>
+  <use href="#trail" stroke-width="1.75"/>
 </g>
-<use href="#star-light" x="114" y="110"/>
-<use href="#spark" x="541" y="72"/>
-<use href="#star-light" x="561" y="335"/>
-<use href="#spark" x="199" y="387"/>
-<ellipse cx="330" cy="451" rx="205" ry="45" fill="url(#aurora)"/>
-<ellipse cx="330" cy="450" rx="149" ry="28" stroke="#96c59b" stroke-dasharray="1 5"/>
-<path d="M204 440v10c0 32 252 32 252 0v-10" fill="url(#leaf)" stroke="#9ac89b" stroke-width="1.5"/>
-<ellipse cx="330" cy="440" rx="126" ry="23" fill="url(#pool)" stroke="url(#rim)" stroke-width="1.8"/>
-<ellipse cx="330" cy="440" rx="104" ry="17" stroke="#b9ddac" stroke-width="1.5" stroke-dasharray="2 5"/>
-<ellipse cx="330" cy="435" rx="77" ry="12" stroke="url(#silver)" fill="#457758"/>
-<ellipse cx="330" cy="434" rx="57" ry="8" stroke="#d4f3c9" fill="url(#lumen)"/>
-<path d="M175 283L300 438Q330 443 360 438L485 283Z" fill="url(#ray)" opacity=".42"/>
-<path d="M210 279L302 435M270 280L315 435M450 279L358 435M390 280L345 435" stroke="url(#ray)" stroke-dasharray="1 6" stroke-width="2"/>
-<path d="M302 291L330 439L358 291Z" fill="url(#ray)"/>
-<g stroke="#7da984" opacity=".4">
-  <path d="M213 87L293 111L383 70L468 141L376 181L293 111L243 215L376 181L431 230L356 294L263 326L243 215L181 187M144 236L243 215L356 294L376 181L383 70L322 31L293 111L184 136M431 230L510 213M356 294L400 376M356 294L484 303M431 230L468 141"/>
-  <circle cx="330" cy="212" r="181" fill="url(#pixel-grid)"/>
+<g fill="currentColor">
+  <circle cx="-191" cy="-142" r="5"/><circle cx="-110" cy="-191" r="5.5"/>
+  <circle cx="72" cy="-195" r="6"/><circle cx="103" cy="186" r="5"/>
+  <circle cx="-66" cy="161" r="7"/><circle cx="-128" r="6"/>
+  <circle cx="152" cy="-24" r="8"/><circle cx="-40" cy="-160" r="4"/>
+  <circle cx="44" cy="12" r="4.5"/><circle cx="244" cy="-76" r="9"/>
+  <circle cx="-251" cy="94" r="4"/><circle cx="-14" cy="210" r="4"/>
+  <circle cx="-186" cy="97" r="7"/><circle cx="203" cy="124" r="4"/>
 </g>
-<circle cx="330" cy="212" r="181" fill="url(#globe-light)" stroke="url(#rim)" stroke-width="2"/>
-<g stroke="#a1dca8" opacity=".42">
-  <circle cx="330" cy="212" r="176" stroke-width=".8"/>
-  <ellipse cx="330" cy="212" rx="82" ry="181" transform="rotate(22 330 212)"/>
-  <ellipse cx="330" cy="212" rx="139" ry="181" transform="rotate(22 330 212)"/>
-  <ellipse cx="330" cy="212" rx="181" ry="65" transform="rotate(22 330 212)"/>
-  <path d="M210 77Q368 51 511 218M150 214Q275 368 452 346" stroke-dasharray="2 4"/>
+<g fill="var(--print)">
+  <circle cx="-239" cy="-42" r="13"/>
+  <circle cx="44" cy="143" r="17"/>
+  <circle cx="138" cy="-133" r="11"/>
 </g>
-<g stroke="#99cc9f" stroke-width="1.35">
-  <path d="M211 87L256 149L329 79L408 154L483 121L466 206L508 244L411 260L421 323L484 303M211 87L329 79L442 81L408 154M168 132L256 149L181 187L151 223L247 264L208 337L284 310L273 383M466 206L408 154L411 260L466 206L484 303"/>
-  <path d="M181 187L330 210L466 206M329 79L330 210L284 310L411 260L330 337L421 323L382 385L330 337L273 383M256 149L247 264M211 87L283 37L329 79L368 35L442 81M368 35L408 154"/>
-  <path d="M330 210L330 337L334 392M168 292L181 187M256 149L283 37M483 121L509 202L466 206M151 223L256 149M421 323L383 385M284 310L247 264" stroke-opacity=".6"/>
+<g transform="translate(10 -50)">
+  <circle r="77" stroke="currentColor" stroke-dasharray="1 4"/>
+  <circle r="68" stroke="currentColor" stroke-width="4" stroke-dasharray="1 5"/>
+  <use href="#sun-print" transform="scale(.592)"/>
+  <g class="rotation" style="--angle:-53deg;--period:65s">
+    <circle cx="77" r="5.5" fill="currentColor"/>
+  </g>
 </g>
-<g stroke="url(#silver)" stroke-width="2.35">
-  <use href="#route-a"/>
-  <use href="#route-b"/>
-  <use href="#route-c"/>
+<use href="#moon-print" transform="translate(-79 75) scale(.37)"/>
+<use href="#moon-print" transform="translate(-130 -114) scale(.26)"/>
+<use href="#globe-print" transform="translate(133 71) rotate(22) scale(.46)"/>
+<use href="#point" x="262" y="33"/>
+<use href="#point" x="-128"/>
+<use href="#point" x="44" y="12"/>
+<g class="rotation" style="--angle:112deg;--period:220s">
+  <circle cx="218" r="6" fill="currentColor"/>
+  <circle cx="-218" r="4" fill="var(--print)"/>
 </g>
-<g stroke="#e0f7ca" stroke-width="1.4">
-  <path d="M58 291C82 359 229 327 367 274S623 153 602 108" opacity=".94"/>
-  <path d="M61 298C94 357 233 334 373 280S622 157 608 116" stroke-dasharray="1 6" opacity=".78"/>
-</g>
-<g class="signals" stroke="#fffde3" stroke-width="3.6">
-  <use href="#route-a" style="--at: -.7s"/>
-  <use href="#route-b" style="--at: 2.2s"/>
-  <use href="#route-c" style="--at: -3s"/>
-</g>
-<g class="echoes" stroke="#daf2ca" stroke-width="1.6">
-  <circle cx="247" cy="264" r="10" style="--at: .15s"/>
-  <circle cx="408" cy="154" r="10" style="--at: 1.86s"/>
-  <circle cx="411" cy="260" r="10" style="--at: 3.05s"/>
-  <circle cx="256" cy="149" r="10" style="--at: 4.7s"/>
-</g>
-<use href="#joint" x="168" y="132"/>
-<use href="#joint" x="211" y="87"/>
-<use href="#joint" x="283" y="37"/>
-<use href="#joint" x="368" y="35"/>
-<use href="#joint" x="483" y="121"/>
-<use href="#joint" x="509" y="202"/>
-<use href="#joint" x="508" y="244"/>
-<use href="#joint" x="484" y="303"/>
-<use href="#joint" x="421" y="323"/>
-<use href="#joint" x="382" y="385"/>
-<use href="#joint" x="273" y="383"/>
-<use href="#joint" x="334" y="392"/>
-<use href="#joint" x="208" y="337"/>
-<use href="#joint" x="284" y="310"/>
-<use href="#joint" x="151" y="223"/>
-<use href="#joint" x="168" y="292"/>
-<use href="#spark" x="125" y="325"/>
-<use href="#spark" x="557" y="191"/>
-<use href="#hub" x="247" y="264"/>
-<use href="#hub" x="408" y="154"/>
-<use href="#hub" x="411" y="260"/>
-<use href="#hub" x="256" y="149"/>
-<use href="#hub" x="330" y="337"/>
-<use href="#hub" x="329" y="79"/>
-<use href="#hub" x="466" y="206"/>
-<use href="#hub" x="181" y="187"/>
-<use href="#star-light" x="442" y="81"/>
-<use href="#star-light" x="220" y="317"/>
-<g transform="translate(330 210)">
-  <circle r="63" fill="url(#lumen)" class="flare"/>
-  <circle r="34" stroke="#d2e9bc" stroke-dasharray="1 5"/>
-  <circle r="26" stroke="url(#rim)" stroke-width="2" fill="url(#pool)"/>
-  <use href="#glint" transform="scale(1.45)"/>
-</g>
-<ellipse cx="330" cy="434" rx="109" ry="37" fill="url(#lumen)" class="flare"/>
-<use href="#glint" transform="translate(330 434) scale(2.05 .94)"/>
+<use href="#north-star" x="217" y="-127"/>
+<use href="#north-star" x="247" y="103"/>
+<use href="#north-star" x="-214" y="33"/>
+<use href="#north-star" x="-138" y="177"/>

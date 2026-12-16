@@ -55,7 +55,7 @@ the headings and the first row of data.
 ```md
 | Decision | Status |
 |----------|--------|
-| Use UTC  | Agreed |
+| Release on Tuesdays | Agreed |
 ```
 
 Write `~~old text~~` for strikethrough and `- [ ]` or `- [x]` for task
@@ -67,9 +67,9 @@ sure a link appears on the [graph](/graph/), use a Markdown link.
 Put a term on its own line. Start each definition with a colon and a space.
 
 ```md
-Request ID
-: A unique name for a request.
-: Reuse the same ID when you retry a payment.
+Release day
+: The day we publish updates.
+: We use Tuesdays because the whole team is available.
 ```
 
 ## Metadata

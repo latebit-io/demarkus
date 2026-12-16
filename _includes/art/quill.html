@@ -1,40 +1,49 @@
 <defs>
-  <path id="ink-stroke" d="M177 381C98 321 119 468 213 411C265 381 159 370 205 434"/>
-  <path id="quill-edge" d="M267 330C233 232 350 71 534 47Q518 80 490 123L465 137L481 135Q459 174 439 196L384 217L420 216Q397 254 360 281L329 287L347 291Q317 321 267 330Z"/>
+  <path id="vane" d="M0-425Q-59-355-64-288L-52-269L-65-280Q-78-222-55-160L-40-142L-53-151Q-39-101 0-62Q23-96 34-144L21-135L38-155Q58-207 56-252L33-225L56-261Q54-345 0-425Z"/>
+  <clipPath id="feather-edge">
+    <use href="#vane"/>
+  </clipPath>
 </defs>
-<use href="#orbit-dust" class="constellation"/>
-<ellipse cx="324" cy="244" rx="270" ry="163" transform="rotate(-27 324 244)" stroke="#91c795" stroke-dasharray="1 5"/>
-<ellipse cx="337" cy="247" rx="281" ry="139" transform="rotate(21 337 247)" stroke="#75a477" opacity=".49"/>
-<ellipse cx="321" cy="434" rx="251" ry="45" fill="url(#aurora)"/>
-<g transform="translate(45 3)">
-  <path d="M67 351L274 277L499 336L305 433L71 374Z" fill="url(#glass)" stroke="url(#silver)" stroke-width="2"/>
-  <path d="M67 351L274 277L499 336L294 424Z" fill="url(#jade)" stroke="url(#rim)" stroke-width="2"/>
-  <path d="M88 349L270 286L471 339L296 414Z" fill="url(#scan-lines)" stroke="#7ba875"/>
-  <path d="M161 332L220 348M170 357L206 367M247 379L290 390M302 368L337 377M182 319L218 329M336 329L402 346M307 339L353 352M365 355L380 359" stroke="#8bbc8e" stroke-width="4"/>
+<use href="#registration"/>
+<g stroke="currentColor">
+  <circle r="210" stroke-dasharray="1 6"/>
+  <ellipse rx="289" ry="116" transform="rotate(13)"/>
+  <ellipse rx="292" ry="139" transform="rotate(-27)" stroke-dasharray="1 5"/>
 </g>
-<use href="#ink-stroke" stroke="#97bc92" stroke-width="1.6"/>
-<use href="#ink-stroke" class="flare" stroke="#d5efbd" stroke-width="2" stroke-dasharray="3 6"/>
-<g transform="rotate(4 240 362)">
-  <use href="#quill-edge" fill="url(#jade)" stroke="url(#rim)" stroke-width="2.5"/>
-  <path d="M268 328Q281 211 534 47C349 67 239 232 268 328Z" fill="url(#glass)" opacity=".8"/>
-  <use href="#quill-edge" fill="url(#scan-lines)" stroke="url(#rim)" stroke-width="1.4"/>
-  <g stroke="url(#silver)" stroke-width="2">
-    <path d="M300 265V221L321 176M333 225L341 164L364 136M386 166L404 122L453 83M420 137L445 100L478 88"/>
-    <path d="M278 307L321 269L369 246M303 266L347 222L394 205M346 211L395 167L451 149M406 150L441 118L483 98"/>
+<g class="rotation" style="--angle:-156deg;--period:174s">
+  <circle cx="210" r="6.5" fill="currentColor"/>
+  <circle cx="-210" r="5" fill="var(--print)"/>
+</g>
+<g transform="translate(-56 -55)">
+  <circle r="150" stroke="currentColor"/>
+  <circle r="142" stroke="currentColor" stroke-dasharray="1 6" stroke-width="5"/>
+  <use href="#sun-print" transform="scale(1.26)"/>
+  <g class="rotation" style="--angle:119deg;--period:150s">
+    <use href="#point" x="150"/>
+    <circle cx="-150" r="4" fill="currentColor"/>
   </g>
-  <use href="#spark" x="321" y="176"/>
-  <use href="#spark" x="364" y="136"/>
-  <use href="#spark" x="369" y="246"/>
-  <use href="#spark" x="451" y="149"/>
-  <path d="M248 349Q313 169 527 51" stroke="#122a1a" stroke-width="9"/>
-  <path d="M248 349Q313 169 527 51" stroke="url(#rim)" stroke-width="4.6"/>
-  <path d="M226 365L235 323L259 306L284 322L275 345Z" fill="url(#leaf)" stroke="#dfefca" stroke-width="2.5"/>
-  <path d="M250 313L280 332M246 319L276 338M248 338L226 365" stroke="url(#rim)" stroke-width="2"/>
-  <circle cx="248" cy="338" r="4" fill="#e5f0bf"/>
-  <use href="#star-light" class="flare" x="226" y="364"/>
-  <use href="#star-light" x="527" y="51"/>
 </g>
-<use href="#hub" x="141" y="188"/>
-<use href="#star-light" x="454" y="399"/>
-<use href="#star-light" x="253" y="112"/>
-<use href="#spark" x="503" y="249"/>
+<g transform="translate(-91 100)" stroke="currentColor" stroke-width="1.8">
+  <path d="M-40-30V-11L-82 17V77Q-82 104 0 104T82 77V17L40-11V-30Z" fill="var(--paper)"/>
+  <path d="M-82 17Q0 52 82 17V77Q82 104 0 104T-82 77Z" fill="url(#hatching)"/>
+  <path d="M-69 37Q0 65 69 37V76Q0 102-69 76Z" fill="currentColor"/>
+  <path d="M-56 47V70M-50 49V72M-44 53V74M44 54V76" stroke="var(--paper)"/>
+  <ellipse cy="-26" rx="48" ry="14" fill="var(--paper)"/>
+  <ellipse cy="-26" rx="37" ry="9" fill="currentColor"/>
+  <path d="M-40-11Q0 5 40-11M-34-3L-62 13M-27-1L-49 14M-22 5L-38 16M30-2L45 14"/>
+</g>
+<g transform="translate(-91 74) rotate(43)" stroke="currentColor">
+  <use href="#vane" fill="var(--paper)" stroke-width="2"/>
+  <g clip-path="url(#feather-edge)">
+    {% for i in (0..46) %}
+      <path transform="translate(0 {{ i | times: -8 | minus: 46 }})" d="M-82-128Q-47-38 0 0Q27-41 66-135" stroke-width="1.12"/>
+    {% endfor %}
+    <path d="M0-425Q-3-270 0-62Q55-156 57-267Z" fill="url(#halftone)" stroke="none"/>
+  </g>
+  <path d="M0-415Q-18-211-6-12L0 0L5-15Q-10-233 0-415Z" fill="var(--paper)" stroke-width="2"/>
+</g>
+<path d="M24 149C112 97 94 199 60 170S92 99 171 142S287 164 256 137Q228 118 213 150" stroke="currentColor" stroke-width="2.2"/>
+<use href="#moon-print" transform="translate(236 -22) scale(.36)"/>
+<use href="#north-star" x="-246" y="-113"/>
+<use href="#north-star" x="191" y="49"/>
+<use href="#register" x="212" y="179"/>

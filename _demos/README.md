@@ -60,8 +60,13 @@ knowledge system in `DEMO_KNOWLEDGE_URL` (default `https://knowledge.demarkus.io
 
 ## Website illustrations and link previews
 
-The page illustrations live in `_includes/art/`. Each one uses the shared
-colors, highlights, and textures in `ink.html` and `materials.html`.
+The printed atlas on the homepage lives in `_includes/atlas.html`. The
+illustrations in `_includes/art/` share the planets and symbols defined in
+`ink.html`. The other plates use the engraving patterns in `materials.html`.
+
+To regenerate the halftone sun and engraved moon in `assets/atlas/`, run
+`node _demos/print.cjs` with Playwright and Chrome available. The script
+uses a fixed seed so the printed texture stays consistent across builds.
 
 To refresh the ten link previews after a headline or illustration changes,
 serve a local Jekyll build, then run the following command from the repository
@@ -74,6 +79,10 @@ node _demos/share-cards.cjs http://127.0.0.1:4000/
 
 The script renders `assets/share/` from the published layouts with motion
 turned off. GitHub Pages serves the files directly. It doesn’t run Playwright.
+
+Use `node _demos/check-atlas.cjs http://127.0.0.1:4000/` against the same
+local build to test motion controls, keyboard navigation, and links from the
+atlas and agent logos to their sections.
 
 ## Project graph
 

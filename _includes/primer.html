@@ -1,0 +1,48 @@
+<section class="workflow" id="how-it-works" aria-labelledby="workflow-title" data-primer>
+  <div class="section-heading">
+    <h2 id="workflow-title">How it works</h2>
+    <a class="text-link" href="{{ '/reference/' | relative_url }}">Browse the docs {% include icon.html name="arrow" %}</a>
+  </div>
+  <div class="primer">
+    <div class="chapter-index" role="group" aria-label="Follow a decision">
+      <a href="#soul" id="chapter-soul">
+        <img src="/assets/atlas/sun.png" alt="" width="43" height="43">
+        <span>Soul</span> Private memory {% include icon.html name="arrow" %}
+      </a>
+      <a href="#world" id="chapter-world">
+        <img src="/assets/atlas/moon.png" alt="" width="43" height="43">
+        <span>World</span> Team knowledge {% include icon.html name="arrow" %}
+      </a>
+      <a href="#universe" id="chapter-universe">
+        <svg width="43" height="43" viewBox="0 0 52 52" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="26" cy="26" r="21" stroke-dasharray="2 3"/>
+          <ellipse cx="26" cy="26" rx="27" ry="9" transform="rotate(-28 26 26)"/>
+          <circle cx="26" cy="26" r="10"/>
+          <circle cx="43" cy="12" r="3" fill="currentColor"/>
+          <circle cx="12" cy="37" r="4" fill="var(--print)" stroke="none"/>
+        </svg>
+        <span>Universe</span> Across teams {% include icon.html name="arrow" %}
+      </a>
+    </div>
+    <div class="chapters">
+      <section id="soul" aria-labelledby="chapter-soul">
+        <h3>“Why do we release on Tuesdays?”</h3>
+        <p>You explained it to your agent a month ago. Today, in a fresh chat, it can still answer, “Tuesday is the one day the whole team is around if something goes wrong.”</p>
+        <p>Your agent found the decision in your <strong>soul</strong>, the private notebook Demarkus keeps for you. Ask to see the original note.</p>
+        <a class="text-link" href="/memory/">See what your agent remembers {% include icon.html name="arrow" %}</a>
+      </section>
+      <section id="world" aria-labelledby="chapter-world">
+        <h3>“Share that with Engineering.”</h3>
+        <p>Your agent drafts a short note explaining why you release on Tuesdays. You review it and approve it for the Engineering <strong>world</strong>, a shared notebook for your team.</p>
+        <p>Now other engineers can find the answer. The rest of your notebook stays private.</p>
+        <a class="text-link" data-agent-link href="/knowledge/#join">Join a knowledge base {% include icon.html name="arrow" %}</a>
+      </section>
+      <section id="universe" aria-labelledby="chapter-universe">
+        <h3>“When should Support be ready?”</h3>
+        <p>Support links its staffing guide to Engineering’s release note. These connected team notebooks form a <strong>universe</strong>.</p>
+        <p>When a new Support teammate asks about releases, their agent can follow the link and explain why Tuesday matters. It can only read notes the teammate has access to.</p>
+        <a class="text-link" href="/graph/">Follow links in a real project {% include icon.html name="arrow" %}</a>
+      </section>
+    </div>
+  </div>
+</section>

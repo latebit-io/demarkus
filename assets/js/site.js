@@ -1,6 +1,7 @@
 function setupTabs(container) {
-  const picker = container.querySelector(".agent-picker, .map-controls")
+  const picker = container.querySelector(".agent-picker, .map-controls, .chapter-index")
   const isMap = container.hasAttribute("data-map")
+  const primer = container.hasAttribute("data-primer")
   const tabs = Array.from(picker.querySelectorAll("a"))
   const panels = tabs.map(tab => document.getElementById(tab.hash.slice(1)))
 
@@ -12,19 +13,26 @@ function setupTabs(container) {
       panels[index].hidden = !selected
       if (isMap) document.getElementById("trace-" + panels[index].id).classList.toggle("active", selected)
     })
-    if (updateLinks && !isMap) {
+    if (updateLinks && container.hasAttribute("data-agents")) {
       document.querySelectorAll("[data-agent-link]").forEach(link => {
         link.hash = current.hash
       })
     }
   }
 
-  function selectFromLink() {
-    const requested = tabs.find(tab => tab.hash === location.hash)
-    if (requested) select(requested)
+  function selectFromLink(event) {
+    if (event && event.newURL !== location.href) return
+    const index = tabs.findIndex(tab => tab.hash === location.hash)
+    if (index < 0) return
+    select(tabs[index])
+    const target = panels[index]
+    target.focus({preventScroll: true})
+    if (primer) container.scrollIntoView({block: "center"})
+    else target.scrollIntoView({block: "start"})
   }
 
   picker.setAttribute("role", "tablist")
+  if (primer) picker.setAttribute("aria-orientation", "vertical")
   tabs.forEach((tab, index) => {
     tab.setAttribute("role", "tab")
     tab.setAttribute("aria-controls", panels[index].id)
@@ -43,6 +51,10 @@ function setupTabs(container) {
         " ": index,
         Home: 0,
         End: tabs.length - 1
+      }
+      if (primer) {
+        keys.ArrowUp = keys.ArrowLeft
+        keys.ArrowDown = keys.ArrowRight
       }
       if (!Object.hasOwn(keys, event.key)) return
       event.preventDefault()
@@ -154,7 +166,7 @@ function setupAtlas(atlas) {
 }
 
 document.querySelectorAll(".atlas").forEach(setupAtlas)
-document.querySelectorAll("[data-agents], [data-map]").forEach(setupTabs)
+document.querySelectorAll("[data-agents], [data-map], [data-primer]").forEach(setupTabs)
 document.querySelectorAll(".agent-guide pre, .copyable pre").forEach(enableCopy)
 document.querySelectorAll(".contents").forEach(setupContents)
 document.querySelectorAll("[data-demo]").forEach(setupDemo)

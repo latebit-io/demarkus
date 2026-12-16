@@ -6,11 +6,12 @@ const origin = process.argv[2]
 const output = join(__dirname, "..", "assets", "share")
 
 async function render(page, url) {
+  if (new URL(url).origin !== new URL(origin).origin) throw new Error(url)
   await page.goto(url)
   const card = await page.evaluate(async () => {
     const title = document.querySelector("h1")
     const logo = document.querySelector(".brand")
-    const art = document.querySelector(".hero-art")
+    const art = document.querySelector(".universe-plate, .hero-art")
     const category = document.querySelector(".hero .eyebrow")?.innerText || "The Demarkus blog"
     const label = document.createElement("p")
     label.className = "eyebrow"
@@ -20,7 +21,8 @@ async function render(page, url) {
     const header = document.createElement("header")
     header.append(logo, domain)
     const text = document.createElement("div")
-    text.append(label, title)
+    if (!document.querySelector(".home-hero")) text.append(label)
+    text.append(title)
     const main = document.createElement("main")
     main.append(text, art)
     document.body.replaceChildren(header, main)
@@ -29,17 +31,18 @@ async function render(page, url) {
     return document.querySelector('meta[property="og:image"]').content.split("/").pop()
   })
   await page.addStyleTag({content: `
-    body { padding: 0 54px; background: radial-gradient(ellipse at 73% 55%, #1d3224, #0e1511 52%); }
+    body { padding: 0 54px; }
     header, main { display: flex; align-items: center; justify-content: space-between; }
-    header { height: 120px; color: var(--accent); border-bottom: 1px solid #324638; font: 22px var(--mono); }
+    header { height: 120px; color: var(--accent); border-bottom: 1px solid var(--ink); font: 22px var(--mono); }
     header .brand { font-size: 38px; }
-    header img { width: 55px; height: 50px; }
+    header .brand img { width: 60px; height: 60px; }
     main { height: 485px; }
-    main > div { width: 56%; }
+    main > div { width: 53%; }
     .eyebrow { font-size: 17px; margin-bottom: 27px; }
     h1 { font: 450 67px/1.1 var(--display); letter-spacing: -.035em; }
-    h1 em { display: block; font-weight: 410; color: var(--accent); }
-    .hero-art { width: 49%; margin-right: -22px; }
+    h1 em { display: block; font-style: normal; }
+    main > .hero-art, main > .universe-plate { width: 48%; flex-shrink: 0; }
+    .label::after { display: none; }
   `})
   await page.evaluate(async () => {
     const title = document.querySelector("h1")
@@ -58,7 +61,7 @@ async function run() {
   try {
     const page = await browser.newPage({viewport: {width: 1200, height: 630}, reducedMotion: "reduce"})
     await page.goto(origin)
-    const routes = await page.locator(".top-nav a").evaluateAll(links => links.map(a => a.href))
+    const routes = await page.locator(".nav-sections a, .nav-install").evaluateAll(links => links.map(a => a.href))
     await page.goto(new URL("/blog/", origin).href)
     const posts = await page.locator(".essays a").evaluateAll(links => links.map(a => a.href))
     for (const url of [origin, ...routes, ...posts]) await render(page, url)

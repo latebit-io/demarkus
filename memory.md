@@ -20,9 +20,9 @@ story_label: Memory in action
 story_id: payment-retries
 story_heading: One fix, two conversations
 story: |
-  Your agent fixes a bug that charged a customer twice. The next day, you’re working on refunds. Could the same thing happen there?
+  The bank took a payment, but the app never got the confirmation. When the app tried again, the customer paid twice.
 
-  In a fresh chat, your agent finds the original fix and uses it to prevent a second refund.
+  Now the app sends the same payment reference both times, so the bank knows to charge only once. In a new chat about refunds, your agent recalls the fix and suggests using it there too.
 story_link: Try it in two chats
 story_url: /install/#try-it-in-two-sessions
 video_title: Claude Code recalls a payment fix
@@ -73,7 +73,7 @@ note from the nearest index. To change how your agent organizes notes, edit
 ## How your agent finds a note
 {: #recall }
 
-Ask “What did we decide about refunds?” The plugin reminds your agent to
+Ask “Why do we release on Tuesdays?” The plugin reminds your agent to
 check its notes. It can search for a phrase, read one section, or follow
 links back to the original decision.
 
@@ -105,8 +105,8 @@ plugin reminds it to update the journal before the session ends.
 
 ## Commands
 
-For everyday use, just say “Remember this” or “What did we decide about
-refunds?” Use a command when you want a specific action.
+For everyday use, just say “Remember this” or “When do we release
+updates?” Use a command when you want a specific action.
 
 In Codex, use the full skill name. For example, type
 `$demarkus-memory:soul-context` for `/soul-context`.
