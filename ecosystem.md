@@ -9,23 +9,39 @@ nav: docs
 
 ## Agent plugins
 
-Two plugins per agent: **memory** for your own soul, **knowledge** to join a
-[knowledge system](/knowledge/). Install both; they split work by server.
+Choose [memory](/memory/) for your own projects or [knowledge](/knowledge/)
+for your team's shared notes. Install both to share a note from memory. The
+plugins use the same local settings in `~/.demarkus`.
 
-| Agent | Memory | Knowledge | Source |
-|---|---|---|---|
-| Claude Code | `demarkus-memory` | `demarkus-knowledge` | [claude-code](https://github.com/latebit-io/demarkus/tree/main/plugins/claude-code) · [claude-code-knowledge](https://github.com/latebit-io/demarkus/tree/main/plugins/claude-code-knowledge) |
-| Claude Cowork | `demarkus-memory` | `demarkus-knowledge` | same as Claude Code |
-| Cursor | `demarkus-memory` | `demarkus-knowledge` | [cursor-memory](https://github.com/latebit-io/demarkus/tree/main/plugins/cursor-memory) · [cursor-knowledge](https://github.com/latebit-io/demarkus/tree/main/plugins/cursor-knowledge) |
-| OpenCode | `demarkus-opencode-memory` | `demarkus-opencode-knowledge` | [opencode-memory](https://github.com/latebit-io/demarkus/tree/main/plugins/opencode-memory) · [opencode-knowledge](https://github.com/latebit-io/demarkus/tree/main/plugins/opencode-knowledge) |
-| pi | `demarkus-pi-memory` | `demarkus-pi-knowledge` | [pi-memory](https://github.com/latebit-io/demarkus/tree/main/plugins/pi-memory) · [pi-knowledge](https://github.com/latebit-io/demarkus/tree/main/plugins/pi-knowledge) |
+<table>
+  <thead>
+    <tr><th>Agent</th><th>Memory setup</th><th>Knowledge setup</th><th>Source on GitHub</th></tr>
+  </thead>
+  <tbody>
+    {% for agent in site.data.agents %}
+      {% assign prefix = 'demarkus-' %}
+      {% if agent.id == 'opencode' or agent.id == 'pi' %}
+        {% assign prefix = prefix | append: agent.id | append: '-' %}
+      {% endif %}
+      <tr>
+        <td>{{ agent.name }}</td>
+        <td><a href="/install/#{{ agent.id }}">{{ prefix }}memory</a></td>
+        <td><a href="/knowledge/#{{ agent.id }}">{{ prefix }}knowledge</a></td>
+        <td>
+          <a href="https://github.com/{{ site.repository }}/tree/main/plugins/{{ agent.memory }}/">Memory</a> ·
+          <a href="https://github.com/{{ site.repository }}/tree/main/plugins/{{ agent.knowledge }}/">Knowledge</a>
+        </td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
 
-- **One core.** Every plugin runs the same `demarkus-plugin` binary and shares `~/.demarkus`: one memory, one token, one registry per machine.
-- **Same commands everywhere.** `/soul-*`, `/promote*`, `/knowledge*`, plus the `remember` and `knowledge-promote` skills.
-- **Your brand.** The Claude Code and Cursor plugins can ship under your own name and store noun via a `brands.json`. [Brands →](https://github.com/latebit-io/demarkus/tree/main/plugins/brands)
-- **MIT licensed.** Embed them freely.
+In most agents, run `/soul-context` to pick up where you left off or
+`/promote` to share a note. In Codex, use `$demarkus-memory:soul-context`
+and `$demarkus-memory:promote`. Cowork uses the Claude Code plugin with
+[some limits](/memory/#install).
 
-Install steps: [Memory](/memory/#install) · [Knowledge](/knowledge/#join)
+The plugins are MIT licensed. You can [customize their branding](https://github.com/latebit-io/demarkus/tree/main/plugins/brands).
 
 ## Any MCP host
 

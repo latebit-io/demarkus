@@ -2,31 +2,36 @@
 layout: default
 title: Docs
 permalink: /reference/
+description: Install the Demarkus plugins, try a first memory, share notes with your team, or run your own server.
 ---
 
 # Docs
 
+Start with the [memory plugin for your agent](/install/#memory-for-your-agent).
+[Try it in two sessions](/install/#try-it-in-two-sessions), then
+[join a knowledge base](/knowledge/#join) when you want to work with your team.
+
 ## Use
 
-- [Memory](/memory/): plugins, commands, layout, recall
-- [Knowledge base](/knowledge/): join, promote, policy
-- [Knowledge graph](/graph/): links, typed relations, backlinks
-- [Library](/library/): the reading room and its agent
-- [Agent install brief](/agent-install/): let an agent set up a server for you
+- [Memory](/memory/) records project decisions, fixes, and progress between sessions.
+- [Knowledge](/knowledge/) lets your team review, publish, and search shared notes.
+- [The graph](/graph/) connects related notes and shows how decisions changed.
+- [The library](/library/) opens those same notes in a browser.
 
 ## Run
 
-- [Install](/install/): plugins, binaries, platforms, Docker, Helm
-- [Install a knowledge system](/install/stack/)
-- [Self-hosting guides](/scenarios/): personal wiki, team server, public hub
-- [Upgrade & uninstall](/upgrade/)
-- [Troubleshooting](/troubleshooting/)
-- [Security model](/security/)
+- [Install plugins, the CLI, or a server](/install/)
+- [Ask an agent to set up a server](/agent-install/)
+- [Host a personal wiki, team server, or public hub](/scenarios/)
+- [Deploy a knowledge system on Kubernetes](/install/stack/)
+- [Upgrade or uninstall](/upgrade/)
+- [Troubleshoot an installation](/troubleshooting/)
+- [Review the security model](/security/)
 
 ## Reference
 
-- [Markdown features](/reference/markdown/): what renders, what the graph tracks, metadata, OKF
-- [TUI keybindings](/reference/tui-keybindings/)
-- [Ecosystem](/ecosystem/): plugins, browsers, and tools
-- [The Mark Protocol](/about/): the versioned layer underneath
+- [Markdown, metadata, and the Open Knowledge Format](/reference/markdown/)
+- [Terminal keyboard shortcuts](/reference/tui-keybindings/)
+- [Agent plugins, browsers, and command-line tools](/ecosystem/)
+- [How the Mark Protocol works](/about/)
 - [Protocol specification](https://github.com/latebit-io/demarkus/blob/main/docs/SPEC.md)

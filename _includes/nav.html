@@ -1,48 +1,12 @@
-<nav class="top-nav" aria-label="Primary">
-    <a
-        class="{% if page.url == '/' %}is-active{% endif %}"
-        href="{{ '/' | relative_url }}"
-        >Home</a
-    >
-    <a
-        class="{% if page.url == '/memory/' %}is-active{% endif %}"
-        href="{{ '/memory/' | relative_url }}"
-        >Memory</a
-    >
-    <a
-        class="{% if page.url == '/knowledge/' %}is-active{% endif %}"
-        href="{{ '/knowledge/' | relative_url }}"
-        >Knowledge</a
-    >
-    <a
-        class="{% if page.url == '/graph/' %}is-active{% endif %}"
-        href="{{ '/graph/' | relative_url }}"
-        >Graph</a
-    >
-    <a
-        class="{% if page.url == '/library/' %}is-active{% endif %}"
-        href="{{ '/library/' | relative_url }}"
-        >Library</a
-    >
-    <a
-        class="{% if page.url contains '/install/' %}is-active{% endif %}"
-        href="{{ '/install/' | relative_url }}"
-        >Install</a
-    >
-    <a
-        class="{% if page.url contains '/reference/' or page.url contains '/scenarios/' or page.nav == 'docs' %}is-active{% endif %}"
-        href="{{ '/reference/' | relative_url }}"
-        >Docs</a
-    >
-    <a
-        class="{% if page.url contains '/blog/' %}is-active{% endif %}"
-        href="{{ '/blog/' | relative_url }}"
-        >Blog</a
-    >
-    <a
-        href="https://github.com/latebit-io/demarkus"
-        target="_blank"
-        rel="noreferrer"
-        >GitHub</a
-    >
+<nav class="top-nav" aria-label="Main">
+  {% assign sections = 'memory,knowledge,graph,library,install,reference,blog' | split: ',' %}
+  {% assign current = page.url | split: '/' | slice: 1 | first %}
+  {% if page.nav == 'docs' or current == 'scenarios' %}{% assign current = 'reference' %}{% endif %}
+  {% for section in sections %}
+    {% assign path = section | prepend: '/' | append: '/' %}
+    <a href="{{ path | relative_url }}"{% if page.url == path %} aria-current="page"{% elsif section == current %} aria-current="true"{% endif %}>{{ section | replace: 'reference', 'docs' | capitalize }}</a>
+  {% endfor %}
 </nav>
+<a class="github-link" href="https://github.com/{{ site.repository }}">
+  <span class="brand-icon" aria-hidden="true"></span>GitHub {% include icon.html name="external" %}
+</a>

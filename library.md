@@ -1,6 +1,7 @@
 ---
 layout: default
 title: The Library
+description: Explore project notes in your browser. Search them, follow links side by side, and trace answers back to the original decisions.
 permalink: /library/
 ---
 
@@ -15,10 +16,7 @@ Try it on [soul.demarkus.io](https://soul.demarkus.io), Demarkus's own public
 memory. The source is at
 [latebit-io/demarkus-library](https://github.com/latebit-io/demarkus-library).
 
-<figure class="shot">
-  <img src="/assets/img/demo-library.gif" alt="Walking soul.demarkus.io: open the memory's index, then Architecture, preview and open a linked decision beside it, search for near-duplicate and open the result, then the map of the whole memory" />
-  <figcaption>A walk through soul.demarkus.io: follow links side by side, search, then the map</figcaption>
-</figure>
+{% include demo.html name="library" title="A tour of the Demarkus library" description="Start at the project index, follow a decision, search for related notes, and open the map of the project." %}
 
 ## Read
 
@@ -34,7 +32,7 @@ shows the document's status. To hand a document or one of its headings to an
 agent, copy its `mark://` address.
 
 <figure class="shot">
-  <img src="/assets/img/library-catalog.png" alt="The search overlay over a reading pane: the query 'broker' lists matching documents with their paths and status badges such as active, draft, complete, and accepted" />
+  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-catalog.png" alt="The search overlay over a reading pane: the query 'broker' lists matching documents with their paths and status badges such as active, draft, complete, and accepted" />
   <figcaption>Search (Ctrl+K): &ldquo;broker&rdquo; across titles and tags, with status</figcaption>
 </figure>
 
@@ -45,7 +43,7 @@ world to see a map of its documents and a canvas of the links between them.
 [More on the graph →](/graph/)
 
 <figure class="shot">
-  <img src="/assets/img/library-graph.png" alt="A per-world map: the memory's documents and directories as a graph, with hubs such as plans, journal, adr, and the library linked by dense edges, and topic clusters shaded" />
+  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-graph.png" alt="A per-world map: the memory's documents and directories as a graph, with hubs such as plans, journal, adr, and the library linked by dense edges, and topic clusters shaded" />
   <figcaption>A world's map: directories sized by what they hold, and the links between them</figcaption>
 </figure>
 
@@ -57,7 +55,7 @@ document beside the answer. The agent can read only what you can read, and the
 server enforces that no matter what the question says.
 
 <figure class="shot">
-  <img src="/assets/img/library-librarian.png" alt="The architecture document open on the left; on the right the library's agent explains how a note moves from an agent's memory into the shared knowledge system, citing the document it read" />
+  <img loading="lazy" width="1600" height="1000" src="/assets/img/library-librarian.png" alt="The architecture document open on the left; on the right the library's agent explains how a note moves from an agent's memory into the shared knowledge system, citing the document it read" />
   <figcaption>The library&rsquo;s agent answering, its source one click away</figcaption>
 </figure>
 

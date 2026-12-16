@@ -77,7 +77,7 @@ cd demarkus
 make all
 ```
 
-Binaries are placed in `server/bin/`, `client/bin/`, `tools/bin/`, and `knowledge/bin/`. Requires Go 1.26+.
+Binaries are placed in `server/bin/`, `client/bin/`, `tools/bin/`, and `knowledge/bin/`. Requires Go 1.27 or later.
 
 ## Upgrade
 

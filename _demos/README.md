@@ -1,5 +1,11 @@
 # Site demo recordings
 
+The site uses the MP4 recordings with playback controls. Keep the GIFs at
+their existing URLs for fallback links. For each `memory`, `promote`, and
+`library` recording, copy `out/demo-<name>.mp4` to `assets/video/<name>.mp4`
+and `out/demo-<name>.gif` to `assets/img/demo-<name>.gif` at the repo root.
+Pick a frame with the action visible for `assets/video/<name>.webp`.
+
 [VHS](https://github.com/charmbracelet/vhs) tapes behind the GIFs in `assets/img/demo-*.gif`;
 the library GIF is browser screenshots.
 Each tape drives a real Claude Code session; nothing is mocked. Jekyll skips

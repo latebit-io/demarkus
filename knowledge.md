@@ -1,6 +1,7 @@
 ---
 layout: default
 title: Knowledge Base
+description: Connect an agent to your team’s knowledge base, search shared decisions, and turn a private note into a reviewed team document.
 permalink: /knowledge/
 redirect_from:
   - /scenarios/knowledge-system/
@@ -9,58 +10,30 @@ redirect_from:
 
 # Knowledge base
 
-When someone's agent works out why the billing service retries, or why a
-migration was done the way it was, they can promote that note, and every other
-agent and person on the team can find it. People and agents read and write the
-same documents, and everyone signs in with your company login.
+A Demarkus knowledge base lets teammates and their agents search the same
+versioned notes. When you figure out why a service retries a payment, share the
+decision once. The next person can find it through their agent or read the
+source in the [library](/library/).
 
-Each team gets its own space, called a world, with its own access, and one
-search covers every world you can read. Notes come up from your agents' memory,
-and by default a person approves each one before it is shared. Every write is
-checked against the tags you require, and the server refuses secrets and
-near-duplicates. Links between documents, across teams too, form one
-[knowledge graph](/graph/), and people read it all in the browser, in the
-[library](/library/).
+Each team gets a space called a **world**. Sign in with your company account
+to search all the worlds you can read. Links between notes form a
+[knowledge graph](/graph/) that can span teams.
 
 ## How knowledge flows
 
-```text
-  agent ──record──▶ MEMORY ──/promote──▶ KNOWLEDGE BASE ──▶ LIBRARY
-    ▲               private   review     shared            people
-    └───────────────── consult first ◀──────────┘
-```
-
-The agent drafts in [memory](/memory/) as it works. When a note is something
-others should rely on, `/promote` moves it up. Before answering a question about
-something the team shares, the agent checks the knowledge base first.
+1. Your agent saves a working note in [memory](/memory/).
+2. You ask it to share the note. It drafts a version for the team and checks for duplicates.
+3. By default, you review the draft before it goes into the knowledge base. Teammates with access can then find it.
 
 ## Join
 
-Install the knowledge plugin next to the memory plugin.
+Choose your agent to add the knowledge plugin alongside [memory](/install/).
+To use knowledge on its own, follow the linked plugin guide.
 
-| Agent | Install |
-|---|---|
-| Claude Code, Cowork | `/plugin install demarkus-knowledge@demarkus` |
-| Cursor | Plugins panel → `demarkus-knowledge` → Add |
-| OpenCode | Installer below, then restart |
-| pi | `pi install git:github.com/latebit-io/demarkus-pi-knowledge` |
+Replace `https://knowledge.example.com` with your team’s address, or use
+`https://knowledge.demarkus.io` to try the public Demarkus system.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/plugins/opencode-knowledge/install.sh | bash
-```
-
-Then join your system and sign in through the browser:
-
-```text
-/knowledge-join https://knowledge.example.com
-```
-
-You don't run a server or copy a token; your login decides which worlds you
-can see. In Cowork, join from a terminal, or have an admin add the system's
-`/mcp` URL as a connector.
-
-To try it, join our live system with
-`/knowledge-join https://knowledge.demarkus.io`.
+{% include quick-start.html plugin="knowledge" %}
 
 ## Day to day
 
@@ -68,17 +41,15 @@ Your agent searches every world you can read in one call (`mark_lookup_all`).
 If a world can't be reached, the result says so instead of quietly leaving it
 out. `/knowledge` lists the systems you have joined and their index pages.
 
-To share a note, run `/promote <path>`. The agent first checks that the note
+To share a note, run `/promote <path>` or, in Codex, `$demarkus-memory:promote <path>`.
+The agent first checks that the note
 is worth sharing. It then rewrites it for the team without personal framing,
 secrets, or personal data, checks for a duplicate, tags it to your taxonomy, and
 picks a world you can write to. You see
 a dry run and approve it before anything is published. Each world decides how
 much an agent may do without asking.
 
-<div class="memory-demo memory-demo--wide">
-  <img src="/assets/img/demo-promote.gif" alt="Claude Code promotes a decision from its memory: it checks the target world, drafts the shared copy, asks for approval with the target path, then publishes it to the latebit world and marks the memory copy as promoted" />
-  <p class="memory-demo-caption">Promoting a decision from memory to the team, sped up: a dry run, your approval, then the publish</p>
-</div>
+{% include demo.html name="promote" title="Sharing a decision from memory" description="Claude Code prepares a team copy, asks for approval, then publishes the decision. Recorded at increased speed." %}
 
 `/soul-refresh` brings the shared version back into your memory; the knowledge
 base copy is the authoritative one. `/knowledge-doctor` finds orphaned documents,

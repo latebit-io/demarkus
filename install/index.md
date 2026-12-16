@@ -1,6 +1,7 @@
 ---
 layout: default
 title: Install
+description: Install Demarkus for Claude Code, Codex, Cursor, OpenCode, Antigravity, pi, or Cowork. Test recall and connect your team's knowledge base.
 permalink: /install/
 redirect_from:
   - /setup/
@@ -8,71 +9,66 @@ redirect_from:
 
 # Install
 
+Choose the memory plugin for your own projects. Add the knowledge plugin when
+you want to search your team’s notes or share one of yours.
+
 ## Memory for your agent
 
-Start here. The plugin brings its own binaries; nothing else to install.
+Choose your agent below. The plugins share a local memory under
+`~/.demarkus`, so you can switch agents on the same machine. Use macOS,
+Linux, or [WSL2 on Windows](/install/windows/).
 
-**Claude Code**
+{% include quick-start.html %}
 
-```text
-/plugin marketplace add latebit-io/demarkus
-/plugin install demarkus-memory@demarkus
-```
+### Try it in two sessions
 
-**Claude Cowork**: add `latebit-io/demarkus` as a marketplace (Customize →
-Plugins), then install `demarkus-memory`.
+1. In a test project, tell your agent “Remember that we use UTC for every timestamp in the activity log.”
+2. Start a fresh session in the same project and ask “Which time zone should the activity log use?”
+3. Ask to see the note. You should see the decision about UTC and where your agent saved it.
 
-**Cursor**
-
-```text
-Customize → Add Marketplace → Import from GitHub → https://github.com/latebit-io/demarkus (scope: User) → Import
-demarkus-memory → Add
-```
-
-**OpenCode**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/plugins/opencode-memory/install.sh | bash
-```
-
-**pi**
-
-```bash
-pi install npm:pi-mcp-adapter
-pi install git:github.com/latebit-io/demarkus-pi-memory
-```
-
-All plugins share `~/.demarkus`: one memory across every agent on the machine.
-[Memory →](/memory/)
+[See how memory works](/memory/) · [Connect a different MCP agent](/memory/#any-mcp-agent)
 
 ## Join a knowledge base
 
-Same marketplaces, the `demarkus-knowledge` plugin, then
-`/knowledge-join <url>`. [Knowledge →](/knowledge/#join)
+[Install the knowledge plugin for your agent](/knowledge/#join){: data-agent-link="true"}, enter the
+address your team gave you, and sign in. You can also try the public system
+at `https://knowledge.demarkus.io`.
 
 ## Run a knowledge system
 
-Worlds, single sign-on, MCP gateways, and the [library](/library/) on
-Kubernetes from one Helm values file.
+To run your team's knowledge base on Kubernetes, [prepare a Helm values file](/install/stack/).
+It configures team spaces, single sign-on, MCP access, and the [library](/library/).
 
 ```bash
 helm upgrade --install demarkus oci://ghcr.io/latebit-io/charts/demarkus-knowledge-system \
   --namespace demarkus --create-namespace --values knowledge-system.yaml
 ```
-
-[Prerequisites and configuration →](/install/stack/)
+{: .copyable }
 
 ## Binaries
 
-Server, CLI, TUI, and MCP server, for self-hosting by hand.
+For a manual install, choose one of the following commands.
+
+**Client only on macOS or Linux** includes the CLI, terminal browser, and MCP server.
 
 ```bash
-# macOS / Linux: server + client (Linux: pipe to sudo bash)
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash
-
-# Client only: CLI, TUI, MCP
 curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash -s -- --client-only
 ```
+{: .copyable }
+
+**Server and client on macOS**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | bash
+```
+{: .copyable }
+
+**Server and client on Linux**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh | sudo bash
+```
+{: .copyable }
 
 | Platform | Guide |
 |---|---|

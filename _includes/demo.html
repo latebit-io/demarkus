@@ -1,0 +1,9 @@
+{% assign recording = '/assets/video/' | append: include.name | relative_url %}
+<figure class="recording">
+  <video controls playsinline preload="none" width="1200" height="{% if include.name == 'library' %}628{% else %}760{% endif %}"
+         aria-label="{{ include.title | escape }}" src="{{ recording }}.mp4"
+         {% unless page.url == '/' %}poster="{{ recording }}.webp"{% endunless %}>
+    <a href="{{ '/assets/img/demo-' | append: include.name | append: '.gif' | relative_url }}">View the recording as a GIF</a>
+  </video>
+  <figcaption>{{ include.description }}</figcaption>
+</figure>

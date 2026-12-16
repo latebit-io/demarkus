@@ -105,7 +105,7 @@ cd demarkus
 make all
 ```
 
-Requires Go 1.26+.
+Requires Go 1.27 or later.
 
 ## Related
 

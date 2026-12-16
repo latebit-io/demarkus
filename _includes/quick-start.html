@@ -1,0 +1,35 @@
+<div class="quick-start" data-agents>
+  <div class="agent-picker" role="group" aria-label="Choose your agent">
+    {% for agent in site.data.agents %}
+      <a href="#{{ agent.id }}" id="tab-{{ agent.id }}">
+        {% if agent.icon %}
+          <span class="brand-icon" style="--icon: url('{{ '/assets/icons/' | append: agent.icon | append: '.svg' | relative_url }}')" aria-hidden="true"></span>
+        {% else %}
+          <span class="pi-icon" aria-hidden="true">π</span>
+        {% endif %}
+        {{ agent.name }}
+      </a>
+    {% endfor %}
+  </div>
+  {% for agent in site.data.agents %}
+    <section class="agent-guide" id="{{ agent.id }}" aria-labelledby="tab-{{ agent.id }}">
+      <h3>{{ agent.name }}</h3>
+      {% if include.plugin == 'knowledge' %}
+        {% assign plugin_path = agent.knowledge %}
+        {% if agent.team %}<pre><code>{{ agent.team | escape }}</code></pre>{% endif %}
+        {{ agent.team_steps | markdownify }}
+        <pre><code>{{ agent.join | default: '/knowledge-join' }} https://knowledge.example.com</code></pre>
+        {{ agent.sign_in | markdownify }}
+      {% else %}
+        {% assign plugin_path = agent.memory %}
+        {% if agent.before %}{{ agent.before | markdownify }}{% endif %}
+        {% if agent.marketplace %}<pre><code>{{ agent.marketplace | escape }}</code></pre>{% endif %}
+        <pre><code>{{ agent.commands | escape }}</code></pre>
+        {{ agent.after | markdownify }}
+      {% endif %}
+      {% unless page.url == '/' %}
+        <a class="text-link" href="https://github.com/{{ site.repository }}/tree/main/plugins/{{ plugin_path }}/">{{ agent.name }} plugin guide {% include icon.html name="external" %}</a>
+      {% endunless %}
+    </section>
+  {% endfor %}
+</div>

@@ -1,6 +1,7 @@
 ---
 layout: default
 title: The Knowledge Graph
+description: See how Markdown links connect decisions, project notes, and bug fixes so agents and teammates can follow the history of a change.
 permalink: /graph/
 ---
 
@@ -12,10 +13,12 @@ and a new decision records the one it replaced, so the history stays easy to
 follow. Every markdown link is tracked, and you can also record how two
 documents relate.
 
-<div class="memory-demo memory-demo--wide">
-  <img src="/demarkus-soul-graph.svg" alt="Knowledge graph of soul.demarkus.io: 261 documents and 840 edges, clustered by prefix, with typed relations highlighted" />
-  <p class="memory-demo-caption">The memory of the agent that builds Demarkus, drawn from its links in one call</p>
-</div>
+<figure class="shot">
+  <a href="/demarkus-soul-graph.svg">
+    <img src="/demarkus-soul-graph.svg" width="3200" height="2100" alt="Open the full map of 261 documents and 840 links in the Demarkus agent’s memory" />
+  </a>
+  <figcaption>A snapshot of the agent’s memory for Demarkus. Open the graph to zoom in on individual notes.</figcaption>
+</figure>
 
 ## How links are tracked
 
@@ -63,4 +66,4 @@ deploy.
 
 - In the [library](/library/), the floor shows every world, and each world has a map and a canvas of its links.
 - In `demarkus-tui`, press `d` for links out, `r` for backlinks and typed relations, and `t` for the whole crawled graph. [Keys →](/reference/tui-keybindings/)
-- `mark_graph_export` writes the graph as markdown with `mark://` links, and `mark_graph_publish` publishes it for other agents to crawl.
+- In the full `demarkus-mcp` profile, `mark_graph_export` writes the graph as Markdown with `mark://` links. Use `mark_graph_publish` to publish it for other agents.

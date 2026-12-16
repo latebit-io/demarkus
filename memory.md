@@ -1,6 +1,7 @@
 ---
 layout: default
 title: Memory
+description: Learn how your agent saves project decisions, fixes, and journal entries in Markdown and recalls them in a new session.
 permalink: /memory/
 redirect_from:
   - /soul/
@@ -9,37 +10,28 @@ redirect_from:
 
 # Memory
 
-The demarkus-memory plugin gives your agent notes that last between sessions.
-Your agent writes down decisions, bug fixes, patterns, and a daily journal as it works,
-without being asked, and looks up what it knows before it starts a task. It
-reads only the section that answers, and when a question spans several notes,
-it follows the [links between them](/graph/). Every past version is kept, so
-you can see what changed and when.
+The memory plugin gives your agent a set of project notes it can use in
+every session. It records decisions, bug fixes, and progress as you work.
+When you return, it looks up the relevant notes and reads the sections that
+answer your question.
 
-Memory runs on your machine by default and can move to your own server or a
-hosted one. We call an agent's memory its **soul**, which is why the commands
-start with `/soul-`.
+Memory lives on your machine by default. You can also [use your own server or a
+hosted one](#remote-and-hosted-memory). We call an agent’s memory its **soul**,
+which is why the commands start with `/soul-`.
 
-<div class="memory-demo memory-demo--wide">
-  <img src="/assets/img/demo-memory.gif" alt="Claude Code fixes a double-charge bug and saves the decision to memory; in a new session the next day, asked about refunds, it looks up memory first and answers from that decision" />
-  <p class="memory-demo-caption">A real Claude Code session, sped up: the agent fixes a bug and files the decision, then a fresh session the next day finds it</p>
+<div id="demo">
+  {% include demo.html name="memory" title="Claude Code recalls a bug fix" description="Claude Code fixes a double charge and saves the decision. The next day, a new session finds it before starting work on refunds. Recorded at increased speed." %}
 </div>
 
 ## Install
 
-In **Claude Code**:
+[Choose your agent and install the memory plugin](/install/#memory-for-your-agent).
+The plugin sets up a local server, creates its access token, and gives your
+notes a starting layout. Plugins on the same machine share `~/.demarkus`.
 
-```text
-/plugin marketplace add latebit-io/demarkus
-/plugin install demarkus-memory@demarkus
-```
-
-Install steps for Cowork, Cursor, OpenCode, and pi are on the
-[install page](/install/#memory-for-your-agent).
-
-The first session starts a local server, creates its access token, and sets up
-a starting layout for your notes. All the plugins keep memory in
-`~/.demarkus`, so every agent on your machine reads and writes the same notes.
+Start a fresh session in a project and ask your agent to remember a decision.
+In a second session, ask why you made that choice.
+[Try an example](/install/#try-it-in-two-sessions).
 
 The memory tools work in Cowork, but Cowork runs plugin hooks in a sandbox, so
 the reminders and hook-based write checks stay quiet there. Run `/soul-init`,
@@ -101,6 +93,9 @@ If files changed during a session and nothing was journaled, the agent is
 reminded to write an entry before the session ends.
 
 ## Commands
+
+In Codex, use the skill name in place of the slash command. For example,
+`/soul-context` becomes `$demarkus-memory:soul-context`.
 
 | Command | Does |
 |---|---|

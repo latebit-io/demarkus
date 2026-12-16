@@ -1,0 +1,10 @@
+<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {%- case include.name -%}
+  {% when 'arrow' %}<path d="M4 12h16m-7-7 7 7-7 7"/>
+  {% when 'external' %}<path d="M6 18 18 6M6 6h12v12"/>
+  {% when 'play' %}<path d="M6 4.9c0-1 1-1.5 1.8-1L20 11a1.16 1.16 0 0 1 0 2L7.8 20.1c-.8.5-1.8 0-1.8-1z"/>
+  {% when 'close' %}<path d="M5 5l14 14M5 19 19 5"/>
+  {% when 'star' %}<path fill="currentColor" stroke="none" d="M12 0C13.2 9.2 14.8 10.8 24 12 14.8 13.2 13.2 14.8 12 24 10.8 14.8 9.2 13.2 0 12 9.2 10.8 10.8 9.2 12 0Z"/>
+  {% when 'book' %}<path d="M12 6C9 4 6 3.5 2 4.5v15c4-1 7-.5 10 1.5 3-2 6-2.5 10-1.5v-15C18 3.5 15 4 12 6Zm0 0v15"/>
+  {%- endcase -%}
+</svg>

@@ -171,7 +171,7 @@ world tokens are minted or copied.
 
 ## Comparison
 
-| | SSH | Web + CGI | Gemini | Demarkus |
+| Capability | SSH | Web + CGI | Gemini | Demarkus |
 |---|---|---|---|---|
 | Code execution | Shell access | Scripts/templates | None | None |
 | Database | Full access | Often | None | None |

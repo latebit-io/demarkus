@@ -17,13 +17,19 @@ when something is unhealthy.
 
 - **Cursor**: if `demarkus-memory` shows as failed before the first conversation, toggle it once under Settings → MCP.
 - **OpenCode**: restart after install; the first session provisions the memory.
-- **pi**: run `/mcp` once (or restart) to connect the newly registered server.
+- In **pi** with the older MCP adapter, run `/mcp` once or restart to connect the new server.
+- In **Codex**, review the Demarkus hooks in `/hooks`, start a fresh thread, and run `$demarkus-memory:soul-status`. See the [Codex setup guide](/install/#codex).
 
 ### Knowledge system won't connect
 
-Re-run `/knowledge-join <url>` with the full `https://` URL and finish sign-in
-in the browser. In Cursor, restart and complete OAuth under Settings → MCP; in
-OpenCode V2, open `/mcps`, select the server, and sign in.
+Check the full `https://` address and follow the
+[join steps for your agent](/knowledge/#join). Restart Cursor or OpenCode V2
+after joining to load the new server. In Cursor, sign in under Settings → MCP.
+In OpenCode V2, open `/mcps`, select the server, and sign in.
+
+In Codex, use `$demarkus-knowledge:knowledge-join <url>`. If sign-in is
+pending, run `codex mcp login <slug>` in your terminal with the name from
+`codex mcp list`. Restart Codex and start a new thread.
 
 ### A write is refused
 
