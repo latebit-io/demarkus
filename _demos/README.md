@@ -1,21 +1,19 @@
 # Site demo recordings
 
-The site uses the MP4 recordings with playback controls. Keep the GIFs at
-their existing URLs for fallback links. For each `memory`, `promote`, and
-`library` recording, copy `out/demo-<name>.mp4` to `assets/video/<name>.mp4`
-and `out/demo-<name>.gif` to `assets/img/demo-<name>.gif` at the repo root.
-Pick a frame with the action visible for `assets/video/<name>.webp`.
+The site uses MP4 recordings with playback controls. Copy each
+`out/demo-<name>.mp4` to `assets/video/<name>.mp4` and its poster to
+`assets/video/<name>.webp`. Keep the memory, promote, and library GIFs at
+`assets/img/demo-<name>.gif` for fallback links. Jekyll skips this folder.
 
-[VHS](https://github.com/charmbracelet/vhs) tapes behind the GIFs in `assets/img/demo-*.gif`;
-the library GIF is browser screenshots.
-Each tape drives a real Claude Code session; nothing is mocked. Jekyll skips
-this folder.
+## Terminal demos
+
+The [VHS](https://github.com/charmbracelet/vhs) tapes for memory and
+promote drive real Claude Code sessions. Pick a frame with the action
+visible for each poster.
 
 Needs `vhs`, `ffmpeg`, `python3`, `claude` signed in, the `demarkus-memory` and
 `demarkus-knowledge` plugins installed, and a joined knowledge system for the
 promote demo.
-
-## Record
 
 1. `./setup.sh payments` builds `~/demarkus-demo/payments` from `fixture/` and
    adds its hub to the local soul. Memory keeps every note, so each new
@@ -29,25 +27,7 @@ promote demo.
    `assets/img/`.
 6. Clean up: archive the promoted document and the demo project in the soul.
 
-## Library walk
-
-`demo-library.gif` is nine screenshots of [soul.demarkus.io](https://soul.demarkus.io)
-in a 1710×895 viewport, saved as `out/library/01.jpg` to `09.jpg`:
-
-1. The universe page.
-2. Click the Soul of demarkus world card: its index opens.
-3. Click Architecture in the index.
-4. Hover the ADR 0032 link: the preview card shows.
-5. Click it: Architecture and ADR 0032 side by side, the index folded to a spine.
-6. `Ctrl+K`: the empty search overlay.
-7. Type `near-duplicate`: the results.
-8. Open "Near-duplicate detection, explained".
-9. `m`: the world map.
-
-`./compose.sh library` holds each frame for a few seconds and writes
-`out/demo-library.gif`.
-
-## How the session is isolated
+### How the session is isolated
 
 `env.sh` runs `claude` with only the demarkus plugins (`--plugin-dir`), their
 MCP servers (`--strict-mcp-config`), and project settings. The demo repo's
@@ -57,6 +37,42 @@ MCP servers (`--strict-mcp-config`), and project settings. The demo repo's
 
 The memory tapes run against your local soul; `promote.tape` writes to the
 knowledge system in `DEMO_KNOWLEDGE_URL` (default `https://knowledge.demarkus.io/mcp`).
+
+## Library and Librarian
+
+Run a release build of the Library locally with the public
+[Soul of demarkus](https://soul.demarkus.io) as the only world. Keep
+live updates on to show Activity. Use a fresh conversation and a configured
+model for the Librarian. Keep account details and private notes off screen.
+
+Record the browser content at 1280×800 in dark mode. Include the pointer,
+trim waits, and save the two silent recordings in `out/`.
+
+1. **`library.mkv`** — Expand the world card and open the index. Hover over
+   Architecture, then open it. Switch to Reader, choose two pages, and turn
+   a page. Go back to the trail, search for “trail”, open Trail URLs, then
+   open Map and hover over the project index. Save the expanded world beside
+   the index as `out/library.png` for the poster.
+2. **`librarian.mkv`** — From the index, choose Ask. The recorded question
+   was “Follow the links in /index.md to Vision and Architecture. What does
+   the agent do? Cite both in one sentence.” Open Reading path while the
+   Librarian works. Save the finished graph as `out/librarian.png`. Return
+   to the answer, preview a source, then open both cited documents.
+
+Run `./compose.sh library` with FFmpeg and `cwebp` installed. It makes both
+MP4s, both WebP posters, and `out/demo-library.gif`. Adjust the GIF sampling
+times and final delay if the tour timing changes.
+
+Capture the stills at 1.25× device scale for 1600×1000 PNGs. Use the same
+viewport and save the files under `assets/img/` at the repo root.
+
+| File | View |
+| --- | --- |
+| `library-trail.png` | Project index and Architecture side by side |
+| `library-catalog.png` | Search results for “trail” |
+| `library-reader.png` | First two pages of Architecture in light mode |
+| `library-graph.png` | World map highlighting the project index |
+| `library-librarian.png` | Answer and sources beside the first cited note |
 
 ## Website illustrations and link previews
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: compose.sh memory|promote|library. Writes out/demo-<name>.gif.
+# Usage: compose.sh memory|promote|library
 set -euo pipefail
 cd "$(dirname "$0")/out"
 
@@ -51,16 +51,23 @@ promote)
   gif demo-promote.mp4 demo-promote.gif
   ;;
 library)
-  # Frames: out/library/01.jpg..09.jpg, held for these seconds.
-  holds=(2.5 2 2.5 2.8 2.8 1.2 2.8 2.8 4)
-  : > library.txt
-  for i in "${!holds[@]}"; do
-    printf "file 'library/%02d.jpg'\nduration %s\n" $((i + 1)) "${holds[$i]}" >> library.txt
+  for name in library librarian; do
+    ffmpeg -v error -y -i "$name.mkv" -an \
+      -vf "fps=30,scale=1280:800:flags=lanczos:out_color_matrix=bt709,format=yuv420p" \
+      -colorspace bt709 -color_primaries bt709 -color_trc bt709 \
+      -c:v libx264 -preset slow -crf 15 -movflags +faststart "demo-$name.mp4"
+    cwebp -quiet -lossless -z 9 -resize 1280 800 "$name.png" -o "$name.webp"
   done
-  printf "file 'library/%02d.jpg'\n" "${#holds[@]}" >> library.txt
-  ffmpeg -v error -y -f concat -safe 0 -i library.txt \
-    -vf "scale=1200:-2:flags=lanczos,fps=10" -c:v libx264 -crf 18 -pix_fmt yuv420p demo-library.mp4
-  gif demo-library.mp4 demo-library.gif
+
+  # Sample the tour at each stop, in seconds.
+  select="eq(n,0)"
+  for t in 2.5 5.6 7.1 9.5 12.5 14.6 17.3 19.6 26 28.5 31.3 33.3; do
+    select+="+eq(n,round($t*30))"
+  done
+  ffmpeg -v error -y -i library.mkv -filter_complex \
+    "fps=30,select='$select',scale=1088:-2:flags=lanczos,split[a][b];\
+[a]palettegen[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
+    -fps_mode vfr -loop 0 -final_delay 270 demo-library.gif
   ;;
 *)
   echo "usage: compose.sh memory|promote|library" >&2

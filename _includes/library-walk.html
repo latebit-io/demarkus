@@ -4,23 +4,32 @@
     <h2 id="read">Find the right note</h2>
     <p>Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to search titles, tags, and the text of a note. Each result shows its status so you can tell a draft from a decision your team has accepted.</p>
   </div>
-  {% include library-preview.html image="catalog" alt="Search results for “broker” with the path and status of each matching note" %}
+  {% include library-preview.html image="catalog" alt="Search results for “trail” showing accepted decisions and draft notes, with their paths" %}
 </section>
-<section class="feature-band library-row" aria-labelledby="see-the-graph">
+<section class="feature-band library-row" aria-labelledby="reader">
   <div class="library-text">
-    <p class="eyebrow">02 / Map</p>
-    <h2 id="see-the-graph">See how notes connect</h2>
-    <p>The library floor shows every space you can visit. Open a space to see its folders on a map. Larger folders hold more notes.</p>
-    <p>Switch to the canvas to follow the <a href="{{ '/graph/' | relative_url }}">links between notes</a>.</p>
+    <p class="eyebrow">02 / Reader</p>
+    <h2 id="reader">Settle into one note</h2>
+    <p>Choose Reader to give a note the whole screen. Open <strong>Aa</strong> to adjust the type, change the line width, or lay out two pages side by side.</p>
+    <p>When you’re ready to compare notes again, choose <strong>Back to trail</strong>.</p>
   </div>
-  {% include library-preview.html image="graph" alt="A map of the project with clusters of plans, journal entries, and design decisions" %}
+  {% include library-preview.html image="reader" alt="The Architecture note laid out across two facing pages in Reader’s light theme" %}
 </section>
-<section class="feature-band library-row image-first" aria-labelledby="ask">
+<section class="feature-band library-row image-first" aria-labelledby="see-the-graph">
   <div class="library-text">
-    <p class="eyebrow">03 / Ask</p>
+    <p class="eyebrow">03 / Map</p>
+    <h2 id="see-the-graph">See how notes connect</h2>
+    <p>Open Map to see a whole world. Hover over a note to highlight its connections, then click to read it.</p>
+    <p>Already reading a note? Choose Graph to follow the <a href="{{ '/graph/' | relative_url }}">links to and from it</a>.</p>
+  </div>
+  {% include library-preview.html image="graph" alt="The full world map with links from the project index highlighted in orange" %}
+</section>
+<section class="feature-band library-row" aria-labelledby="ask">
+  <div class="library-text">
+    <p class="eyebrow">04 / Ask</p>
     <h2 id="ask">Check the source</h2>
-    <p>Try asking “How do I share one of my notes with my team?” The library’s agent searches the notes you can read and cites its sources. Select a citation to open the passage beside the answer.</p>
+    <p>Ask the Librarian a question about the note you’re reading. Open <strong>Reading path</strong> to see how it found its sources, then open the cited notes beside the answer.</p>
     <p>Questions are off by default. To turn them on, connect an OpenAI-compatible model using <code>LLM_API_KEY</code>, <code>LLM_BASE_URL</code>, and <code>LLM_MODEL</code>.</p>
   </div>
-  {% include library-preview.html image="librarian" alt="The library’s answer about sharing a note with the architecture document open beside it" %}
+  {% include demo.html name="librarian" title="The Librarian traces a question about the agent’s role to two sources" description="The Librarian follows the project index to Vision and Architecture. Playback is sped up." still="/assets/img/library-librarian.png" %}
 </section>

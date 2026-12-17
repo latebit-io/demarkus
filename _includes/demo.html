@@ -1,9 +1,15 @@
 {% assign recording = '/assets/video/' | append: include.name | relative_url %}
 <figure class="recording">
-  <video controls playsinline preload="none" width="1200" height="{% if include.name == 'library' %}628{% else %}760{% endif %}"
+  <video controls playsinline preload="none"
+         {% if page.art == 'library' %}width="1280" height="800"{% else %}width="1200" height="760"{% endif %}
          aria-label="{{ include.title | escape }}" src="{{ recording }}.mp4"
          {% unless page.url == '/' %}poster="{{ recording }}.webp"{% endunless %}>
-    <a href="{{ '/assets/img/demo-' | append: include.name | append: '.gif' | relative_url }}">View the recording as a GIF</a>
+    {% unless include.still %}
+      <a href="{{ '/assets/img/demo-' | append: include.name | append: '.gif' | relative_url }}">View the recording as a GIF</a>
+    {% endunless %}
   </video>
-  <figcaption>{{ include.description }}</figcaption>
+  <figcaption>
+    {{ include.description }}
+    {% if include.still %}<a href="{{ include.still | relative_url }}">View the answer at full size</a>{% endif %}
+  </figcaption>
 </figure>

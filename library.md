@@ -18,13 +18,13 @@ story_id: library-tour
 story_label: Inside the library
 story_heading: Follow the story behind a decision
 story: |
-  Hover over a link for a preview. Click to open the next note alongside the first. Each pane has its own history, details, and links back to that note.
+  Hover over a link for a preview. Click to open the next note alongside the first. The trail keeps track of where you’ve been and suggests where to go next.
 
   Copy the browser address to share that view with a teammate who has access. To give an agent a specific note or heading, copy its `mark://` address.
 story_link: Try the project index
 story_url: https://soul.demarkus.io/t/u/~/soul.demarkus.io:6309/d/index.md
-video_title: A tour of the Demarkus library
-caption: Start at the project index, find a related note, and see the connection on the map.
+video_title: A tour of the Demarkus library, from the project index to the world map
+caption: Open Architecture beside the index, turn a page in Reader, then search for “trail” and explore the map. Playback is sped up.
 next_text: Give your agent a project notebook
 next_url: /install/
 ---

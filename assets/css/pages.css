@@ -297,7 +297,7 @@
     border-radius: 3px;
 }
 
-.story .recording {
+.story .recording, .library-row .recording {
     margin: 0;
     width: 100%;
 }
