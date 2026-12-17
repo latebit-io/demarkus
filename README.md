@@ -61,6 +61,24 @@ and prepare it for the team. Use `/promote` in Claude Code or
 `$demarkus-memory:promote` in Codex. Review the proposed note and its
 destination before approving it.
 
+### Browse Knowledge in a terminal
+
+With the [command-line tools](https://www.demarkus.io/install/#binaries)
+installed, sign in once and use either client.
+
+```sh
+system=https://knowledge.demarkus.io
+demarkus knowledge login "$system"
+demarkus knowledge worlds "$system"
+demarkus knowledge search "$system" "payment retries"
+demarkus-tui -knowledge "$system"
+```
+
+Press `/` to search, Tab to select a link, Enter to open it, and `w` to
+return to the worlds list. Both clients support read-only access.
+See [terminal access](docs/site/tools/index.md#terminal-access) for joined
+systems, document history, and session storage.
+
 ## How it works
 
 - **[Memory](https://www.demarkus.io/memory/)** stores decisions, lessons,

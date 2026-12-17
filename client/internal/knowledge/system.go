@@ -1,0 +1,98 @@
+// Package knowledge connects terminal clients to Knowledge gateways.
+package knowledge
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// System identifies one HTTPS broker origin.
+type System struct{ origin string }
+
+// Origin returns the broker's HTTPS origin.
+func (s System) Origin() string { return s.origin }
+
+func parseOrigin(raw string) (System, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") || (u.EscapedPath() != "" && u.EscapedPath() != "/" && strings.TrimSuffix(u.EscapedPath(), "/") != "/mcp") {
+		return System{}, errors.New("expected a Knowledge HTTPS origin or /mcp endpoint")
+	}
+	return System{origin: "https://" + strings.ToLower(u.Host)}, nil
+}
+
+// Resolve accepts a joined slug or explicit gateway.
+func Resolve(raw string) (System, error) {
+	if strings.Contains(raw, ":") {
+		return parseOrigin(raw)
+	}
+	systems, err := registeredSystems(raw)
+	if err != nil {
+		return System{}, err
+	}
+	if s, ok := systems[raw]; ok {
+		return s, nil
+	}
+	return System{}, fmt.Errorf("unknown Knowledge system %q (run demarkus knowledge systems or supply an HTTPS URL)", raw)
+}
+
+func records(home, name string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(home, ".demarkus", name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for line := range strings.Lines(string(data)) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, line)
+		}
+	}
+	return out, nil
+}
+
+// Systems lists joined systems with registered endpoints.
+func Systems() (map[string]System, error) {
+	return registeredSystems("")
+}
+
+func registeredSystems(only string) (map[string]System, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	names, err := records(home, "knowledge-systems")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := records(home, "knowledge-urls")
+	if err != nil {
+		return nil, err
+	}
+	joined := make(map[string]bool, len(names))
+	for _, name := range names {
+		joined[name] = true
+	}
+	systems := make(map[string]System)
+	for _, row := range rows {
+		name, raw, ok := strings.Cut(row, "\t")
+		if !joined[name] || (only != "" && only != name) {
+			continue
+		}
+		if _, duplicate := systems[name]; !ok || duplicate {
+			return nil, fmt.Errorf("invalid or duplicate knowledge-urls entry for %q", name)
+		}
+		s, err := parseOrigin(raw)
+		if err != nil {
+			return nil, fmt.Errorf("knowledge-urls entry for %q: %w", name, err)
+		}
+		systems[strings.Clone(name)] = s
+	}
+	return systems, nil
+}

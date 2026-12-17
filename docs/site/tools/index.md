@@ -10,6 +10,52 @@ A world's `name` in the broker config is the host of every `mark://<name>/<path>
 
 See `knowledge/cmd/demarkus-knowledge/MCP-API.md` for the full tool contract and the Helm chart README (`deploy/helm/demarkus-knowledge-server/`) for deployment.
 
+## Terminal access
+
+Run `demarkus knowledge systems` to list joined slugs with a URL in
+`~/.demarkus/knowledge-urls`. Use a slug or an HTTPS gateway URL with
+either client. Signing in with a URL works without an agent plugin.
+Open the verification page and enter the code printed by the CLI.
+
+```sh
+system=https://knowledge.demarkus.io
+demarkus knowledge login "$system"
+demarkus knowledge worlds "$system"
+demarkus knowledge search -limit 5 -match body "$system" "payment retries"
+demarkus-tui -knowledge "$system"
+```
+
+The world column gives the name to use in a document address. For example,
+if `payments` is a world on your system, you can browse its files, read a
+section, or inspect a document's version history.
+
+```sh
+demarkus knowledge list "$system" mark://payments/
+demarkus knowledge fetch "$system" 'mark://payments/index.md#decisions'
+demarkus knowledge versions "$system" mark://payments/index.md
+demarkus-tui -knowledge "$system" mark://payments/
+```
+
+For another directory page, pass `-cursor 'VALUE'` before the system in
+`knowledge list`, using the previous response's `next-cursor`. A partial
+search includes the worlds that failed. Run `demarkus knowledge --help`
+for scope and filter options.
+
+In the TUI, press `/` and type a query, then Enter. Tab selects a link and
+Enter opens it. Use `n` for the next directory page, `[` and `]` for history,
+`f` to edit the address, `w` for worlds, `?` for help and `q` to quit.
+Knowledge browsing is read-only even when the world allows you to write.
+Mark links stay on the selected gateway. The TUI keeps Knowledge pages
+out of the direct server cache, bookmarks and graph.
+
+The CLI and TUI share access and rotating refresh tokens in
+`~/.mark/knowledge/sessions.toml` (mode `0600`). Run
+`demarkus knowledge logout "$system"` to forget the local session.
+This leaves other logins and the plugin registry unchanged. For scripts,
+supply a bearer in `DEMARKUS_KNOWLEDGE_TOKEN` and its HTTPS gateway in
+`DEMARKUS_KNOWLEDGE_URL`. These take precedence over saved sessions.
+Direct server tokens and `DEMARKUS_AUTH` stay separate.
+
 ## Memory gateway (in `demarkus-knowledge`)
 
 The memory gateway is the knowledge gateway's personal sibling, served by the same process on its own hostname: one OAuth connector URL gives any MCP host (Claude Desktop, Claude Code, Cursor; ChatGPT on a Business, Enterprise, or Edu workspace with admin-authorized Developer mode) a private, versioned memory. Identity maps to exactly one world; reads and writes are locked to it, the memory template is seeded on first access, and dynamic provisioning can create the world itself on first arrival behind a `static | allowlisted | open` gate.

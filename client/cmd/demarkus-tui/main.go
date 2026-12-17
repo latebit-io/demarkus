@@ -18,6 +18,7 @@ import (
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/internal/bookmarks"
 	"github.com/latebit-io/demarkus/client/internal/cache"
+	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/client/internal/launcher"
 	"github.com/latebit-io/demarkus/client/internal/termlinks"
 	"github.com/latebit-io/demarkus/client/internal/tokens"
@@ -26,6 +27,7 @@ import (
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
+	"github.com/latebit-io/demarkus/protocol/render"
 	"golang.org/x/term"
 )
 
@@ -48,6 +50,7 @@ type historyEntry struct {
 
 type model struct {
 	addressBar textinput.Model
+	system     knowledgeReader
 	// authOrigin is the first host the user named; DEMARKUS_AUTH goes nowhere else.
 	authOrigin  string
 	viewport    viewport.Model
@@ -175,9 +178,8 @@ func (m model) canGoForward() bool {
 	return m.histIdx < len(m.history)-1
 }
 
-// restoreHistory shows the current history entry again. No network fetch:
-// the body is the snapshot's, rendered for the terminal as it is now.
 func (m *model) restoreHistory() {
+	m.cancelFetch()
 	entry := m.history[m.histIdx]
 	m.addressBar.SetValue(entry.url)
 	m.loading = false
@@ -185,7 +187,6 @@ func (m *model) restoreHistory() {
 	m.showDocument(&entry)
 }
 
-// showDocument makes entry the document on screen: its links, its rendering.
 func (m *model) showDocument(entry *historyEntry) {
 	m.currentURL = entry.url
 	m.status = entry.status
@@ -194,7 +195,11 @@ func (m *model) showDocument(entry *historyEntry) {
 	m.linkInfos = links.ExtractWithPositions(entry.rawBody)
 	m.links = make([]string, 0, len(m.linkInfos))
 	for _, li := range m.linkInfos {
-		m.links = append(m.links, links.Resolve(entry.url, li.Dest))
+		dest := li.Dest
+		if m.system != nil && li.Fragment != "" && !isExternalURL(dest) {
+			dest += "#" + li.Fragment
+		}
+		m.links = append(m.links, links.Resolve(entry.url, dest))
 	}
 	m.linkIdx = -1
 	m.hoverIdx = -1
@@ -221,8 +226,7 @@ func (m *model) renderBody(body string) string {
 	}
 	shown := make([]termlinks.Link, len(m.linkInfos))
 	for i, li := range m.linkInfos {
-		// Glamour renders the revealed body (renderMarkdown); match against it.
-		shown[i] = termlinks.Link{Text: hiddentext.Reveal(li.Text), Dest: hiddentext.Reveal(li.Dest)}
+		shown[i] = termlinks.Link{Text: hiddentext.Reveal(render.Unescape(li.Text)), Dest: hiddentext.Reveal(li.Dest)}
 	}
 	m.rendered, m.renderedAt, m.linkSegs = rendered, m.rendererWidth, termlinks.Locate(rendered, shown)
 	return m.paint()
@@ -264,13 +268,13 @@ const helpText = `
   Keyboard Shortcuts
 
   Navigation
-    Enter        Follow selected link / fetch URL
+    Enter          Follow selected link / fetch URL
     [ / Alt+Left   Go back
     ] / Alt+Right  Go forward
-	    Tab          Cycle through links on page
-	    d            Document graph view
-	    r            Cached relations view
-	    f            Focus address bar
+    Tab            Cycle through links on page
+    d              Document graph view
+    r              Cached relations view
+    f              Focus address bar
 
   Bookmarks
     b            Toggle bookmark for current page
@@ -288,31 +292,48 @@ const helpText = `
     Esc          Exit bookmarks / dismiss help / blur address bar
 `
 
-func initialModel(initialURL string, client *fetch.Client, styleName string, externalSchemes []string) model {
+type browserSource struct {
+	direct *fetch.Client
+	system knowledgeReader
+}
+
+func initialModel(initialURL string, source browserSource, styleName string, externalSchemes []string) model {
+	client, system := source.direct, source.system
 	ti := textinput.New()
 	ti.Placeholder = "mark://host:port/path"
 	ti.Prompt = " "
 	ti.SetValue(initialURL)
 	ti.Focus()
 
-	bs, err := bookmarks.Load(bookmarks.DefaultPath())
+	var bs *bookmarks.Store
+	var gs *graphstore.Store
 	var bmMsg string
-	if err != nil {
-		bmMsg = "Failed to load bookmarks: " + err.Error()
-	}
+	if system == nil {
+		var err, gsErr error
+		bs, err = bookmarks.Load(bookmarks.DefaultPath())
+		if err != nil {
+			bmMsg = "Failed to load bookmarks: " + err.Error()
+		}
 
-	gs, gsErr := graphstore.Load(graphstore.DefaultPath())
-	if gsErr != nil {
-		msg := "Failed to load graph store: " + gsErr.Error()
-		if bmMsg != "" {
-			bmMsg += " | " + msg
-		} else {
-			bmMsg = msg
+		gs, gsErr = graphstore.Load(graphstore.DefaultPath())
+		if gsErr != nil {
+			msg := "Failed to load graph store: " + gsErr.Error()
+			if bmMsg != "" {
+				bmMsg += " | " + msg
+			} else {
+				bmMsg = msg
+			}
+		}
+	} else {
+		ti.Placeholder = "worlds, /search or mark://world/path"
+		if initialURL == "" {
+			initialURL = "worlds"
+			ti.SetValue(initialURL)
 		}
 	}
-
 	m := model{
 		addressBar:      ti,
+		system:          system,
 		focus:           focusAddressBar,
 		client:          client,
 		fetcher:         client,
@@ -382,6 +403,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.focus == focusAddressBar {
+		var cmd tea.Cmd
+		m.addressBar, cmd = m.addressBar.Update(msg)
+		return m, cmd
+	}
 	return m, nil
 }
 
@@ -399,21 +425,24 @@ func (m model) handleExternalOpenResult(msg externalOpenResult) (tea.Model, tea.
 	return m.startBookmarkMsgClear()
 }
 
+func (m *model) linkAt(x, y int) int {
+	if !m.ready || m.viewMode != viewDocument || m.showHelp || m.err != nil || y < 2 || y >= m.viewport.Height()+2 {
+		return -1
+	}
+	line := y - 2 + m.viewport.YOffset()
+	for _, region := range m.linkSegs {
+		if region.Line == line && x >= region.StartCol && x < region.EndCol && region.Index >= 0 && region.Index < len(m.links) {
+			return region.Index
+		}
+	}
+	return -1
+}
+
 func (m model) handleMouseHover(msg tea.MouseMotionMsg) model {
 	if m.rendered == "" || m.showHelp || m.err != nil {
 		return m
 	}
-	newHover := -1
-	if msg.Y >= 2 {
-		contentLine := msg.Y - 2 + m.viewport.YOffset()
-		contentCol := msg.X
-		for _, r := range m.linkSegs {
-			if r.Line == contentLine && contentCol >= r.StartCol && contentCol < r.EndCol {
-				newHover = r.Index
-				break
-			}
-		}
-	}
+	newHover := m.linkAt(msg.X, msg.Y)
 	if newHover != m.hoverIdx {
 		m.hoverIdx = newHover
 		m.viewport.SetContent(m.paint())
@@ -453,28 +482,14 @@ func (m model) handleMouseWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 
 func (m model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if msg.Button == tea.MouseLeft {
-		if msg.Y == 0 {
-			m.focus = focusAddressBar
-			m.addressBar.Focus()
+		if msg.Y == 0 && !m.showHelp {
+			m.focusAddress()
 			return m, textinput.Blink
 		}
-		if msg.Y >= 2 && m.ready && m.viewMode == viewDocument {
-			// Check if click lands on a link.
-			contentLine := msg.Y - 2 + m.viewport.YOffset()
-			contentCol := msg.X
-			for _, r := range m.linkSegs {
-				if r.Line != contentLine || contentCol < r.StartCol || contentCol >= r.EndCol {
-					continue
-				}
-				// Regions can outlive the links they index while a fetch is in flight.
-				if r.Index < 0 || r.Index >= len(m.links) {
-					break
-				}
-				return m.followLink(m.links[r.Index])
-			}
-			m.focus = focusViewport
-			m.addressBar.Blur()
-		} else if msg.Y >= 2 {
+		if i := m.linkAt(msg.X, msg.Y); i >= 0 {
+			return m.followLink(m.links[i])
+		}
+		if msg.Y >= 2 {
 			m.focus = focusViewport
 			m.addressBar.Blur()
 		}
@@ -502,7 +517,7 @@ func (m model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 		// content. Setting content in the same cycle as creation can
 		// leave the viewport blank until the next event (e.g. scroll).
 		if m.pendingBody != "" || m.err != nil {
-			m.addressBar.SetWidth(m.width - 2)
+			m.addressBar.SetWidth(max(1, m.width-3))
 			return m, func() tea.Msg { return viewportReady{} }
 		}
 	} else {
@@ -510,7 +525,7 @@ func (m model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 		m.viewport.SetHeight(viewportHeight)
 		m.rewrapContent()
 	}
-	m.addressBar.SetWidth(m.width - 2)
+	m.addressBar.SetWidth(max(1, m.width-3))
 	return m, nil
 }
 
@@ -627,6 +642,10 @@ func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 	m.releaseFetch()
 	m.loading = false
 	if msg.err != nil {
+		if m.system != nil {
+			m.focus = focusViewport
+			m.addressBar.Blur()
+		}
 		m.currentURL = ""
 		m.err = msg.err
 		m.pendingBody = ""
@@ -670,6 +689,7 @@ func (m *model) flushGraphStore() {
 
 func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.Code == 'c' && msg.Mod == tea.ModCtrl {
+		m.cancelFetch()
 		m.cancelCrawl()
 		m.flushGraphStore()
 		return m, tea.Quit
@@ -684,7 +704,7 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.loading = true
 				m.err = nil
 				m.pendingBody = ""
-				if m.authOrigin == "" {
+				if m.system == nil && m.authOrigin == "" {
 					m.authOrigin = originHost(raw)
 				}
 				cmd := m.startFetch(raw) // before the return: it changes m
@@ -692,6 +712,9 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case tea.KeyEscape:
+			if !m.loading && m.currentURL != "" {
+				m.addressBar.SetValue(m.currentURL)
+			}
 			m.focus = focusViewport
 			m.addressBar.Blur()
 			return m, nil
@@ -708,18 +731,34 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) handleViewportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	// Delegate to graph key handler when in graph view.
 	if m.viewMode == viewGraph {
 		return m.handleGraphKey(msg)
 	}
 
-	// When help is showing, any key dismisses it.
 	if m.showHelp {
 		return m.handleHelpDismiss(msg)
 	}
 
+	key := msg.String()
+	if m.loading && (key == "[" || key == "alt+left" || key == "esc") && m.histIdx >= 0 {
+		m.restoreHistory()
+		return m, nil
+	}
+	if m.loading && key == "?" {
+		return m, nil
+	}
+	if m.system != nil {
+		if next, cmd, handled := m.knowledgeKey(key); handled {
+			return next, cmd
+		}
+	}
+	return m.documentKey(msg)
+}
+
+func (m model) documentKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q":
+		m.cancelFetch()
 		m.cancelCrawl()
 		m.flushGraphStore()
 		return m, tea.Quit
@@ -730,7 +769,11 @@ func (m model) handleViewportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.showHelp = true
 		if m.ready {
-			m.viewport.SetContent(helpText)
+			if m.system != nil {
+				m.viewport.SetContent(knowledgeHelp)
+			} else {
+				m.viewport.SetContent(helpText)
+			}
 			m.viewport.GotoTop()
 		}
 		return m, nil
@@ -803,19 +846,32 @@ func (m *model) goBack() {
 	}
 }
 
+func (m *model) focusAddress() {
+	if m.system != nil && m.loading {
+		if m.histIdx >= 0 {
+			m.restoreHistory()
+		} else {
+			m.cancelFetch()
+			m.loading = false
+		}
+	}
+	m.focus = focusAddressBar
+	m.addressBar.Focus()
+}
+
 func (m model) toggleFocus() model {
 	if m.focus == focusAddressBar {
 		m.focus = focusViewport
 		m.addressBar.Blur()
 	} else {
-		m.focus = focusAddressBar
-		m.addressBar.Focus()
+		m.focusAddress()
 	}
 	return m
 }
 
 func (m model) handleHelpDismiss(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "q" {
+		m.cancelFetch()
 		m.cancelCrawl()
 		m.flushGraphStore()
 		return m, tea.Quit
@@ -1125,7 +1181,17 @@ func (m model) statusBarView() string {
 		return style.Faint(true).Render("Enter a mark:// URL and press Enter  |  ? for help")
 	}
 
+	return m.documentStatus(style)
+}
+
+func (m model) documentStatus(style lipgloss.Style) string {
 	parts := []string{"[" + m.status + "]"}
+	if m.system != nil {
+		parts = append(parts, "Knowledge", "w worlds", "/ search", "? help")
+	}
+	if m.system != nil && m.metadata["next-cursor"] != "" {
+		parts = append(parts, "n next page")
+	}
 	if m.status != "bookmarks" && m.bookmarkStore != nil && m.bookmarkStore.Has(m.currentURL) {
 		parts = append(parts, "★")
 	}
@@ -1164,10 +1230,18 @@ type documentFetcher interface {
 
 // startFetch supersedes the fetch in flight and returns the command for raw.
 func (m *model) startFetch(raw string) tea.Cmd {
+	return m.startPage(raw, "")
+}
+
+func (m *model) startPage(raw, cursor string) tea.Cmd {
 	m.cancelFetch()
+	if m.system != nil {
+		m.focus = focusViewport
+		m.addressBar.Blur()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.fetchCancel = cancel
-	return m.doFetch(ctx, raw)
+	return m.doFetch(ctx, raw, cursor)
 }
 
 // cancelFetch ends the fetch in flight and makes its result read as stale.
@@ -1184,18 +1258,21 @@ func (m *model) releaseFetch() {
 	}
 }
 
-// doFetch reads raw under ctx and tags the result with the current sequence.
-func (m model) doFetch(ctx context.Context, raw string) tea.Cmd {
-	seq := m.fetchSeq
+func (m model) doFetch(ctx context.Context, raw, cursor string) tea.Cmd {
+	seq, system, fetcher := m.fetchSeq, m.system, m.fetcher
 	cred := tokens.Credential{Origin: m.authOrigin}
 	return func() tea.Msg {
+		if system != nil {
+			result, err := knowledgePage(ctx, system, raw, cursor)
+			return fetchResult{result: result, err: err, url: raw, seq: seq}
+		}
 		target, err := links.ParseMark(raw)
 		if err != nil {
 			return fetchResult{err: err, url: raw, seq: seq}
 		}
 		host := target.DialHost()
 		token := tokens.Resolve(cred, host, tokens.LoadDefault())
-		result, err := m.fetcher.Fetch(ctx, fetch.FetchRequest{Host: host, Path: target.Path, Token: token})
+		result, err := fetcher.Fetch(ctx, fetch.FetchRequest{Host: host, Path: target.Path, Token: token})
 		return fetchResult{result: result, err: err, graphURL: target.NodeURL(), url: raw, seq: seq}
 	}
 }
@@ -1236,10 +1313,21 @@ func detectStyle() string {
 }
 
 func main() {
+	var broker *string
+	flag.Func("knowledge", "browse a joined Knowledge slug or HTTPS broker (default page: worlds)", func(raw string) error {
+		broker = &raw
+		return nil
+	})
 	insecure := flag.Bool("insecure", false, "skip TLS certificate verification")
 	style := flag.String("style", "auto", "color style: dark, light, or auto")
 	externalLinks := flag.String("external-links", strings.Join(launcher.DefaultAllowlist, ","),
 		"comma-separated URL schemes to open in the system handler; empty string disables")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: demarkus-tui [options] [mark://host/path]")
+		fmt.Fprintln(os.Stderr, "       demarkus-tui -knowledge SYSTEM [worlds | /query | mark://world/path]")
+		fmt.Fprintln(os.Stderr, "Sign in first with demarkus knowledge login SYSTEM.")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	styleName := *style
@@ -1259,21 +1347,45 @@ func main() {
 		os.Exit(1)
 	}
 
-	client := fetch.NewClient(fetch.Options{
-		Cache:    cache.New(cache.DefaultDir()),
-		Insecure: *insecure,
-	})
-	defer client.Close()
-
+	var client *fetch.Client
+	if flag.NArg() > 1 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	var reader *knowledge.Reader
+	if broker != nil {
+		resolved, err := knowledge.Resolve(*broker)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, hiddentext.Reveal(err.Error()))
+			os.Exit(2)
+		}
+		reader = resolved.NewReader()
+		if *insecure {
+			fmt.Fprintln(os.Stderr, "-insecure cannot be used with Knowledge")
+			os.Exit(2)
+		}
+	} else {
+		client = fetch.NewClient(fetch.Options{
+			Cache:    cache.New(cache.DefaultDir()),
+			Insecure: *insecure,
+		})
+		defer client.Close()
+	}
 	initialURL := ""
 	if flag.NArg() > 0 {
 		initialURL = flag.Arg(0)
 	}
 
-	p := tea.NewProgram(
-		initialModel(initialURL, client, styleName, externalSchemes),
-	)
-	if _, err := p.Run(); err != nil {
+	source := browserSource{direct: client}
+	if reader != nil {
+		source.system = reader
+	}
+	p := tea.NewProgram(initialModel(initialURL, source, styleName, externalSchemes))
+	_, err = p.Run()
+	if reader != nil {
+		err = errors.Join(err, reader.Close())
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}

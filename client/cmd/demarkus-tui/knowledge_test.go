@@ -1,0 +1,274 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/latebit-io/demarkus/client/fetch"
+	"github.com/latebit-io/demarkus/client/fetchtest"
+	"github.com/latebit-io/demarkus/client/internal/knowledge"
+	"github.com/latebit-io/demarkus/client/mcpfmt"
+	"github.com/latebit-io/demarkus/protocol/memtest"
+	"github.com/latebit-io/demarkus/protocol/render"
+)
+
+type terminalGateway struct{ requests []knowledge.Request }
+
+func (*terminalGateway) Origin() string { return "https://team.example" }
+
+func (g *terminalGateway) Read(ctx context.Context, r knowledge.Request) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	g.requests = append(g.requests, r)
+	switch r.Action {
+	case "worlds":
+		return "status: ok\ncount: 1\n\n| world | url | address | writable |\n|-------|-----|---------|----------|\n| team | | mark://private:6309 | yes |\n", nil
+	case "search":
+		return "status: partial\nmatches: 1\nfailed: 1\n\n# Matches\n\n" + render.LookupHeader(render.Columns{}) + "| mark://other/guide%20one.md#setup | 0.70 | Getting started | go |\n\n## World failures\n\n| World | Error |\n|---|---|\n| team | offline |\n", nil
+	case "list":
+		if r.Cursor == "" {
+			return mcpfmt.Full(fetchtest.ListPage("/", "second", "a.md")), nil
+		}
+		return mcpfmt.Full(fetchtest.ListPage("/", "", "b.md")), nil
+	case "fetch":
+		return "# Setup\n\n[More](other.md)\n", nil
+	default:
+		return "", fmt.Errorf("unexpected request %q", r.Action)
+	}
+}
+
+func terminalStep(t *testing.T, m model, msg tea.Msg, run bool) model {
+	t.Helper()
+	next, cmd := m.Update(msg)
+	if run {
+		if cmd == nil {
+			t.Fatalf("missing command for %v", msg)
+		}
+		next, _ = next.Update(cmd())
+	}
+	return next.(model)
+}
+
+func TestKnowledgeNavigation(t *testing.T) {
+	g := &terminalGateway{}
+	m := initialModel("", browserSource{system: g}, "dark", nil)
+	m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+	m = terminalStep(t, m, m.initFetch(), false)
+	if m.currentURL != "worlds" || m.graphStore != nil || m.bookmarkStore != nil || m.client != nil || len(m.links) != 2 || strings.Contains(m.rawBody, "private") {
+		t.Fatalf("unexpected worlds page %q %v", m.rawBody, m.links)
+	}
+	key := func(code rune, run bool) { m = terminalStep(t, m, tea.KeyPressMsg{Code: code}, run) }
+	key(tea.KeyTab, false)
+	key(tea.KeyEnter, true)
+	if len(m.links) != 1 || m.links[0] != "mark://team/a.md" || !strings.Contains(m.statusBarView(), "next page") {
+		t.Fatalf("first page %v %v", m.links, m.err)
+	}
+	key('n', true)
+	if g.requests[2].Cursor != "second" || m.links[0] != "mark://team/b.md" {
+		t.Fatalf("second page %v", m.links)
+	}
+	key('[', false)
+	if m.links[0] != "mark://team/a.md" {
+		t.Fatal("history lost prior page")
+	}
+	key('/', false)
+	m = terminalStep(t, m, tea.PasteMsg{Content: "café"}, false)
+	key(tea.KeyEnter, true)
+	if g.requests[3].Target != "café" || m.status != "partial" || !strings.Contains(m.rawBody, "offline") || len(m.links) != 1 {
+		t.Fatalf("search %v %q %v", g.requests, m.rawBody, m.links)
+	}
+	key(tea.KeyTab, false)
+	key(tea.KeyEnter, true)
+	if g.requests[4].Target != "mark://other/guide%20one.md#setup" || m.links[0] != "mark://other/other.md" {
+		t.Fatalf("section %v %v", g.requests, m.links)
+	}
+	key('d', false)
+	if m.viewMode != viewDocument || m.crawling {
+		t.Fatal("Knowledge started a direct crawl")
+	}
+	key('w', true)
+	if m.currentURL != "worlds" {
+		t.Fatal("world shortcut failed")
+	}
+	next, cmd := m.followLink("mark://other/slow.md")
+	m = next.(model)
+	key('[', false)
+	m = terminalStep(t, m, cmd(), false)
+	if m.currentURL != "worlds" || m.err != nil || m.loading {
+		t.Fatal("stale result replaced the worlds page")
+	}
+}
+
+func TestDirectDirectoryFetchKeepsIndex(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	client := fetch.NewClient(fetch.Options{})
+	defer client.Close()
+	fake := &fetchtest.Client{FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+		return fetchtest.Head("# Authored "+r.Path, 1, nil), nil
+	}}
+	m := initialModel("", browserSource{direct: client}, "dark", nil)
+	m.fetcher = fake
+	cmd := m.startFetch("mark://example/docs/")
+	defer m.cancelFetch()
+	got := cmd().(fetchResult)
+	if got.err != nil || got.result.Response.Body != "# Authored /docs/" || got.graphURL != "mark://example/docs/" {
+		t.Fatalf("authored index %v", got)
+	}
+}
+
+func TestKnowledgeMalformedAndEmptyPages(t *testing.T) {
+	if _, err := worldLinks("https://example", "| bad:6309 | | | yes |", "1"); err == nil {
+		t.Fatal("accepted world port")
+	}
+	if _, err := searchLinks("| https://outside | 1 | bad | |", "1"); err == nil {
+		t.Fatal("accepted external search result")
+	}
+	if _, err := searchLinks("", "2"); err == nil {
+		t.Fatal("silently lost results")
+	}
+	if got, err := searchLinks("", "0"); err != nil || !strings.Contains(got, "No matches") {
+		t.Fatalf("empty search %q %v", got, err)
+	}
+}
+
+type largeGateway struct{}
+
+func (largeGateway) Origin() string { return "https://large.example" }
+
+func (largeGateway) Read(context.Context, knowledge.Request) (string, error) {
+	return "status: ok\nmatches: 1000\n\n" + render.LookupHeader(render.Columns{}) + strings.Repeat("| mark://team/guide.md | 0.7 | Guide | "+strings.Repeat("tag,", 125)+" |\n", 1000), nil
+}
+
+func TestKnowledgeHistoryReleasesOriginalTables(t *testing.T) {
+	var history []historyEntry
+	retained := memtest.Retained(func() {
+		for range 12 {
+			page, err := knowledgePage(t.Context(), largeGateway{}, "/guide", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			history = append(history, historyEntry{rawBody: page.Response.Body, metadata: page.Response.Metadata})
+		}
+	})
+	runtime.KeepAlive(history)
+	if retained > 3<<20 {
+		t.Fatalf("history retained %d bytes for twelve compact result pages", retained)
+	}
+}
+
+func TestBareKnowledgeWorldPagination(t *testing.T) {
+	g := &terminalGateway{}
+	m := initialModel("mark://team", browserSource{system: g}, "dark", nil)
+	m = terminalStep(t, m, m.initFetch(), false)
+	m = terminalStep(t, m, tea.KeyPressMsg{Code: 'n'}, true)
+	if len(g.requests) != 2 || g.requests[1].Cursor != "second" || m.links[0] != "mark://team/b.md" {
+		t.Fatalf("pages %v links %v", g.requests, m.links)
+	}
+}
+
+func TestKnowledgeEscapedResultTabOrder(t *testing.T) {
+	body := render.LookupHeader(render.Columns{})
+	for i, title := range []string{"First", "Install (v2)", "Third"} {
+		body += fmt.Sprintf("| mark://team/%d.md | 0.5 | %s | |\n", i, render.Escape(title))
+	}
+	page, err := searchLinks(body, "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := initialModel("", browserSource{system: &terminalGateway{}}, "dark", nil)
+	defer m.cancelFetch()
+	m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+	m = fetched(t, m, "/install", page)
+	for i := range 3 {
+		m = pressed(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+		if m.linkIdx != i || !m.linkVisible(i) {
+			t.Fatalf("tab %d selected %d, regions %v", i+1, m.linkIdx, m.linkSegs)
+		}
+	}
+}
+
+func TestKnowledgePendingPageCannotInterruptSearch(t *testing.T) {
+	g := &terminalGateway{}
+	m := initialModel("", browserSource{system: g}, "dark", nil)
+	m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+	m = terminalStep(t, m, m.initFetch(), false)
+	next, cmd := m.followLink("mark://team/")
+	ready := cmd()
+	m = terminalStep(t, next.(model), tea.KeyPressMsg{Code: '/'}, false)
+	m = terminalStep(t, m, tea.PasteMsg{Content: "café"}, false)
+	m = terminalStep(t, m, ready, false)
+	if m.focus != focusAddressBar || m.loading || m.addressBar.Value() != "/café" || len(m.links) != 2 {
+		t.Fatalf("editing interrupted: %v %q %v", m.focus, m.addressBar.Value(), m.links)
+	}
+	m = terminalStep(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}, true)
+	if m.currentURL != "/café" || g.requests[len(g.requests)-1].Target != "café" {
+		t.Fatalf("search requests %v", g.requests)
+	}
+}
+
+type directoryGateway struct{ terminalGateway }
+
+func (*directoryGateway) Read(context.Context, knowledge.Request) (string, error) {
+	return mcpfmt.Full(fetchtest.ListPage("/a b/", "", "docs:guide.md", "mailto:foo.md", "next:dir/")), nil
+}
+
+func TestKnowledgeDirectoryNamesStayInWorld(t *testing.T) {
+	m := initialModel("mark://team/a%20b/", browserSource{system: &directoryGateway{}}, "dark", []string{"mailto"})
+	m = terminalStep(t, m, m.initFetch(), false)
+	if m.err != nil || len(m.links) != 3 {
+		t.Fatalf("links %v, err %v", m.links, m.err)
+	}
+	for i, name := range []string{"docs:guide.md", "mailto:foo.md", "next:dir/"} {
+		if m.links[i] != "mark://team/a%20b/"+name || isExternalURL(m.links[i]) {
+			t.Errorf("entry %q resolved to %q", name, m.links[i])
+		}
+	}
+}
+
+func TestKnowledgeEditingSupersedesSubmittedSearch(t *testing.T) {
+	for _, edit := range []tea.Msg{tea.KeyPressMsg{Code: '/'}, tea.KeyPressMsg{Code: 'f'}, tea.MouseClickMsg{Y: 0, Button: tea.MouseLeft}} {
+		m := initialModel("", browserSource{system: &terminalGateway{}}, "dark", nil)
+		m = terminalStep(t, m, m.initFetch(), false)
+		m = terminalStep(t, m, tea.KeyPressMsg{Code: '/'}, false)
+		m = terminalStep(t, m, tea.PasteMsg{Content: "old"}, false)
+		next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		m = next.(model)
+		if m.focus != focusViewport || !m.loading {
+			t.Fatal("submitted search retained editing focus")
+		}
+		result := cmd()
+		m = terminalStep(t, m, edit, false)
+		m.addressBar.SetValue("/new")
+		m = terminalStep(t, m, result, false)
+		if m.focus != focusAddressBar || m.addressBar.Value() != "/new" || m.currentURL != "worlds" || m.loading {
+			t.Fatalf("stale search interrupted %v", edit)
+		}
+	}
+}
+
+func TestKnowledgeClickOnlyFollowsVisibleLinks(t *testing.T) {
+	m := initialModel("", browserSource{system: &terminalGateway{}}, "dark", nil)
+	m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+	m = terminalStep(t, m, m.initFetch(), false)
+	if len(m.linkSegs) == 0 {
+		t.Fatal("no world links")
+	}
+	hit := m.linkSegs[0]
+	click := tea.MouseClickMsg{X: hit.StartCol, Y: hit.Line + 2, Button: tea.MouseLeft}
+	if m.linkAt(click.X, click.Y) != 0 {
+		t.Fatal("world link not clickable")
+	}
+	help := pressed(t, m, tea.KeyPressMsg{Code: '?'})
+	if next, _ := help.handleMouseClick(click); next.(model).loading {
+		t.Fatal("followed link behind help")
+	}
+	m.viewport.SetHeight(hit.Line)
+	if next, _ := m.handleMouseClick(click); next.(model).loading {
+		t.Fatal("followed link through status bar")
+	}
+}

@@ -40,6 +40,12 @@ func main() {
 	defer stop()
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "knowledge":
+			if err := knowledgeCommand(ctx, os.Args[2:], os.Stdout, os.Stderr); err != nil {
+				fmt.Fprintln(os.Stderr, hiddentext.Reveal(err.Error()))
+				os.Exit(1)
+			}
+			return
 		case "edit":
 			editMain(ctx, os.Args[2:])
 			return
@@ -95,6 +101,21 @@ func suppressQUICBufferWarning() error {
 	return nil
 }
 
+func requestUsage() {
+	fmt.Fprintf(os.Stderr, "usage: demarkus [-v] [-X VERB] [-body TEXT] [-auth TOKEN] mark://host:port/path\n")
+	fmt.Fprintf(os.Stderr, "       demarkus edit [-auth TOKEN] [-insecure] mark://host:port/path.md\n")
+	fmt.Fprintf(os.Stderr, "       demarkus graph [-depth N] [-insecure] mark://host:port/path\n")
+	fmt.Fprintf(os.Stderr, "       demarkus info [-insecure] mark://host:port\n")
+	fmt.Fprintf(os.Stderr, "       demarkus bookmark <add|list|remove>\n")
+	fmt.Fprintf(os.Stderr, "       demarkus lookup [-query SUBJECT] [-filter K=V,...] [-limit N] [-match body|similar] mark://host:port/scope/\n")
+	fmt.Fprintf(os.Stderr, "       demarkus watch [-since CURSOR] [-auth TOKEN] mark://host:port/prefix/\n       demarkus ping [-insecure] mark://host:port\n")
+	fmt.Fprintf(os.Stderr, "       demarkus knowledge <systems|login|logout|worlds|search|list|fetch|versions>\n")
+	fmt.Fprintf(os.Stderr, "       demarkus join 'mark://host[:port]#token=...'\n")
+	fmt.Fprintf(os.Stderr, "       demarkus okf <validate|import|export>\n")
+	fmt.Fprintf(os.Stderr, "       demarkus token <add|remove|list>\n\n")
+	flag.PrintDefaults()
+}
+
 func requestMain(ctx context.Context) {
 	verb := flag.String("X", protocol.VerbFetch, "request verb (FETCH, LIST, VERSIONS, PUBLISH, ARCHIVE, APPEND)")
 	body := flag.String("body", "", "request body (for PUBLISH/APPEND); reads stdin if omitted")
@@ -112,17 +133,7 @@ func requestMain(ctx context.Context) {
 	noCache := flag.Bool("no-cache", false, "disable caching")
 	insecure := flag.Bool("insecure", false, "skip TLS certificate verification")
 	cacheDir := flag.String("cache-dir", cache.DefaultDir(), "cache directory (env: DEMARKUS_CACHE_DIR)")
-	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: demarkus [-v] [-X VERB] [-body TEXT] [-auth TOKEN] mark://host:port/path\n")
-		fmt.Fprintf(os.Stderr, "       demarkus edit [-auth TOKEN] [-insecure] mark://host:port/path.md\n")
-		fmt.Fprintf(os.Stderr, "       demarkus graph [-depth N] [-insecure] mark://host:port/path\n")
-		fmt.Fprintf(os.Stderr, "       demarkus info [-insecure] mark://host:port\n")
-		fmt.Fprintf(os.Stderr, "       demarkus bookmark <add|list|remove>\n")
-		fmt.Fprintf(os.Stderr, "       demarkus lookup [-query SUBJECT] [-filter K=V,...] [-limit N] [-match body|similar] mark://host:port/scope/\n")
-		fmt.Fprintf(os.Stderr, "       demarkus watch [-since CURSOR] [-auth TOKEN] mark://host:port/prefix/\n       demarkus ping [-insecure] mark://host:port\n")
-		fmt.Fprintf(os.Stderr, "       demarkus token <add|remove|list>\n\n")
-		flag.PrintDefaults()
-	}
+	flag.Usage = requestUsage
 	flag.Parse()
 
 	if flag.NArg() < 1 {
