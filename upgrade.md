@@ -22,7 +22,7 @@ update both plugins. Start a new session when you’re done.
 | Agent | How to update |
 |---|---|
 | Claude Code or Cowork | Refresh the Demarkus marketplace and update the plugin in your plugin manager. |
-| Codex | Update your local copy of the repository, [rebuild the helper and repeat the install steps](/install/#codex). Review any new entries in `/hooks`. |
+| Codex | Run `codex plugin marketplace upgrade demarkus`, then [repeat the Memory install steps](/install/#codex). If you registered a local checkout instead, update it and run `bash plugins/codex-memory/scripts/install.sh` from its root. If you use Knowledge, rerun `codex plugin add demarkus-knowledge@demarkus`. Review new hooks in `/hooks`. |
 | Cursor | Choose **Refresh** in marketplace settings. Restart Cursor if the connection settings changed. |
 | OpenCode | Run `opencode plugin check` and follow the [package update steps](https://github.com/latebit-io/demarkus/tree/main/plugins/opencode-memory/#update). |
 | Antigravity | Run `git pull` in the repository, then [repeat the plugin install](https://github.com/latebit-io/demarkus/tree/main/plugins/antigravity-memory/#update) on the same folder. |

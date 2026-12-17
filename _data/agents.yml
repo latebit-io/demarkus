@@ -16,13 +16,14 @@
   icon: codex
   memory: codex-memory
   knowledge: codex-knowledge
-  before: You’ll need the Codex CLI and Go 1.27 or later. Run these commands in a terminal. If you’ve already cloned Demarkus, open its folder and skip the first two lines.
+  before: On macOS or Linux, run these commands in a terminal with the Codex CLI, Git, jq and curl installed. Codex checks out the marketplace and both plugins. The installer downloads the helper and sets up local memory before enabling Memory.
   commands: |-
-    git clone https://github.com/latebit-io/demarkus
-    cd demarkus
-    bash scripts/build-codex-helper.sh
-    codex plugin marketplace add "$PWD"
-    bash plugins/codex-memory/scripts/install.sh
+    marketplace=$(codex plugin marketplace add latebit-io/demarkus --json \
+      --sparse .agents/plugins \
+      --sparse plugins/codex-memory \
+      --sparse plugins/codex-knowledge) &&
+    root=$(printf '%s\n' "$marketplace" | jq -er '.installedRoot') &&
+    bash "$root/plugins/codex-memory/scripts/install.sh"
   after: In Codex, open `/hooks` and review the Demarkus hooks. Once you trust them, start a new thread and run `$demarkus-memory:soul-status`.
   team: codex plugin add demarkus-knowledge@demarkus
   team_steps: Run the command above in a terminal. In Codex, review and trust the Demarkus hooks in `/hooks`. Start a new thread and enter the join command below.
