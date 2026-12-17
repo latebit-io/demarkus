@@ -36,7 +36,7 @@ layout: default
     </div>
   </div>
   <a class="library-preview" href="{{ '/library/' | relative_url }}" aria-label="See how to browse linked notes in the library">
-    <img loading="lazy" width="1600" height="1000" src="{{ '/assets/img/library-trail.png' | relative_url }}" alt="The project index and Architecture open side by side, with the reading trail below" />
+    <img loading="lazy" width="1600" height="1000" src="{{ '/assets/img/library-trail.png' | relative_url }}?v={{ site.time | date: '%s' }}" alt="The project index and Architecture open side by side, with the reading trail below" />
   </a>
 </section>
 
