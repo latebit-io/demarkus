@@ -12,7 +12,7 @@ require (
 	github.com/latebit-io/demarkus/client v0.0.0-00010101000000-000000000000
 	github.com/latebit-io/demarkus/protocol v0.0.0
 	github.com/latebit-io/demarkus/server v0.0.0
-	github.com/mark3labs/mcp-go v1.5.0
+	github.com/mark3labs/mcp-go v1.6.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 

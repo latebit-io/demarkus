@@ -11,7 +11,7 @@ require (
 	charm.land/lipgloss/v2 v2.0.6
 	github.com/BurntSushi/toml v1.6.0
 	github.com/latebit-io/demarkus/protocol v0.0.0
-	github.com/mark3labs/mcp-go v1.5.0
+	github.com/mark3labs/mcp-go v1.6.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/quic-go/quic-go v0.65.0
 	github.com/yuin/goldmark v1.8.7
