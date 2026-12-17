@@ -2,19 +2,15 @@ package knowledge
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/internal/filelock"
 	"github.com/latebit-io/demarkus/client/internal/tokens"
 	"golang.org/x/oauth2"
 )
@@ -39,35 +35,31 @@ func authError(ctx context.Context, err error) error {
 	return errors.New("broker authorization failed (check the broker URL and TLS connection)")
 }
 
-type session struct {
-	Issuer string
-	Token  *oauth2.Token
-}
-
-func (s System) issuer(ctx context.Context) (issuer System, err error) {
+func (s System) issuer(ctx context.Context) (issuer System, resource string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.origin+"/.well-known/oauth-protected-resource/mcp", http.NoBody)
 	if err != nil {
-		return System{}, err
+		return System{}, "", err
 	}
 	res, err := httpClient().Do(req)
 	if err != nil {
-		return System{}, err
+		return System{}, "", err
 	}
 	defer func() { err = errors.Join(err, res.Body.Close()) }()
 	if res.StatusCode != http.StatusOK {
-		return System{}, fmt.Errorf("discover Knowledge issuer: %s", res.Status)
+		return System{}, "", fmt.Errorf("discover Knowledge issuer: %s", res.Status)
 	}
 	var metadata struct {
 		Resource string   `json:"resource"`
 		Servers  []string `json:"authorization_servers"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&metadata); err != nil {
-		return System{}, fmt.Errorf("read Knowledge issuer: %w", err)
+		return System{}, "", fmt.Errorf("read Knowledge issuer: %w", err)
 	}
-	if metadata.Resource != s.origin+"/mcp" || len(metadata.Servers) != 1 {
-		return System{}, errors.New("unexpected Knowledge resource or issuer list")
+	if !s.matchesEndpoint(metadata.Resource, "/mcp") || len(metadata.Servers) != 1 {
+		return System{}, "", errors.New("unexpected Knowledge resource or issuer list")
 	}
-	return parseOrigin(metadata.Servers[0])
+	issuer, err = parseOrigin(metadata.Servers[0])
+	return issuer, metadata.Resource, err
 }
 
 func authorizeDevice(ctx context.Context, cfg *oauth2.Config, resource string) (device *oauth2.DeviceAuthResponse, err error) {
@@ -107,17 +99,19 @@ func authorizeDevice(ctx context.Context, cfg *oauth2.Config, resource string) (
 // Login authorizes the terminal with the broker's device flow.
 func (s System) Login(ctx context.Context, out io.Writer) error {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, httpClient())
-	issuer, err := s.issuer(ctx)
+	if err := s.withStore(ctx, func(store *tokens.Store) error { return store.CheckWritable(ctx) }); err != nil {
+		return fmt.Errorf("prepare Knowledge session: %w", err)
+	}
+	issuer, resource, err := s.issuer(ctx)
 	if err != nil {
 		return err
 	}
 	cfg := issuer.oauth()
-	resource := s.origin + "/mcp"
 	device, err := authorizeDevice(ctx, cfg, resource)
 	if err != nil {
 		return err
 	}
-	if device.DeviceCode == "" || device.UserCode == "" || device.VerificationURI != issuer.origin+"/device" || device.Interval < 0 || device.Interval > 3600 || device.Expiry.IsZero() {
+	if device.DeviceCode == "" || device.UserCode == "" || !issuer.matchesEndpoint(device.VerificationURI, "/device") || device.Interval < 0 || device.Interval > 3600 || device.Expiry.IsZero() {
 		return errors.New("invalid Knowledge device authorization response")
 	}
 	if _, err := fmt.Fprintf(out, "Open %s and enter code %q. Waiting for sign-in…\n", device.VerificationURI, device.UserCode); err != nil {
@@ -127,7 +121,7 @@ func (s System) Login(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return deviceError(ctx, err, device.Expiry)
 	}
-	return s.withStore(ctx, func(store *tokens.Store) error { return s.save(store, session{Issuer: issuer.origin, Token: token}) })
+	return s.saveLogin(ctx, issuer, token)
 }
 
 func deviceError(ctx context.Context, err error, expiry time.Time) error {
@@ -139,87 +133,4 @@ func deviceError(ctx context.Context, err error, expiry time.Time) error {
 		return errors.New("device code expired, restart sign-in with demarkus knowledge login")
 	}
 	return authError(ctx, err)
-}
-
-func (s System) withStore(ctx context.Context, fn func(*tokens.Store) error) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	dir := filepath.Join(home, ".mark", "knowledge")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	lock := fmt.Sprintf("session-%x", sha256.Sum256([]byte(s.origin)))
-	return filelock.WithContext(ctx, filepath.Join(dir, lock), func() error {
-		store, err := tokens.Load(filepath.Join(dir, "sessions.toml"))
-		if err != nil {
-			return err
-		}
-		return fn(store)
-	})
-}
-
-func (s System) save(store *tokens.Store, t session) error {
-	data, err := json.Marshal(t)
-	if err != nil {
-		return err
-	}
-	return store.Set(s.origin, string(data))
-}
-
-// Logout forgets the local session.
-func (s System) Logout(ctx context.Context) error {
-	return s.withStore(ctx, func(store *tokens.Store) error { return store.Remove(s.origin) })
-}
-
-func (s System) bearer(ctx context.Context) (string, error) {
-	if raw := os.Getenv("DEMARKUS_KNOWLEDGE_TOKEN"); raw != "" {
-		bound, err := parseOrigin(os.Getenv("DEMARKUS_KNOWLEDGE_URL"))
-		if err != nil || bound != s {
-			return "", errors.New("DEMARKUS_KNOWLEDGE_TOKEN requires a matching DEMARKUS_KNOWLEDGE_URL")
-		}
-		return raw, nil
-	}
-	var access string
-	err := s.withStore(ctx, func(store *tokens.Store) error {
-		var saved session
-		if json.Unmarshal([]byte(store.Get(s.origin)), &saved) != nil || saved.Token == nil || saved.Token.AccessToken == "" {
-			return fmt.Errorf("no usable session, run demarkus knowledge login %s", s.origin)
-		}
-		token := saved.Token
-		if token.Valid() {
-			access = token.AccessToken
-			return nil
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		next, err := s.rotate(ctx, store, saved)
-		if err != nil {
-			return err
-		}
-		access = next.AccessToken
-		return ctx.Err()
-	})
-	return access, err
-}
-
-func (s System) rotate(ctx context.Context, store *tokens.Store, saved session) (*oauth2.Token, error) {
-	issuer, err := parseOrigin(saved.Issuer)
-	if err != nil {
-		return nil, err
-	}
-	refresh, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	refresh = context.WithValue(refresh, oauth2.HTTPClient, httpClient())
-	next, err := issuer.oauth().TokenSource(refresh, saved.Token).Token()
-	if err != nil {
-		return nil, fmt.Errorf("%w, run demarkus knowledge login %s", authError(refresh, err), s.origin)
-	}
-	saved.Token = next
-	if err := s.save(store, saved); err != nil {
-		return nil, err
-	}
-	return next, nil
 }

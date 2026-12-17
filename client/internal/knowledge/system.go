@@ -17,11 +17,31 @@ type System struct{ origin string }
 func (s System) Origin() string { return s.origin }
 
 func parseOrigin(raw string) (System, error) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") || (u.EscapedPath() != "" && u.EscapedPath() != "/" && strings.TrimSuffix(u.EscapedPath(), "/") != "/mcp") {
+	s, path, err := parseHTTPS(raw)
+	if err != nil || (path != "" && path != "/" && strings.TrimSuffix(path, "/") != "/mcp") {
 		return System{}, errors.New("expected a Knowledge HTTPS origin or /mcp endpoint")
 	}
-	return System{origin: "https://" + strings.ToLower(u.Host)}, nil
+	return s, nil
+}
+
+func parseHTTPS(raw string) (System, string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") {
+		return System{}, "", errors.New("invalid Knowledge HTTPS URL")
+	}
+	if strings.Contains(u.Hostname(), ":") && !strings.HasPrefix(u.Host, "[") {
+		return System{}, "", errors.New("invalid Knowledge HTTPS URL")
+	}
+	host := strings.ToLower(u.Host)
+	if u.Port() == "443" {
+		host = strings.TrimSuffix(host, ":443")
+	}
+	return System{origin: "https://" + host}, u.EscapedPath(), nil
+}
+
+func (s System) matchesEndpoint(raw, path string) bool {
+	system, actual, err := parseHTTPS(raw)
+	return err == nil && s == system && path == actual
 }
 
 // Resolve accepts a joined slug or explicit gateway.

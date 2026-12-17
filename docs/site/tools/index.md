@@ -38,15 +38,18 @@ demarkus-tui -knowledge "$system" mark://payments/
 
 For another directory page, pass `-cursor 'VALUE'` before the system in
 `knowledge list`, using the previous response's `next-cursor`. A partial
-search includes the worlds that failed. Run `demarkus knowledge --help`
-for scope and filter options.
+search includes the worlds that failed. The default `-match catalog`
+searches titles and tags. Use `-match body` to include section text.
+Run `demarkus knowledge --help` for scope and filter options.
 
 In the TUI, press `/` and type a query, then Enter. Tab selects a link and
 Enter opens it. Use `n` for the next directory page, `[` and `]` for history,
 `f` to edit the address, `w` for worlds, `?` for help and `q` to quit.
 Knowledge browsing is read-only even when the world allows you to write.
 Mark links stay on the selected gateway. The TUI keeps Knowledge pages
-out of the direct server cache, bookmarks and graph.
+out of the direct server cache, bookmarks and graph. If the CLI replaces
+your login, the TUI clears the old history on navigation. Press `w` to
+load worlds under the new login.
 
 The CLI and TUI share access and rotating refresh tokens in
 `~/.mark/knowledge/sessions.toml` (mode `0600`). Run
@@ -55,6 +58,11 @@ This leaves other logins and the plugin registry unchanged. For scripts,
 supply a bearer in `DEMARKUS_KNOWLEDGE_TOKEN` and its HTTPS gateway in
 `DEMARKUS_KNOWLEDGE_URL`. These take precedence over saved sessions.
 Direct server tokens and `DEMARKUS_AUTH` stay separate.
+
+The CLI checks local storage before sign-in and asks the broker to revoke
+a new login if saving it fails. The broker applies its session limit when
+it issues the login. At that limit, an interrupted sign-in can still
+displace an older login. If a client loses access, sign in again.
 
 ## Memory gateway (in `demarkus-knowledge`)
 

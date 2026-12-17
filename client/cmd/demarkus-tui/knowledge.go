@@ -21,6 +21,7 @@ import (
 type knowledgeReader interface {
 	Read(context.Context, knowledge.Request) (string, error)
 	Origin() string
+	LoginID() (string, error)
 }
 
 const knowledgeHelp = `
@@ -76,11 +77,20 @@ func knowledgeRequest(raw, cursor string) knowledge.Request {
 	}
 }
 
-func knowledgePage(ctx context.Context, system knowledgeReader, raw, cursor string) (fetch.Result, error) {
-	req := knowledgeRequest(raw, cursor)
+func knowledgePage(ctx context.Context, system knowledgeReader, req knowledge.Request) (fetch.Result, string, error) {
+	if req.LoginID == "" {
+		id, err := system.LoginID()
+		if err != nil {
+			return fetch.Result{}, "", err
+		}
+		if id == "" {
+			return fetch.Result{}, "", fmt.Errorf("no usable session, run demarkus knowledge login %s", system.Origin())
+		}
+		req.LoginID = id
+	}
 	text, err := system.Read(ctx, req)
 	if err != nil {
-		return fetch.Result{}, err
+		return fetch.Result{}, "", err
 	}
 	resp := protocol.Response{Status: protocol.StatusOK, Body: text}
 	if req.Action != "fetch" {
@@ -102,7 +112,24 @@ func knowledgePage(ctx context.Context, system knowledgeReader, raw, cursor stri
 			resp.Body, err = directoryLinks(req, resp)
 		}
 	}
-	return fetch.Result{Response: resp}, err
+	return fetch.Result{Response: resp}, req.LoginID, err
+}
+
+func (m *model) checkHistoryLogin() bool {
+	if m.system == nil || m.loginID == "" {
+		return true
+	}
+	current, err := m.system.LoginID()
+	if err == nil && current == m.loginID {
+		return true
+	}
+	if err == nil {
+		err = knowledge.ErrLoginChanged
+	}
+	m.cancelFetch()
+	m.loading = false
+	m.fetchFailed(err)
+	return false
 }
 
 func worldLinks(origin, body, count string) (string, error) {

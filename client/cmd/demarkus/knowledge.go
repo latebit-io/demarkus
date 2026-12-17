@@ -16,7 +16,7 @@ import (
 const knowledgeUsage = `Usage
   demarkus knowledge systems
   demarkus knowledge login|logout|worlds SYSTEM
-  demarkus knowledge search [-limit N] [-scope /dir/] [-filter K=V] [-match body|similar] SYSTEM "query"
+  demarkus knowledge search [-limit N] [-scope /dir/] [-filter K=V] [-match catalog|body] SYSTEM "query"
   demarkus knowledge list [-cursor CURSOR] SYSTEM mark://world/dir/
   demarkus knowledge fetch SYSTEM mark://world/doc.md[#section]
   demarkus knowledge versions SYSTEM mark://world/doc.md

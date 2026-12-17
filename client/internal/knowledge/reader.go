@@ -75,7 +75,10 @@ func (b *Reader) Read(ctx context.Context, r Request) (string, error) {
 	if err := b.lifetime.Err(); err != nil {
 		return "", err
 	}
-	token, err := b.system.bearer(ctx)
+	token, err := b.system.bearer(ctx, r.LoginID)
+	if errors.Is(err, ErrLoginChanged) {
+		return "", errors.Join(err, b.disconnect())
+	}
 	if err != nil {
 		return "", err
 	}
@@ -103,7 +106,7 @@ func (b *Reader) connect(ctx context.Context, token string) error {
 		return err
 	}
 	hc := httpClient()
-	hc.Transport = retryTransport{base: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}}
+	hc.Transport = &retryTransport{base: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}}
 	stream, err := transport.NewStreamableHTTP(b.Origin()+"/mcp", transport.WithHTTPBasicClient(hc))
 	if err != nil {
 		return err
@@ -114,7 +117,9 @@ func (b *Reader) connect(ctx context.Context, token string) error {
 	}
 	var init mcp.InitializeRequest
 	init.Params.ClientInfo = mcp.Implementation{Name: "demarkus-terminal", Version: "1"}
-	if _, err := c.Initialize(ctx, init); err != nil {
+	handshake, cancel := context.WithTimeout(ctx, hc.Timeout)
+	defer cancel()
+	if _, err := c.Initialize(handshake, init); err != nil {
 		return errors.Join(fmt.Errorf("connect to %s: %w", b.Origin(), err), c.Close())
 	}
 	b.conn, b.token = c, token

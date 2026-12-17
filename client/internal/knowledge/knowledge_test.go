@@ -13,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/latebit-io/demarkus/protocol/docframe"
 )
@@ -36,7 +35,7 @@ func TestSystems(t *testing.T) {
 	if err != nil || s.Origin() != "https://team.example" {
 		t.Fatalf("resolve %v %v", s, err)
 	}
-	for _, bad := range []string{"dev", "old", "legacy", "http://team.example", "https://user:secret@host", "https://host/path", "https://host?token=secret", "https://host#secret"} {
+	for _, bad := range []string{"dev", "old", "legacy", "http://team.example", "https://user:secret@host", "https://host/path", "https://host?token=secret", "https://host#secret", "https://host:8443:443"} {
 		if _, err := Resolve(bad); err == nil || strings.Contains(err.Error(), "secret") {
 			t.Errorf("unsafe system or error for %q: %v", bad, err)
 		}
@@ -46,6 +45,10 @@ func TestSystems(t *testing.T) {
 		t.Fatal("accepted duplicate registry entry")
 	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func tlsSystem(t *testing.T, handler http.Handler) System {
 	t.Helper()
@@ -119,7 +122,7 @@ func TestDeviceSessionAndRotation(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			got, err := gateway.bearer(t.Context())
+			got, err := gateway.bearer(t.Context(), "")
 			if err != nil || got != "fresh" {
 				t.Errorf("bearer %v %v", got, err)
 			}
@@ -138,13 +141,13 @@ func TestDeviceSessionAndRotation(t *testing.T) {
 	if err != nil || !bytes.Contains(data, []byte("rotated")) {
 		t.Fatalf("rotation not saved: %v", err)
 	}
-	if _, err := issuer.bearer(t.Context()); err == nil {
+	if _, err := issuer.bearer(t.Context(), ""); err == nil {
 		t.Error("session crossed origins")
 	}
 	if err := gateway.Logout(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gateway.bearer(t.Context()); err == nil {
+	if _, err := gateway.bearer(t.Context(), ""); err == nil {
 		t.Error("still logged in")
 	}
 }
@@ -155,7 +158,8 @@ func TestGatewayReads(t *testing.T) {
 	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "gateway")
 	t.Setenv("DEMARKUS_KNOWLEDGE_URL", system.origin)
 	t.Setenv("DEMARKUS_AUTH", "direct")
-	var opened, closed, notifications, lists atomic.Int32
+	var opened, closed atomic.Int32
+	var discovery, notifications, lists throttleOnce
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer gateway" {
 			t.Error("wrong gateway authorization")
@@ -178,6 +182,9 @@ func TestGatewayReads(t *testing.T) {
 			return
 		}
 		if call.Method == "server/discover" {
+			if discovery.reject(w) {
+				return
+			}
 			respond(t, w, map[string]any{"jsonrpc": "2.0", "id": call.ID, "error": map[string]any{"code": -32601, "message": "method not found"}})
 			return
 		}
@@ -191,9 +198,7 @@ func TestGatewayReads(t *testing.T) {
 			w.Header().Set("Mcp-Session-Id", "session")
 			result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"resources": map[string]any{}, "tools": map[string]any{}}, "serverInfo": map[string]any{"name": "test", "version": "1"}}
 		case "notifications/initialized":
-			if notifications.Add(1) == 1 {
-				w.Header().Set("Retry-After", "1")
-				w.WriteHeader(http.StatusTooManyRequests)
+			if notifications.reject(w) {
 				return
 			}
 			w.WriteHeader(202)
@@ -204,16 +209,14 @@ func TestGatewayReads(t *testing.T) {
 			case "mark_worlds":
 				text += "count: 0\n"
 			case "mark_list":
-				if lists.Add(1) == 1 {
-					w.Header().Set("Retry-After", "1")
-					w.WriteHeader(http.StatusTooManyRequests)
+				if lists.reject(w) {
 					return
 				}
 				if call.Params.Arguments["cursor"] != "abc" {
 					t.Error("lost cursor")
 				}
 			case "mark_lookup_all":
-				if call.Params.Arguments["query"] != "identity" || call.Params.Arguments["limit"] != float64(3) {
+				if call.Params.Arguments["query"] != "identity" || call.Params.Arguments["limit"] != float64(3) || call.Params.Arguments["match"] != "body" {
 					t.Error("wrong search")
 				}
 				text = "status: partial\nfailed: 1\n"
@@ -239,14 +242,13 @@ func TestGatewayReads(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	start := time.Now()
 	for _, tc := range []struct {
 		r    Request
 		want string
 	}{
 		{Request{Action: "worlds"}, "count: 0"},
 		{Request{Action: "list", Target: "mark://team/", Cursor: "abc"}, "status: ok"},
-		{Request{Action: "search", Target: "identity", Limit: 3}, "status: partial"},
+		{Request{Action: "search", Target: "identity", Limit: 3, Match: "body"}, "status: partial"},
 		{Request{Action: "fetch", Target: "mark://team/a.md#part"}, "# Part\nwarning: check\n"},
 	} {
 		got, err := reader.Read(t.Context(), tc.r)
@@ -257,9 +259,9 @@ func TestGatewayReads(t *testing.T) {
 	if _, err := reader.Read(t.Context(), Request{Action: "versions", Target: "mark://team/a.md"}); err == nil || !strings.Contains(err.Error(), "bad-request") || !strings.Contains(err.Error(), "cursor does not match request") || strings.Contains(err.Error(), "\x1b") {
 		t.Fatalf("missing or unsafe diagnostic: %v", err)
 	}
-	if notifications.Load() != 2 || lists.Load() != 2 || time.Since(start) < 2*time.Second {
-		t.Fatal("Retry-After was not respected")
-	}
+	discovery.check(t, "server/discover")
+	notifications.check(t, "notifications/initialized")
+	lists.check(t, "mark_list")
 	if opened.Load() != 1 || closed.Load() != 0 {
 		t.Fatalf("opened %d closed %d", opened.Load(), closed.Load())
 	}
@@ -281,7 +283,7 @@ func TestCredentialsStayOnOrigin(t *testing.T) {
 	}))
 	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "secret")
 	t.Setenv("DEMARKUS_KNOWLEDGE_URL", system.origin)
-	if _, err := destination.bearer(t.Context()); err == nil {
+	if _, err := destination.bearer(t.Context(), ""); err == nil {
 		t.Fatal("token crossed origins")
 	}
 	if _, err := system.Read(t.Context(), Request{Action: "worlds"}); err == nil {

@@ -1,15 +1,44 @@
 package knowledge
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 )
 
-type retryTransport struct{ base http.RoundTripper }
+type retryTransport struct {
+	base    http.RoundTripper
+	retryAt atomic.Pointer[time.Time]
+}
 
-func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t *retryTransport) wait(ctx context.Context) error {
+	until := t.retryAt.Load()
+	if until == nil || !time.Now().Before(*until) {
+		return ctx.Err()
+	}
+	if deadline, ok := ctx.Deadline(); ok && !deadline.After(*until) {
+		return fmt.Errorf("HTTP 429 Too Many Requests, retry after %s", until.UTC().Format(http.TimeFormat))
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Until(*until)):
+		return nil
+	}
+}
+
+func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	for {
+		if err := t.wait(req.Context()); err != nil {
+			if req.Body != nil {
+				err = errors.Join(err, req.Body.Close())
+			}
+			return nil, err
+		}
 		resp, err := t.base.RoundTrip(req)
 		if err != nil {
 			return nil, err
@@ -21,16 +50,10 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if !ok {
 			return resp, nil
 		}
-		if deadline, ok := req.Context().Deadline(); ok && time.Until(deadline) <= delay {
-			return resp, nil
-		}
+		until := time.Now().Add(delay)
+		t.retryAt.Store(&until)
 		if err := resp.Body.Close(); err != nil {
 			return nil, err
-		}
-		select {
-		case <-req.Context().Done():
-			return nil, req.Context().Err()
-		case <-time.After(delay):
 		}
 		body, err := req.GetBody()
 		if err != nil {

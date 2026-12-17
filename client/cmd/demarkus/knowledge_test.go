@@ -27,7 +27,10 @@ func TestKnowledgeCommands(t *testing.T) {
 		fails      bool
 	}{
 		{"systems", "team\thttps://example.org", false},
-		{"search -h", "-scope", false},
+		{"search -h", "-match catalog|body", false},
+		{"search -match similar team identity", "catalog or body", true},
+		{"search -match catalog team identity", "login https://example.org", true},
+		{"search -match body team identity", "login https://example.org", true},
 		{"worlds team", "login https://example.org", true},
 		{"fetch team mark://team:6309/doc.md", "without credentials", true},
 		{"search -limit 5 team identity", "login https://example.org", true},
@@ -40,7 +43,7 @@ func TestKnowledgeCommands(t *testing.T) {
 		if err != nil {
 			got = err.Error()
 		}
-		if (err != nil) != tc.fails || !strings.Contains(got, tc.want) {
+		if (err != nil) != tc.fails || !strings.Contains(got, tc.want) || strings.Contains(out.String(), "similar") {
 			t.Errorf("%s: %q %v", tc.args, got, err)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/docframe"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
 	"github.com/latebit-io/demarkus/protocol/mdoutline"
@@ -17,6 +18,7 @@ import (
 // Request selects one read operation.
 type Request struct {
 	Action, Target, Cursor, Match, Scope, Filter string
+	LoginID                                      string
 	Limit                                        int
 }
 
@@ -37,6 +39,9 @@ func (r Request) tool() (name string, args map[string]any, err error) {
 			args["limit"] = r.Limit
 		}
 		if r.Match != "" {
+			if r.Match != protocol.MatchCatalog && r.Match != protocol.MatchBody {
+				return "", nil, errors.New("search match must be catalog or body")
+			}
 			args["match"] = r.Match
 		}
 		if r.Scope != "" {

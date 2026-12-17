@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -16,13 +17,26 @@ import (
 	"github.com/latebit-io/demarkus/protocol/render"
 )
 
-type terminalGateway struct{ requests []knowledge.Request }
+type terminalGateway struct {
+	requests []knowledge.Request
+	login    string
+}
 
 func (*terminalGateway) Origin() string { return "https://team.example" }
+
+func (g *terminalGateway) LoginID() (string, error) {
+	if g.login == "" {
+		return "first", nil
+	}
+	return g.login, nil
+}
 
 func (g *terminalGateway) Read(ctx context.Context, r knowledge.Request) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if g.login != "" && r.LoginID != g.login {
+		return "", knowledge.ErrLoginChanged
 	}
 	g.requests = append(g.requests, r)
 	switch r.Action {
@@ -140,6 +154,8 @@ type largeGateway struct{}
 
 func (largeGateway) Origin() string { return "https://large.example" }
 
+func (largeGateway) LoginID() (string, error) { return "large", nil }
+
 func (largeGateway) Read(context.Context, knowledge.Request) (string, error) {
 	return "status: ok\nmatches: 1000\n\n" + render.LookupHeader(render.Columns{}) + strings.Repeat("| mark://team/guide.md | 0.7 | Guide | "+strings.Repeat("tag,", 125)+" |\n", 1000), nil
 }
@@ -148,9 +164,12 @@ func TestKnowledgeHistoryReleasesOriginalTables(t *testing.T) {
 	var history []historyEntry
 	retained := memtest.Retained(func() {
 		for range 12 {
-			page, err := knowledgePage(t.Context(), largeGateway{}, "/guide", "")
+			page, id, err := knowledgePage(t.Context(), largeGateway{}, knowledgeRequest("/guide", ""))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if id != "large" {
+				t.Fatalf("unexpected login %q", id)
 			}
 			history = append(history, historyEntry{rawBody: page.Response.Body, metadata: page.Response.Metadata})
 		}
@@ -158,6 +177,50 @@ func TestKnowledgeHistoryReleasesOriginalTables(t *testing.T) {
 	runtime.KeepAlive(history)
 	if retained > 3<<20 {
 		t.Fatalf("history retained %d bytes for twelve compact result pages", retained)
+	}
+}
+
+type signingInGateway struct{ terminalGateway }
+
+func (g *signingInGateway) LoginID() (string, error) {
+	id := g.login
+	g.login = "new"
+	return id, nil
+}
+
+func TestKnowledgeFirstReadRequiresLogin(t *testing.T) {
+	g := &signingInGateway{}
+	m := initialModel("mark://team/", browserSource{system: g}, "dark", nil)
+	m = terminalStep(t, m, m.initFetch(), false)
+	if m.err == nil || !strings.Contains(m.err.Error(), "knowledge login") || len(g.requests) != 0 || len(m.history) != 0 {
+		t.Fatalf("unbound first page: %v %v", g.requests, m.err)
+	}
+	m = terminalStep(t, m, tea.KeyPressMsg{Code: 'w'}, true)
+	if m.err != nil || m.loginID != "new" || len(g.requests) != 1 || g.requests[0].LoginID != "new" {
+		t.Fatalf("new login: %v %v", g.requests, m.err)
+	}
+}
+
+func TestKnowledgeLoginChangeClearsHistoryAndCursor(t *testing.T) {
+	for _, key := range []rune{'[', 'n'} {
+		g := &terminalGateway{}
+		m := initialModel("", browserSource{system: g}, "dark", nil)
+		m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+		m = terminalStep(t, m, m.initFetch(), false)
+		m = terminalStep(t, m, tea.KeyPressMsg{Code: tea.KeyTab}, false)
+		m = terminalStep(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}, true)
+		if m.metadata["next-cursor"] == "" || len(m.history) != 2 || m.loginID != "first" {
+			t.Fatalf("missing initial pages: %v %v", m.metadata, m.err)
+		}
+		g.login = "second"
+		m = terminalStep(t, m, tea.KeyPressMsg{Code: key}, key == 'n')
+		if !errors.Is(m.err, knowledge.ErrLoginChanged) || m.histIdx != -1 || len(m.history) != 0 || m.metadata != nil || m.rawBody != "" || len(m.links) != 0 || m.loginID != "" {
+			t.Fatalf("%c retained a page after switching accounts: %v", key, m.err)
+		}
+		m = terminalStep(t, m, tea.KeyPressMsg{Code: 'w'}, true)
+		if m.err != nil || m.currentURL != "worlds" || m.loginID != "second" || len(g.requests) != 3 || g.requests[2].Cursor != "" {
+			t.Fatalf("restart: %v %v", g.requests, m.err)
+		}
 	}
 }
 

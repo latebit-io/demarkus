@@ -51,6 +51,7 @@ type historyEntry struct {
 type model struct {
 	addressBar textinput.Model
 	system     knowledgeReader
+	loginID    string
 	// authOrigin is the first host the user named; DEMARKUS_AUTH goes nowhere else.
 	authOrigin  string
 	viewport    viewport.Model
@@ -133,6 +134,7 @@ type model struct {
 type fetchResult struct {
 	result   fetch.Result
 	err      error
+	loginID  string
 	graphURL string
 	url      string
 	seq      uint64
@@ -179,6 +181,9 @@ func (m model) canGoForward() bool {
 }
 
 func (m *model) restoreHistory() {
+	if !m.checkHistoryLogin() {
+		return
+	}
 	m.cancelFetch()
 	entry := m.history[m.histIdx]
 	m.addressBar.SetValue(entry.url)
@@ -245,6 +250,9 @@ func (m *model) covering() bool { return m.currentURL == "" && m.histIdx >= 0 }
 // reshow puts the page back after the help or the graph hid it: the render
 // in hand when it is still that page at this width, else a fresh one.
 func (m *model) reshow() {
+	if !m.checkHistoryLogin() {
+		return
+	}
 	entry := &m.history[m.histIdx]
 	if !m.ready || m.rendered == "" || m.currentURL != entry.url || m.rawBody != entry.rawBody || m.renderedAt != m.width-4 {
 		m.restoreHistory()
@@ -634,30 +642,40 @@ func (m model) handleRelationRefreshResult(msg relationRefreshResult) (tea.Model
 	return m, nil
 }
 
+func (m *model) fetchFailed(err error) {
+	if m.system != nil {
+		m.focus = focusViewport
+		m.addressBar.Blur()
+		if errors.Is(err, knowledge.ErrLoginChanged) {
+			m.history, m.histIdx = nil, -1
+			m.rawBody, m.loginID = "", ""
+			m.addressBar.SetValue("")
+			err = fmt.Errorf("%w. Press w to reload worlds", err)
+		}
+	}
+	m.currentURL = ""
+	m.err = err
+	m.pendingBody = ""
+	m.status = ""
+	m.metadata = nil
+	m.fromCache = false
+	m.leaveDocument()
+	if m.ready {
+		m.viewport.SetContent(errorView(err))
+	}
+}
+
 func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
-	// Ignore stale results from superseded fetches.
 	if msg.seq != m.fetchSeq {
 		return m, nil
 	}
 	m.releaseFetch()
 	m.loading = false
 	if msg.err != nil {
-		if m.system != nil {
-			m.focus = focusViewport
-			m.addressBar.Blur()
-		}
-		m.currentURL = ""
-		m.err = msg.err
-		m.pendingBody = ""
-		m.status = ""
-		m.metadata = nil
-		m.fromCache = false
-		m.leaveDocument()
-		if m.ready {
-			m.viewport.SetContent(errorView(msg.err))
-		}
+		m.fetchFailed(msg.err)
 		return m, nil
 	}
+	m.loginID = msg.loginID
 	m.fromCache = msg.result.FromCache
 	var graphSave tea.Cmd
 	if m.graphStore != nil && m.graphStore.ObserveDocument(msg.graphURL, graph.FetchResult{
@@ -1260,11 +1278,14 @@ func (m *model) releaseFetch() {
 
 func (m model) doFetch(ctx context.Context, raw, cursor string) tea.Cmd {
 	seq, system, fetcher := m.fetchSeq, m.system, m.fetcher
+	loginID := m.loginID
 	cred := tokens.Credential{Origin: m.authOrigin}
 	return func() tea.Msg {
 		if system != nil {
-			result, err := knowledgePage(ctx, system, raw, cursor)
-			return fetchResult{result: result, err: err, url: raw, seq: seq}
+			req := knowledgeRequest(raw, cursor)
+			req.LoginID = loginID
+			result, id, err := knowledgePage(ctx, system, req)
+			return fetchResult{result: result, err: err, loginID: id, url: raw, seq: seq}
 		}
 		target, err := links.ParseMark(raw)
 		if err != nil {
