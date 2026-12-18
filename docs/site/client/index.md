@@ -184,7 +184,16 @@ demarkus edit --insecure -auth $TOKEN mark://localhost:6309/new-doc.md
 demarkus graph --insecure -depth 3 mark://localhost:6309/index.md
 ```
 
-Graph results are persisted to `~/.mark/graph.json` and accumulate across sessions. Each crawl merges new nodes and edges into the existing graph, so your map of the `mark://` network grows over time. The MCP graph tools seed the store from the connected world's verified `/graph/manifest.md` snapshot, falling back to `/graph.md` for older publishers, so backlinks answer before your first crawl; locally crawled data always takes precedence.
+The CLI, TUI and MCP tools share `~/.mark/graph.json` for direct browsing.
+Each crawl updates the graph. The MCP tools can also load a verified
+`/graph/manifest.md` snapshot or fall back to `/graph.md`. A newer source
+revision can replace older links. When an authored index is archived,
+the current directory listing supplies the live links.
+
+The client reads existing version 4 graph caches. A graph that needs
+directory link bases or saved index evidence uses version 5. Older tools
+cannot open a version 5 graph. Update `demarkus`, `demarkus-tui` and
+`demarkus-mcp` together when sharing a graph.
 
 ### Open Knowledge Format codec
 

@@ -386,3 +386,141 @@ func TestRestoredIndexKeepsVerifiedBase(t *testing.T) {
 		checkAliasEdges(t, s)
 	}
 }
+
+func TestListingAfterAbsenceRejectsOlderIndex(t *testing.T) {
+	for _, status := range []string{"not-found", "archived"} {
+		t.Run(status, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "graph.json")
+			s := loadAt(t, path)
+			s.ObserveDocument(aliasURL, aliasRead(true))
+			s.ObserveDocument(aliasURL, graph.FetchResult{Status: status})
+			s.ObserveDocument(aliasURL, generatedListing())
+			s.ObserveDocument(aliasURL, generatedListing())
+			if err := s.Save(); err != nil {
+				t.Fatal(err)
+			}
+			s = loadAt(t, path)
+			older := aliasRead(true)
+			older.Metadata["version"] = "2"
+			older.Body = "[Obsolete](obsolete.md)"
+			s.ObserveDocument(aliasURL, older)
+			node := s.GetNode(aliasURL)
+			if !node.Observation.GeneratedDirectory || node.Observation.HighestRevision != 3 || node.Observation.Problem != "revision-regression" || len(s.Backlinks(aliasURL+"/child.md")) != 1 || len(s.Backlinks(aliasURL+"/obsolete.md")) != 0 {
+				t.Fatalf("older read displaced listing after %s: %+v", status, node)
+			}
+			s.ObserveDocument(aliasURL, aliasRead(true))
+			checkAliasEdges(t, s)
+		})
+	}
+}
+
+func TestIndependentWriterRespectsDirectoryRevisionAfterAbsence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	listing, legacy := loadAt(t, path), loadAt(t, path)
+	listing.ObserveDocument(aliasURL, aliasRead(true))
+	listing.ObserveDocument(aliasURL, graph.FetchResult{Status: "archived"})
+	listing.ObserveDocument(aliasURL, generatedListing())
+	if err := listing.Save(); err != nil {
+		t.Fatal(err)
+	}
+	stale := aliasRead(true)
+	stale.Metadata["version"] = "2"
+	legacy.ObserveDocument(aliasURL, stale)
+	if err := legacy.Save(); err != nil {
+		t.Fatal(err)
+	}
+	s := loadAt(t, path)
+	if len(s.Backlinks(aliasURL+"/child.md")) != 1 || len(s.Backlinks(aliasURL+"/journal/")) != 0 {
+		t.Fatal("stale writer replaced listing")
+	}
+}
+
+func TestDirectoryFloorSurvivesSeedWithdrawal(t *testing.T) {
+	for _, source := range []string{"direct", "new seed", "independent save"} {
+		t.Run(source, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "graph.json")
+			s := loadAt(t, path)
+			s.ObserveDocument(aliasURL, aliasRead(true))
+			s.ObserveDocument(aliasURL, graph.FetchResult{Status: "not-found"})
+			s.ObserveDocument(aliasURL, generatedListing())
+			seedRevision(s, "team", revisionGraphFor(aliasURL, 5, "newer"))
+			if !s.GetNode(aliasURL).Seeded {
+				t.Fatal("missing newer seed")
+			}
+			s.ReplaceSeed("team", nil, nil)
+			older := aliasRead(true)
+			older.Metadata["version"] = "4"
+			switch source {
+			case "direct":
+				s.ObserveDocument(aliasURL, older)
+			case "new seed":
+				seedRevision(s, "team", revisionGraphFor(aliasURL, 4, "obsolete"))
+			case "independent save":
+				other := loadAt(t, path)
+				other.ObserveDocument(aliasURL, older)
+				if err := other.Save(); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Save(); err != nil {
+					t.Fatal(err)
+				}
+				s = loadAt(t, path)
+			}
+			node := s.GetNode(aliasURL)
+			if node.Observation.HighestRevision != 5 || !node.Observation.GeneratedDirectory || len(s.Backlinks(aliasURL+"/child.md")) != 1 || s.EdgeCount() != 1 {
+				t.Fatalf("older source displaced listing: %+v", node)
+			}
+		})
+	}
+}
+
+func TestRepeatedAbsenceDoesNotReuseListingEtag(t *testing.T) {
+	s := New()
+	s.ObserveDocument(aliasURL, aliasRead(true))
+	gone := graph.FetchResult{Status: "archived"}
+	s.ObserveDocument(aliasURL, gone)
+	listing := generatedListing()
+	listing.Metadata["etag"] = "listing"
+	s.ObserveDocument(aliasURL, listing)
+	s.ObserveDocument(aliasURL, gone)
+	older := aliasRead(true)
+	older.Metadata["version"] = "2"
+	s.ObserveDocument(aliasURL, older)
+	if node := s.GetNode(aliasURL); node.Status != "archived" || s.EdgeCount() != 0 {
+		t.Fatalf("obsolete revision restored: %+v", node)
+	}
+	s.ObserveDocument(aliasURL, aliasRead(true))
+	checkAliasEdges(t, s)
+}
+
+func TestAbsenceKeepsRevisionFromOtherWriter(t *testing.T) {
+	for _, status := range []string{"not-found", "archived"} {
+		for _, reverse := range []bool{false, true} {
+			path := filepath.Join(t.TempDir(), "graph.json")
+			a, b := loadAt(t, path), loadAt(t, path)
+			a.ObserveDocument(aliasURL, aliasRead(true))
+			a.ObserveDocument(aliasURL, generatedListing())
+			b.ObserveDocument(aliasURL, graph.FetchResult{Status: status})
+			if reverse {
+				a, b = b, a
+			}
+			if err := a.Save(); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Save(); err != nil {
+				t.Fatal(err)
+			}
+			s := loadAt(t, path)
+			if node := s.GetNode(aliasURL); node.Status != status || node.Observation.HighestRevision != 3 {
+				t.Fatalf("lost revision during %s (reverse %t): %+v", status, reverse, node)
+			}
+			s.ObserveDocument(aliasURL, generatedListing())
+			stale := aliasRead(true)
+			stale.Metadata["version"] = "2"
+			s.ObserveDocument(aliasURL, stale)
+			if len(s.Backlinks(aliasURL+"/child.md")) != 1 || s.EdgeCount() != 1 {
+				t.Fatal("older read replaced listing")
+			}
+		}
+	}
+}

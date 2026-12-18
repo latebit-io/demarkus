@@ -87,11 +87,21 @@ type indexEvidence struct {
 }
 
 func (r *sourceRecord) indexProblem(directory *sourceRecord) string {
-	index := directory.index
-	if index == nil || r.Node.Status != "ok" || r.Node.Observation.GeneratedDirectory {
+	old, next := &directory.Node.Observation, &r.Node.Observation
+	if (!old.GeneratedDirectory && !gone(directory.Node.Status)) || r.Node.Status != "ok" || next.GeneratedDirectory {
 		return ""
 	}
-	switch graph.CompareRevision(&r.Node.Observation, &index.Observation) {
+	if old.Source == next.Source && old.HighestRevision > next.Revision {
+		if next.Revision == 0 {
+			return "revision-conflict"
+		}
+		return "revision-regression"
+	}
+	index := directory.index
+	if index == nil {
+		return ""
+	}
+	switch graph.CompareRevision(next, &index.Observation) {
 	case "older":
 		return "revision-regression"
 	case "newer":
@@ -115,8 +125,13 @@ func (r *sourceRecord) replaces(other *sourceRecord) bool {
 }
 
 func (r *sourceRecord) retainEvidence(other *sourceRecord) bool {
-	if r.Node.Observation.GeneratedDirectory {
-		return r.retainIndex(other)
+	if current := &r.Node.Observation; current.GeneratedDirectory || gone(r.Node.Status) {
+		prior := &other.Node.Observation
+		before := current.HighestRevision
+		if current.Source == prior.Source && prior.Complete {
+			current.HighestRevision = max(before, prior.HighestRevision, prior.Revision)
+		}
+		return r.retainIndex(other) || current.HighestRevision != before
 	}
 	if r.restoreIndexBase(other.index) {
 		return true
@@ -173,12 +188,13 @@ func (s *Store) loadDirectories(doc *document) {
 			continue
 		}
 		o.GeneratedDirectory = true
+		o.HighestRevision = max(o.HighestRevision, doc.SourceRevisions[o.Source])
 		if index.Observation.Known() && index.Observation.Source == o.Source {
 			local.index = &index
 		}
 		s.localSources[key] = local
 		if selected := s.nodes[key]; selected != nil && !selected.Seeded {
-			selected.Observation.GeneratedDirectory = true
+			selected.Observation = *o
 		}
 	}
 }

@@ -352,31 +352,37 @@ func refreshValidation(current, next *graph.Observation) {
 	}
 }
 
-func selectSources(local map[string]sourceRecord, owners map[string]map[string]sourceRecord) map[string]sourceRecord { //nolint:gocritic // selection annotates copies without mutating owner evidence
-	order := slices.Sorted(maps.Keys(owners))
+func (s *Store) localRecordLocked(key string) (sourceRecord, bool) {
+	record, found := s.localSources[key]
+	o := &record.Node.Observation
+	if found && (o.GeneratedDirectory || gone(record.Node.Status)) {
+		o.HighestRevision = max(o.HighestRevision, s.sourceRevisions[o.Source])
+	}
+	return record, found
+}
+
+func (s *Store) selectSourcesLocked() map[string]sourceRecord {
+	order := slices.Sorted(maps.Keys(s.seedGraphs))
 	selected := make(map[string]sourceRecord)
 	pick := func(key string) {
 		if _, done := selected[key]; !done {
-			selected[key], _ = selectSource(key, local, owners, order)
+			selected[key], _ = s.selectSourceLocked(key, order)
 		}
 	}
 	for _, owner := range order {
-		for key := range owners[owner] {
+		for key := range s.seedGraphs[owner] {
 			pick(key)
 		}
 	}
-	for key := range local {
+	for key := range s.localSources {
 		pick(key)
 	}
 	return selected
 }
 
-// selectSource is the record shown for key: the owners' candidates weighed
-// in order, then the local one, which is the tie-break incumbent though a
-// newer seed still wins. False when nobody holds key.
-func selectSource(key string, local map[string]sourceRecord, owners map[string]map[string]sourceRecord, order []string) (selected sourceRecord, found bool) {
+func (s *Store) selectSourceLocked(key string, order []string) (selected sourceRecord, found bool) {
 	for _, owner := range order {
-		candidate, held := owners[owner][key]
+		candidate, held := s.seedGraphs[owner][key]
 		switch {
 		case !held:
 		case !found:
@@ -385,7 +391,7 @@ func selectSource(key string, local map[string]sourceRecord, owners map[string]m
 			selected = chooseSource(selected, candidate)
 		}
 	}
-	candidate, held := local[key]
+	candidate, held := s.localRecordLocked(key)
 	switch {
 	case !held:
 		return selected, found

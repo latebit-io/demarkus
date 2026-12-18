@@ -26,9 +26,10 @@ import (
 	"github.com/latebit-io/demarkus/client/memory/graph"
 )
 
-// schemaVersion is the on-disk format version. Increment on breaking changes.
-// v4 retains local candidates separately from revision-selected seed observations.
-const schemaVersion = 4
+const (
+	sharedSchema  = 4
+	schemaVersion = 5
+)
 
 // StoredNode is a graph node with persistence metadata.
 type StoredNode struct {
@@ -178,9 +179,6 @@ type fileStamp struct {
 	size     int64
 }
 
-// readDocument reads the store file: nil when there is none, or when an
-// older schema wrote it (a crawl cache is dropped, not upgraded, and the
-// next Save writes the current schema).
 func readDocument(path string) (*document, fileStamp, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -199,11 +197,9 @@ func readDocument(path string) (*document, fileStamp, error) {
 		return nil, fileStamp{}, fmt.Errorf("parse graph store %q: %w", path, err)
 	}
 	if doc.Version < 1 || doc.Version > schemaVersion {
-		// A missing version is a damaged file, not an older schema: refuse
-		// rather than let the next Save overwrite it.
 		return nil, fileStamp{}, fmt.Errorf("graph store %q: unsupported schema version %d (expected %d)", path, doc.Version, schemaVersion)
 	}
-	if doc.Version < schemaVersion {
+	if doc.Version < sharedSchema {
 		return nil, stamp, nil
 	}
 	return &doc, stamp, nil
@@ -357,8 +353,8 @@ func (s *Store) mergeDisk() error {
 func (s *Store) takeLocked(other *Store) {
 	changed := false
 	for key := range other.localSources {
-		theirs := other.localSources[key]
-		if ours, held := s.localSources[key]; held {
+		theirs, _ := other.localRecordLocked(key)
+		if ours, held := s.localRecordLocked(key); held {
 			if !theirs.replaces(&ours) {
 				if ours.retainEvidence(&theirs) {
 					s.localSources[key], changed = ours, true
@@ -458,7 +454,7 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 	}
 
 	doc = document{
-		Version:         schemaVersion,
+		Version:         sharedSchema,
 		Nodes:           nodes,
 		Edges:           s.liveEdgesLocked(),
 		SourceRevisions: maps.Clone(s.sourceRevisions),
@@ -467,7 +463,10 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 		doc.Evidence = maps.Clone(s.evidence) // values are replaced whole, never appended to
 	}
 	for key := range s.localSources {
-		record := s.localSources[key]
+		record, _ := s.localRecordLocked(key)
+		if record.Node.DirectoryBase || record.Node.Observation.GeneratedDirectory {
+			doc.Version = schemaVersion
+		}
 		if record.Node.Observation.GeneratedDirectory && completeRecord(&record) {
 			if doc.GeneratedDirectories == nil {
 				doc.GeneratedDirectories = make(map[string]indexEvidence)
@@ -491,7 +490,14 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 	if len(s.seedGraphs) > 0 {
 		doc.SeedGraphs = make(map[string]seedGraphData, len(s.seedGraphs))
 		for owner, records := range s.seedGraphs {
-			doc.SeedGraphs[owner] = recordsData(records)
+			seed := recordsData(records)
+			doc.SeedGraphs[owner] = seed
+			for i := range seed.Nodes {
+				if seed.Nodes[i].DirectoryBase {
+					doc.Version = schemaVersion
+					break
+				}
+			}
 		}
 	}
 	return doc, s.seedGen
@@ -544,7 +550,7 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) s
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now
 	}
-	previous, exists := s.localSources[key]
+	previous, exists := s.localRecordLocked(key)
 	if selected := s.nodes[key]; gone(incoming.Node.Status) && selected != nil && selected.Seeded {
 		previous, exists = s.selectedRecordLocked(key)
 	}
@@ -625,7 +631,7 @@ func (s *Store) patchLocked(keys []string) {
 	}
 	order := slices.Sorted(maps.Keys(s.seedGraphs))
 	for _, key := range keys {
-		candidate, shown := selectSource(key, s.localSources, s.seedGraphs, order)
+		candidate, shown := s.selectSourceLocked(key, order)
 		if shown {
 			s.annotateLocked(&candidate)
 		}
@@ -841,7 +847,7 @@ func (s *Store) selectedRecordLocked(key string) (sourceRecord, bool) {
 // rebuildSeedsLocked reselects every source: what a seed replacement costs,
 // and what compacts the edge list.
 func (s *Store) rebuildSeedsLocked() {
-	selected := selectSources(s.localSources, s.seedGraphs)
+	selected := s.selectSourcesLocked()
 	if s.sourceRevisions == nil {
 		s.sourceRevisions = make(map[string]int)
 	}
