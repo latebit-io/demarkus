@@ -126,8 +126,11 @@ func (s System) environment() (session, error) {
 		return session{}, nil
 	}
 	bound, err := parseOrigin(os.Getenv("DEMARKUS_KNOWLEDGE_URL"))
-	if err != nil || bound != s {
-		return session{}, errors.New("DEMARKUS_KNOWLEDGE_TOKEN requires a matching DEMARKUS_KNOWLEDGE_URL")
+	if err != nil {
+		return session{}, fmt.Errorf("DEMARKUS_KNOWLEDGE_TOKEN requires a valid DEMARKUS_KNOWLEDGE_URL: %w", err)
+	}
+	if bound != s {
+		return session{}, nil
 	}
 	return session{LoginID: fmt.Sprintf("env-%x", sha256.Sum256([]byte(raw))), Token: &oauth2.Token{AccessToken: raw}}, nil
 }

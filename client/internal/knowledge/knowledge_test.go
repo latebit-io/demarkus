@@ -277,6 +277,7 @@ func TestGatewayReads(t *testing.T) {
 }
 
 func TestCredentialsStayOnOrigin(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	destination := tlsSystem(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("followed redirect") }))
 	system := tlsSystem(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, destination.origin, http.StatusTemporaryRedirect)

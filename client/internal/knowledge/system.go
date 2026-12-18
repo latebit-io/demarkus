@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -32,9 +33,16 @@ func parseHTTPS(raw string) (System, string, error) {
 	if strings.Contains(u.Hostname(), ":") && !strings.HasPrefix(u.Host, "[") {
 		return System{}, "", errors.New("invalid Knowledge HTTPS URL")
 	}
-	host := strings.ToLower(u.Host)
-	if u.Port() == "443" {
-		host = strings.TrimSuffix(host, ":443")
+	port := u.Port()
+	host := strings.TrimSuffix(strings.ToLower(u.Host), ":"+port)
+	if port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return System{}, "", errors.New("invalid Knowledge HTTPS port")
+		}
+		if n != 443 {
+			host += ":" + strconv.FormatUint(n, 10)
+		}
 	}
 	return System{origin: "https://" + host}, u.EscapedPath(), nil
 }

@@ -16,6 +16,48 @@ import (
 	"golang.org/x/oauth2"
 )
 
+func TestEnvironmentTokenOnlyOverridesItsGateway(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")
+	first := System{origin: "https://team.example"}
+	second := System{origin: "https://team.example:8443"}
+	seedSession(t, first, &oauth2.Token{AccessToken: "saved-first"})
+	seedSession(t, second, &oauth2.Token{AccessToken: "saved-second"})
+	reader := second.NewReader()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	id, err := reader.LoginID()
+	if err != nil || id == "" {
+		t.Fatalf("saved login: %v", err)
+	}
+	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "script")
+	for _, port := range []string{"", "443", "0443"} {
+		t.Setenv("DEMARKUS_KNOWLEDGE_URL", "https://TEAM.example:"+port+"/mcp")
+		if got, err := first.bearer(t.Context(), ""); err != nil || got != "script" {
+			t.Errorf("missing environment override on port %q: %v", port, err)
+		}
+	}
+	if got, err := reader.LoginID(); err != nil || got != id {
+		t.Errorf("unrelated token changed login: %v", err)
+	}
+	if got, err := second.bearer(t.Context(), id); err != nil || got != "saved-second" {
+		t.Errorf("unrelated token blocked saved login: %v", err)
+	}
+	t.Setenv("DEMARKUS_KNOWLEDGE_URL", "https://team.example:08443")
+	if _, err := second.bearer(t.Context(), id); !errors.Is(err, ErrLoginChanged) {
+		t.Errorf("expected login change after rebinding: %v", err)
+	}
+	for _, invalid := range []string{"", "http://team.example", "https://team.example/other", "https://team.example:0", "https://team.example:65536"} {
+		t.Setenv("DEMARKUS_KNOWLEDGE_URL", invalid)
+		if got, err := second.bearer(t.Context(), ""); err == nil || got != "" {
+			t.Errorf("used credentials with invalid binding %q", invalid)
+		}
+	}
+}
+
 func TestSessionWriteCancellation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")

@@ -57,8 +57,10 @@ The CLI and TUI share access and rotating refresh tokens in
 `demarkus knowledge logout "$system"` to forget the local session.
 This leaves other logins and the plugin registry unchanged. For scripts,
 supply a bearer in `DEMARKUS_KNOWLEDGE_TOKEN` and its HTTPS gateway in
-`DEMARKUS_KNOWLEDGE_URL`. These take precedence over saved sessions.
-Direct server tokens and `DEMARKUS_AUTH` stay separate.
+`DEMARKUS_KNOWLEDGE_URL`. The token overrides the saved login only for
+that gateway. Other gateways use their own saved logins. With a token
+set, a missing or invalid gateway URL stops the read. Direct server
+tokens and `DEMARKUS_AUTH` stay separate.
 
 Sign-ins to the same gateway from one profile run one at a time. You can
 keep browsing with your existing login while another sign-in waits for
