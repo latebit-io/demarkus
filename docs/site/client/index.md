@@ -289,6 +289,12 @@ Document bodies, typed searches, URL fragments and credentials stay out
 of the file. Direct sessions use `~/.mark/`. Each Knowledge login has its
 own directory under `~/.mark/knowledge/browser/`.
 
+When logins change, the TUI makes one final attempt to save pending
+graph changes to the previous login's cache. Each save from document
+navigation waits up to three seconds for locks. If the final write
+fails, the TUI warns on standard error. Reopen the affected pages to
+rebuild their links.
+
 Home uses the local Soul and direct Mark entries in the plugin registry
 when present. An entry's self-signed TLS setting and token apply only to
 its configured host and port. For a direct URL supplied on the command

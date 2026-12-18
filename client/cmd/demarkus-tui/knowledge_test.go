@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -1425,5 +1426,116 @@ func TestDirectoryPreviewRetainsOnlyNames(t *testing.T) {
 	runtime.KeepAlive(previews)
 	if retained > 3<<20 {
 		t.Fatalf("previews retained %d bytes for 1 MiB of names", retained)
+	}
+}
+
+func TestKnowledgeLoginFinishesOutstandingGraphWrites(t *testing.T) {
+	const home = "mark://team/"
+	for _, order := range []string{"committed", "failed", "late failure", "quit before retry", "quit during delivery"} {
+		t.Run(order, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			g := &terminalGateway{login: "old"}
+			m := initialModel(home, browserSource{system: g}, "dark", nil)
+			m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+			next, save := m.Update(m.initFetch())
+			m = next.(model)
+			files, err := knowledge.Files(g.Origin(), g.login)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if save == nil || !m.graphDirty() {
+				t.Fatal("missing pending graph change")
+			}
+			if order != "committed" {
+				if err := os.MkdirAll(files.Graph+".lock", 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result := save().(graphSaveResult)
+			if (result.err == nil) != (order == "committed") {
+				t.Fatalf("first save: %v", result.err)
+			}
+			if order == "committed" || order == "failed" {
+				m = terminalStep(t, m, result, false)
+			}
+			g.login = "next"
+			next, retry := m.Update(tea.KeyPressMsg{Code: 'j'})
+			m = next.(model)
+			if m.graphStore != nil || m.graphGeneration != 0 || m.graphSavedGeneration != 0 || !errors.Is(m.err, knowledge.ErrLoginChanged) {
+				t.Fatal("retained the old graph in the active view")
+			}
+			if order == "committed" {
+				if retry != nil || len(m.pendingGraphSaves) > 0 {
+					t.Fatal("retried a committed write")
+				}
+			} else {
+				if retry == nil || len(m.pendingGraphSaves) != 1 {
+					t.Fatal("lost pending graph change")
+				}
+				if err := os.Rename(files.Graph+".lock", files.Graph+".obstacle"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m = terminalStep(t, m, tea.KeyPressMsg{Code: 'w'}, true)
+			if order == "late failure" {
+				m = terminalStep(t, m, result, false)
+			}
+			if m.loginID != "next" || m.graphStore == nil || m.graphStore.NodeCount() != 0 || m.graphSavedGeneration != 0 || strings.Contains(m.View().Content, files.Graph) {
+				t.Fatal("old graph or error reached new login")
+			}
+			if order == "failed" || order == "late failure" {
+				m = terminalStep(t, m, retry(), false)
+				if len(m.pendingGraphSaves) > 0 {
+					t.Fatal("completed write still pending")
+				}
+			}
+			if order == "quit during delivery" {
+				retry()
+			}
+			next, _ = m.quit()
+			m = next.(model)
+			if len(m.pendingGraphSaves) > 0 {
+				t.Fatal("shutdown left outstanding writes")
+			}
+			old, err := graphstore.Load(files.Graph)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(old.Backlinks(home+"a.md")) != 1 || m.graphStore.NodeCount() != 0 {
+				t.Fatal("lost or misdirected graph write")
+			}
+			if retry != nil {
+				if err := os.Rename(files.Graph, files.Graph+".saved"); err != nil {
+					t.Fatal(err)
+				}
+				retry()
+				if _, err := os.Stat(files.Graph); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("repeated write: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestFinishedLoginWritesReleaseGraphsBeforeDelivery(t *testing.T) {
+	m := model{}
+	retained := memtest.Retained(func() {
+		for login := range 4 {
+			store := graphstore.New()
+			for i := range 800 {
+				raw := fmt.Sprintf("mark://team%d/docs/%d.md", login, i)
+				store.ObserveDocument(raw, graph.FetchResult{Status: protocol.StatusOK, Body: fmt.Sprintf("# Document %d\n\n[Next](%d.md)\n", i, i+1)})
+			}
+			if store.EdgeCount() != 800 {
+				t.Fatal("missing edges")
+			}
+			m.graphStore, m.graphGeneration = store, 1
+			m.clearLogin()
+			m.pendingGraphSaves[login].run()
+		}
+	})
+	runtime.KeepAlive(m)
+	if retained > 1<<20 {
+		t.Fatalf("finished writes held %d bytes of prior graphs", retained)
 	}
 }

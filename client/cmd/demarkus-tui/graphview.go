@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
@@ -167,8 +170,33 @@ func (m model) startRelationRefresh(ctx context.Context, url string) tea.Cmd {
 	}
 }
 
+func saveGraphCache(store *graphstore.Store) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return store.SaveContext(ctx)
+}
+
 func saveGraphStore(store *graphstore.Store, generation uint64) tea.Cmd {
-	return func() tea.Msg { return graphSaveResult{store: store, err: store.Save(), generation: generation} }
+	return func() tea.Msg {
+		return graphSaveResult{store: store, err: saveGraphCache(store), generation: generation}
+	}
+}
+
+type finalGraphSave struct {
+	save func()
+}
+
+func finishGraphSave(store *graphstore.Store) *finalGraphSave {
+	return &finalGraphSave{save: sync.OnceFunc(func() {
+		if err := saveGraphCache(store); err != nil {
+			fmt.Fprintln(os.Stderr, "Could not save a previous login's graph cache. Reopen the affected pages to rebuild their links.")
+		}
+	})}
+}
+
+func (job *finalGraphSave) run() tea.Msg {
+	job.save()
+	return job
 }
 
 func flattenGraph(g *graph.Graph, rootURL string) []graphListItem {

@@ -2,12 +2,16 @@ package graphstore
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/latebit-io/demarkus/client/internal/filelock"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 )
 
@@ -136,5 +140,43 @@ func TestSavedKeepsASeedReplacedSinceTheSnapshot(t *testing.T) {
 	}
 	if store.seedDirty["other"] != 0 {
 		t.Error("a seed the snapshot held stayed dirty")
+	}
+}
+
+func TestSaveContextCancelsLockWaitWithoutLosingChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	store := loadAt(t, path)
+	observeAt(store, "mark://w/source", 1, "[next](/next)")
+	wait := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
+		defer cancel()
+		result := make(chan error, 1)
+		go func() { result <- store.SaveContext(ctx) }()
+		select {
+		case err := <-result:
+			return err
+		case <-time.After(2 * time.Second):
+			return errors.New("graph save remained blocked after deadline")
+		}
+	}
+	if err := filelock.With(path, wait); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("file lock wait returned %v", err)
+	}
+	if err := store.saveMu.Acquire(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	err := wait()
+	store.saveMu.Release(1)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("local lock wait returned %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("canceled save changed file: %v", err)
+	}
+	if err := store.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadAt(t, path).Backlinks("mark://w/next"); !slices.Equal(got, []string{"mark://w/source"}) {
+		t.Fatalf("retried save: %v", got)
 	}
 }

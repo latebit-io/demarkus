@@ -128,6 +128,7 @@ type model struct {
 	graphStore           *graphstore.Store
 	graphGeneration      uint64
 	graphSavedGeneration uint64
+	pendingGraphSaves    []*finalGraphSave
 
 	// Terminal style — "dark" or "light", resolved once before Bubbletea starts.
 	styleName string
@@ -426,6 +427,14 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.update(msg)
+	if saves := next.(model).pendingGraphSaves; len(saves) > len(m.pendingGraphSaves) {
+		return next, tea.Batch(cmd, saves[len(saves)-1].run)
+	}
+	return next, cmd
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
@@ -445,6 +454,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleCrawlResult(msg)
 	case relationRefreshResult:
 		return m.handleRelationRefreshResult(msg)
+	case *finalGraphSave:
+		m.pendingGraphSaves = slices.DeleteFunc(m.pendingGraphSaves, func(job *finalGraphSave) bool { return job == msg })
+		return m, nil
 	case graphSaveResult:
 		if msg.store != m.graphStore {
 			return m, nil
@@ -778,11 +790,19 @@ func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(graphSave, notice)
 }
 
+func (m *model) graphDirty() bool {
+	return m.graphStore != nil && m.graphSavedGeneration < m.graphGeneration
+}
+
 func (m *model) flushGraphStore() {
-	if m.graphStore == nil || m.graphSavedGeneration >= m.graphGeneration {
+	for _, job := range m.pendingGraphSaves {
+		job.save()
+	}
+	m.pendingGraphSaves = nil
+	if !m.graphDirty() {
 		return
 	}
-	if err := m.graphStore.Save(); err != nil {
+	if err := saveGraphCache(m.graphStore); err != nil {
 		fmt.Fprintf(os.Stderr, "graph cache save failed during shutdown: %v\n", err)
 		return
 	}

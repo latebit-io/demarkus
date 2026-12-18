@@ -96,6 +96,9 @@ func (m *model) clearLogin() {
 	m.rawBody, m.loginID = "", ""
 	m.addressBar.SetValue("")
 	m.bookmarkStore, m.bookmarkMsg, m.saveErr = nil, "", nil
+	if m.graphDirty() {
+		m.pendingGraphSaves = append(m.pendingGraphSaves, finishGraphSave(m.graphStore))
+	}
 	m.graphStore = nil
 	m.graphGeneration, m.graphSavedGeneration = 0, 0
 }

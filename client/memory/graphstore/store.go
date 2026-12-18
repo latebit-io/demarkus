@@ -24,6 +24,7 @@ import (
 	"github.com/latebit-io/demarkus/client/internal/filelock"
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"golang.org/x/sync/semaphore"
 )
 
 const (
@@ -90,7 +91,7 @@ type Store struct {
 	seedChecks      SeedGate
 	path            string
 	mu              sync.RWMutex
-	saveMu          sync.Mutex
+	saveMu          *semaphore.Weighted
 	nodes           map[string]*StoredNode
 	edges           []StoredEdge
 	edgeIdx         map[edgeKey]int
@@ -139,6 +140,7 @@ func DefaultPath() string {
 // New creates an ephemeral store; Save is a no-op. Load enables persistence.
 func New() *Store {
 	return &Store{
+		saveMu:          semaphore.NewWeighted(1),
 		nodes:           make(map[string]*StoredNode),
 		edgeIdx:         make(map[edgeKey]int),
 		incoming:        make(map[string][]int),
@@ -278,19 +280,24 @@ func (s *Store) loadCandidates(doc *document) {
 	}
 }
 
-// Save atomically persists one store snapshot. Several processes share the
-// file (MCP servers, the TUI, the CLI), so under its lock a save first takes
-// in what another wrote since this store last read it: nobody's work is lost.
+// Save merges concurrent updates and atomically persists the graph.
 func (s *Store) Save() error {
+	return s.SaveContext(context.Background())
+}
+
+// SaveContext accepts cancellation while waiting for graph locks.
+func (s *Store) SaveContext(ctx context.Context) error {
 	if s.path == "" {
 		return nil
 	}
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
+	if err := s.saveMu.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer s.saveMu.Release(1)
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return filelock.With(s.path, func() error {
+	return filelock.WithContext(ctx, s.path, func() error {
 		if err := s.mergeDisk(); err != nil {
 			return err
 		}
