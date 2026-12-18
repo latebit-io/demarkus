@@ -67,7 +67,8 @@ func scan(t *testing.T, src *fetchtest.Client, root string, o *Options) []Row {
 func TestHistoryFilterReadsPreviousVersion(t *testing.T) {
 	src := inventory(1)
 	since := time.Date(2026, 3, 12, 0, 0, 0, 0, time.UTC)
-	o := Options{History: true, Since: since, Until: since.Add(24 * time.Hour), Where: []Filter{{"status", "verified"}, {"topic", "ci"}, {"tag", "Go"}, {"project", "alpha"}, {"user", "lee"}}}
+	window := Window{Since: since, Until: since.Add(24 * time.Hour)}
+	o := Options{History: true, Window: window, Where: []Filter{{"status", "verified"}, {"topic", "ci"}, {"tag", "Go"}, {"project", "alpha"}, {"user", "lee"}}}
 	rows := scan(t, src, "mark://TEAM/docs/a%20b.md", &o)
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows", len(rows))

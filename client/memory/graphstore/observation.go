@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -12,9 +13,11 @@ import (
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/hiddentext"
 )
 
 type sourceRecord struct {
+	index *indexEvidence
 	Node  StoredNode   `json:"node"`
 	Edges []StoredEdge `json:"edges"`
 }
@@ -25,7 +28,12 @@ func (s *Store) ObserveDocument(docURL string, result graph.FetchResult) bool {
 	if graph.IsGeneratedURL(docURL) {
 		return false
 	}
-	node := result.Node(docURL)
+	doc, err := result.Resolve(docURL)
+	if err != nil {
+		log.Printf("graph observation failed: %s", hiddentext.Reveal(err.Error()))
+		return false
+	}
+	node := doc.Node()
 	node.Observation.Complete = graph.SourceComplete(node)
 	representation := hashDocumentRepresentation(result.Body, result.Metadata, node.DirectoryBase)
 	if s.refreshEqualDocument(node, representation) {
@@ -33,7 +41,7 @@ func (s *Store) ObserveDocument(docURL string, result graph.FetchResult) bool {
 	}
 	var extracted graph.ExtractedEdges
 	if result.Status == protocol.StatusOK {
-		extracted = result.Edges(docURL)
+		extracted = doc.Edges()
 		node.Title = links.ExtractTitle(result.Body)
 		node.LinkCount = extracted.BodyLinkCount
 	}
@@ -210,9 +218,13 @@ func completeRecord(record *sourceRecord) bool {
 func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRecord { //nolint:gocritic // candidates must remain independent of their stored owners
 	old, next := previous.Node.Observation, incoming.Node.Observation
 	order := graph.CompareRevision(&next, &old)
+	problem := incoming.indexProblem(&previous)
 	if order == "older" {
+		problem = "revision-regression"
+	}
+	if problem != "" {
 		if direct {
-			previous.Node.Observation.Problem = "revision-regression"
+			previous.Node.Observation.Problem = problem
 			previous.Node.Observation.AttemptedAt = next.AttemptedAt
 		}
 		return previous
@@ -220,7 +232,7 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 	if !completeRecord(&incoming) {
 		previous.Node.Observation.Problem = "incomplete"
 		previous.Node.Observation.AttemptedAt = next.AttemptedAt
-		if previous.Node.DirectoryBase == incoming.Node.DirectoryBase {
+		if previous.Node.DirectoryBase == incoming.Node.DirectoryBase && old.GeneratedDirectory == next.GeneratedDirectory {
 			retainPartialEdges(&previous, &incoming)
 		}
 		return previous
@@ -229,23 +241,16 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 		return incoming
 	}
 	if preferred := preferredExtraction(&previous, &incoming, order); preferred != nil {
+		if direct && preferred == &previous {
+			refreshDirectoryValidation(&previous.Node, &incoming.Node)
+		}
 		return *preferred
 	}
 	if direct && next.Source != "" && (old.Source == "" || old.Source == next.Source) {
 		if next.ObservedAt.Before(old.ObservedAt) {
 			return previous
 		}
-		if next.GeneratedDirectory && incoming.Node.Status == protocol.StatusOK {
-			return incoming
-		}
-		if gone(incoming.Node.Status) {
-			incoming.Node.Observation.Revision = max(next.Revision, old.Revision)
-			if next.Etag == "" {
-				incoming.Node.Observation.Etag = old.Etag
-			}
-			return incoming
-		}
-		if !old.Known() || (order == "equal" && (sameAdjacency(&previous, &incoming) || previous.Node.Status != incoming.Node.Status)) {
+		if acceptDirect(&previous, &incoming, order) {
 			return incoming
 		}
 	}
@@ -259,6 +264,24 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 	previous.Node.Observation.Problem = "revision-conflict"
 	previous.Node.Observation.AttemptedAt = next.AttemptedAt
 	return previous
+}
+
+func acceptDirect(previous, incoming *sourceRecord, order string) bool {
+	old, next := &previous.Node.Observation, &incoming.Node.Observation
+	if next.GeneratedDirectory && incoming.Node.Status == protocol.StatusOK {
+		return true
+	}
+	if gone(incoming.Node.Status) {
+		if previous.index != nil {
+			old = &previous.index.Observation
+		}
+		next.Revision = max(next.Revision, old.Revision)
+		if next.Etag == "" {
+			next.Etag = old.Etag
+		}
+		return true
+	}
+	return !old.Known() || order == "equal" && (sameAdjacency(previous, incoming) || previous.Node.Status != incoming.Node.Status)
 }
 
 func retainPartialEdges(previous, incoming *sourceRecord) {
@@ -280,6 +303,27 @@ func differentBases(a, b *StoredNode) bool {
 	return a.DirectoryBase != b.DirectoryBase && a.Status == protocol.StatusOK && b.Status == protocol.StatusOK &&
 		a.Observation.View == graph.ViewDocument && b.Observation.View == graph.ViewDocument &&
 		a.Observation.Known() && b.Observation.Known()
+}
+
+func refreshDirectoryValidation(current, incoming *StoredNode) bool {
+	if !current.DirectoryBase || !differentBases(current, incoming) || graph.CompareRevision(&current.Observation, &incoming.Observation) != "equal" {
+		return false
+	}
+	now := time.Now()
+	old, next := &current.Observation, &incoming.Observation
+	updated := false
+	if next.ObservedAt.After(old.ObservedAt) && !next.ObservedAt.After(now) {
+		old.ObservedAt = next.ObservedAt
+		updated = true
+	}
+	if next.AttemptedAt.After(old.AttemptedAt) && !next.AttemptedAt.After(now) {
+		if old.Problem == "incomplete" && next.Problem == "" {
+			old.Problem = ""
+		}
+		old.AttemptedAt = next.AttemptedAt
+		updated = true
+	}
+	return updated
 }
 
 func preferredExtraction(a, b *sourceRecord, order string) *sourceRecord {
@@ -355,6 +399,13 @@ func selectSource(key string, local map[string]sourceRecord, owners map[string]m
 	return chosen, true
 }
 
+func newerUnversionedRead(current, seed *StoredNode) bool {
+	old, next := &current.Observation, &seed.Observation
+	verified := old.GeneratedDirectory && current.Status == protocol.StatusOK || gone(current.Status)
+	return verified && !current.Seeded && seed.Seeded && old.Revision == 0 && old.Source != "" &&
+		old.Source == next.Source && old.ObservedAt.After(next.ObservedAt)
+}
+
 func chooseSource(incumbent, candidate sourceRecord) sourceRecord { //nolint:gocritic // selection annotates only the returned copy
 	if !completeRecord(&incumbent) && completeRecord(&candidate) {
 		return candidate
@@ -363,7 +414,11 @@ func chooseSource(incumbent, candidate sourceRecord) sourceRecord { //nolint:goc
 		return incumbent
 	}
 	old, next := incumbent.Node.Observation, candidate.Node.Observation
+	if newerUnversionedRead(&incumbent.Node, &candidate.Node) || candidate.indexProblem(&incumbent) != "" {
+		return incumbent
+	}
 	if !old.Known() && next.Known() && (old.Source == "" || old.Source == next.Source) {
+		candidate.restoreIndexBase(incumbent.index)
 		return candidate
 	}
 	if !incumbent.Node.Seeded && old.Known() && next.Revision == 0 && (next.Source == "" || next.Source == old.Source) {

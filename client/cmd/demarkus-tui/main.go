@@ -201,12 +201,13 @@ func (m *model) restoreHistory() {
 }
 
 func (m *model) showDocument(entry *historyEntry) {
+	base, err := links.ResolutionBase(strings.TrimPrefix(entry.url, listPrefix), entry.metadata, entry.kind == knowledge.Directory)
+	if err != nil {
+		m.fetchFailed(err)
+		return
+	}
 	m.currentURL = entry.url
 	m.kind = entry.kind
-	base := links.DocumentBase(entry.url, entry.metadata)
-	if entry.kind == knowledge.Directory {
-		base = links.DirectoryBase(entry.url)
-	}
 	m.status = entry.status
 	m.metadata = entry.metadata
 	m.rawBody = entry.rawBody
@@ -356,8 +357,12 @@ func initialModel(initialURL string, source browserSource, styleName string, ext
 
 func (m *model) loadStores(bookmarkPath, graphPath string) {
 	var bookmarkErr, graphErr error
-	m.bookmarkStore, bookmarkErr = bookmarks.Load(bookmarkPath)
-	m.graphStore, graphErr = graphstore.Load(graphPath)
+	if m.bookmarkStore == nil {
+		m.bookmarkStore, bookmarkErr = bookmarks.Load(bookmarkPath)
+	}
+	if m.graphStore == nil {
+		m.graphStore, graphErr = graphstore.Load(graphPath)
+	}
 	var problems []string
 	if bookmarkErr != nil {
 		problems = append(problems, "Failed to load bookmarks: "+bookmarkErr.Error())
@@ -366,6 +371,30 @@ func (m *model) loadStores(bookmarkPath, graphPath string) {
 		problems = append(problems, "Failed to load graph store: "+graphErr.Error())
 	}
 	m.bookmarkMsg = strings.Join(problems, " | ")
+}
+
+func (m *model) retryStores(login string) tea.Cmd {
+	if m.graphStore != nil && m.bookmarkStore != nil {
+		return nil
+	}
+	switch {
+	case m.system == nil && m.client != nil:
+		m.loadStores(bookmarks.DefaultPath(), graphstore.DefaultPath())
+	case m.system != nil && login != "":
+		m.loginID = login
+		files, err := knowledge.Files(m.system.Origin(), login)
+		if err != nil {
+			m.bookmarkMsg = "Failed to open browser files: " + err.Error()
+		} else {
+			m.loadStores(files.Bookmarks, files.Graph)
+		}
+	default:
+		return nil
+	}
+	if m.bookmarkMsg != "" {
+		return m.clearNoticeLater()
+	}
+	return nil
 }
 
 func (m model) Init() tea.Cmd {
@@ -699,19 +728,7 @@ func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 		m.fetchFailed(msg.err)
 		return m, nil
 	}
-	var notice tea.Cmd
-	if m.system != nil && m.graphStore == nil && m.bookmarkStore == nil && msg.loginID != "" {
-		m.loginID = msg.loginID
-		files, err := knowledge.Files(m.system.Origin(), m.loginID)
-		if err != nil {
-			m.bookmarkMsg = "Failed to open browser files: " + err.Error()
-		} else {
-			m.loadStores(files.Bookmarks, files.Graph)
-		}
-		if m.bookmarkMsg != "" {
-			notice = m.clearNoticeLater()
-		}
-	}
+	notice := m.retryStores(msg.loginID)
 	m.fromCache = msg.result.FromCache
 	var graphSave tea.Cmd
 	if msg.graphURL != "" && m.graphStore != nil && m.graphStore.ObserveDocument(msg.graphURL, graph.FetchResult{
@@ -728,6 +745,9 @@ func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 
 	entry := historyEntry{url: msg.url, scope: msg.scope, rawBody: msg.result.Response.Body, status: msg.result.Response.Status, metadata: msg.result.Response.Metadata, kind: msg.kind}
 	m.showDocument(&entry)
+	if m.err != nil {
+		return m, tea.Batch(graphSave, notice)
+	}
 	m.history, m.histIdx = pushHistory(m.history, m.histIdx, entry)
 	m.remember(msg.url)
 
@@ -1417,11 +1437,18 @@ func detectStyle() string {
 	return "light"
 }
 
+func startupSystem(explicit *string, restore bool) *string {
+	if explicit != nil || restore {
+		return explicit
+	}
+	if selected := os.Getenv(knowledge.SystemEnv); selected != "" {
+		return &selected
+	}
+	return nil
+}
+
 func main() {
 	var broker *string
-	if defaultSystem := os.Getenv(knowledge.SystemEnv); defaultSystem != "" {
-		broker = &defaultSystem
-	}
 	restore := flag.Bool("restore", false, "restore explicitly saved tabs for this login or direct browsing")
 	home := flag.Bool("home", false, "start at home, ignoring the default Knowledge system")
 	flag.Func("knowledge", "Knowledge slug or HTTPS broker (env: DEMARKUS_KNOWLEDGE_SYSTEM)", func(raw string) error {
@@ -1462,7 +1489,7 @@ func main() {
 		os.Exit(2)
 	}
 	d := destination{address: flag.Arg(0), restore: *restore}
-	if broker != nil && !*home {
+	if broker := startupSystem(broker, *restore); broker != nil && !*home {
 		if *insecure {
 			fmt.Fprintln(os.Stderr, "-insecure cannot be used with Knowledge")
 			os.Exit(2)

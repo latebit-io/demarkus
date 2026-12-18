@@ -69,12 +69,12 @@ type graphListItem struct {
 // maxCrawlNodes caps the number of documents crawled to prevent runaway graphs.
 const maxCrawlNodes = 200
 
-func (m model) graphFetch() graphstore.FetchFunc {
-	if m.system != nil {
-		return knowledge.GraphFetch(m.system, m.loginID)
+func (r terminalReader) graphFetch() graphstore.FetchFunc {
+	if r.system != nil {
+		return knowledge.GraphFetch(r.system, r.loginID)
 	}
-	credentials := directCredentials{origin: m.authOrigin, accounts: m.accounts, store: tokens.LoadDefault()}
-	return knowledge.Direct{Client: m.fetcher, Credentials: credentials}.GraphFetch()
+	r.credentials.store = tokens.LoadDefault()
+	return knowledge.Direct{Client: r.direct, Credentials: r.credentials}.GraphFetch()
 }
 
 func previewGraph(store *graphstore.Store, root string) *graph.Graph {
@@ -97,12 +97,13 @@ func previewGraph(store *graphstore.Store, root string) *graph.Graph {
 }
 
 func (m model) startCrawl(ctx context.Context, url string) tea.Cmd {
-	seq, gs, read := m.crawlSeq, m.graphStore, m.graphFetch()
+	seq, gs, reader := m.crawlSeq, m.graphStore, m.reader()
 	opts := graphstore.CrawlOptions{MaxDepth: 10, MaxNodes: maxCrawlNodes, Workers: 5}
 	if m.system != nil {
 		opts.Workers = 1
 	}
 	return func() tea.Msg {
+		read := reader.graphFetch()
 		g, err := gs.CrawlAndPersist(ctx, url, read, opts)
 		if gs != nil && ctx.Err() == nil {
 			if sources := gs.Backlinks(url); len(sources) > 0 {
@@ -155,13 +156,13 @@ func (m model) handleRelationsToggle() (tea.Model, tea.Cmd) {
 func (m model) startRelationRefresh(ctx context.Context, url string) tea.Cmd {
 	seq := m.crawlSeq
 	store := m.graphStore
-	read := m.graphFetch()
+	reader := m.reader()
 	return func() tea.Msg {
 		urls := store.Backlinks(url)
 		if len(urls) == 0 {
 			return relationRefreshResult{url: url, seq: seq}
 		}
-		result, err := store.Revalidate(ctx, urls, read)
+		result, err := store.Revalidate(ctx, urls, reader.graphFetch())
 		return relationRefreshResult{url: url, summary: graphstore.ValidationSummary(result, err), seq: seq}
 	}
 }
@@ -170,8 +171,6 @@ func saveGraphStore(store *graphstore.Store, generation uint64) tea.Cmd {
 	return func() tea.Msg { return graphSaveResult{store: store, err: store.Save(), generation: generation} }
 }
 
-// flattenGraph builds a display list from the graph using BFS from rootURL.
-// The root appears first, followed by its neighbors, then their neighbors, etc.
 func flattenGraph(g *graph.Graph, rootURL string) []graphListItem {
 	if g == nil {
 		return nil
@@ -181,7 +180,7 @@ func flattenGraph(g *graph.Graph, rootURL string) []graphListItem {
 		return nil
 	}
 
-	inDegrees := g.InDegrees()
+	outgoing, inDegrees := g.Adjacency()
 
 	var items []graphListItem
 	visited := map[string]bool{rootURL: true}
@@ -209,10 +208,10 @@ func flattenGraph(g *graph.Graph, rootURL string) []graphListItem {
 			observation: &n.Observation,
 		})
 
-		for _, neighbor := range g.Neighbors(url) {
-			if !visited[neighbor.URL] {
-				visited[neighbor.URL] = true
-				queue = append(queue, neighbor.URL)
+		for _, neighbor := range outgoing[url] {
+			if !visited[neighbor] {
+				visited[neighbor] = true
+				queue = append(queue, neighbor)
 			}
 		}
 	}

@@ -81,21 +81,31 @@ func (r terminalReader) revisions(raw string) (query.Source, fetch.VersionsReque
 	return src, req, nil
 }
 
-func (m model) directoryRequest() pageRequest {
-	base := links.DocumentBase(strings.TrimPrefix(m.currentURL, listPrefix), m.metadata)
+func (m model) directoryRequest() (pageRequest, error) {
+	base, err := links.DocumentBase(strings.TrimPrefix(m.currentURL, listPrefix), m.metadata)
+	if err != nil {
+		return pageRequest{}, err
+	}
 	parent := links.Resolve(base, ".")
 	req := pageRequest{address: listPrefix + parent}
 	if m.kind != knowledge.Document || m.directoryPage() {
-		req.address = listPrefix + links.DirectoryBase(base)
+		dir, err := links.DirectoryBase(base)
+		if err != nil {
+			return pageRequest{}, err
+		}
+		req.address = listPrefix + dir
 	}
 	if m.kind == knowledge.Unresolved {
 		req.parent = parent
 	}
-	return req
+	return req, nil
 }
 
 func (r terminalReader) load(ctx context.Context, nav pageRequest) fetchResult {
-	req := knowledgeRequest(nav.address, nav.cursor)
+	req, err := knowledgeRequest(nav.address, nav.cursor)
+	if err != nil {
+		return fetchResult{err: err, loginID: r.loginID, url: nav.address}
+	}
 	req.LoginID = r.loginID
 	page := fetchPage(ctx, r, req, nav.address)
 	if nav.parent != "" && page.result.Response.Status == protocol.StatusNotFound {

@@ -79,3 +79,118 @@ func (s *Store) loadEvidence(doc *document) {
 		}
 	}
 }
+
+type indexEvidence struct {
+	DirectoryBase bool              `json:"directory_base,omitempty"`
+	Observation   graph.Observation `json:"observation,omitzero"`
+	Edges         []StoredEdge      `json:"edges,omitempty"`
+}
+
+func (r *sourceRecord) indexProblem(directory *sourceRecord) string {
+	index := directory.index
+	if index == nil || r.Node.Status != "ok" || r.Node.Observation.GeneratedDirectory {
+		return ""
+	}
+	switch graph.CompareRevision(&r.Node.Observation, &index.Observation) {
+	case "older":
+		return "revision-regression"
+	case "newer":
+		return ""
+	case "equal":
+		if r.Node.DirectoryBase != index.DirectoryBase || r.Node.Observation.View != index.Observation.View || slices.Equal(r.Edges, index.Edges) {
+			return ""
+		}
+	}
+	return "revision-conflict"
+}
+
+func (r *sourceRecord) replaces(other *sourceRecord) bool {
+	if r.indexProblem(other) != "" {
+		return false
+	}
+	if other.indexProblem(r) != "" {
+		return true
+	}
+	return readLater(&r.Node, &other.Node)
+}
+
+func (r *sourceRecord) retainEvidence(other *sourceRecord) bool {
+	if r.Node.Observation.GeneratedDirectory {
+		return r.retainIndex(other)
+	}
+	if r.restoreIndexBase(other.index) {
+		return true
+	}
+	return refreshDirectoryValidation(&r.Node, &other.Node)
+}
+
+func (r *sourceRecord) restoreIndexBase(index *indexEvidence) bool {
+	if index == nil || !index.DirectoryBase || r.Node.DirectoryBase || r.Node.Status != "ok" ||
+		r.Node.Observation.View != index.Observation.View || graph.CompareRevision(&r.Node.Observation, &index.Observation) != "equal" {
+		return false
+	}
+	r.Node.DirectoryBase, r.Edges = true, index.Edges
+	return true
+}
+
+func (r *sourceRecord) retainIndex(other *sourceRecord) bool {
+	if !r.Node.Observation.GeneratedDirectory || !completeRecord(r) || other.Node.Seeded {
+		return false
+	}
+	index := other.index
+	if other.Node.Status == "ok" && other.Node.Observation.Known() {
+		index = &indexEvidence{DirectoryBase: other.Node.DirectoryBase, Observation: other.Node.Observation, Edges: other.Edges}
+	}
+	if index == nil || index.Observation.Source != r.Node.Observation.Source {
+		return false
+	}
+	if !index.supersedes(r.index) {
+		return false
+	}
+	r.index = index
+	return true
+}
+
+func (index *indexEvidence) supersedes(previous *indexEvidence) bool {
+	if previous == nil {
+		return true
+	}
+	switch graph.CompareRevision(&index.Observation, &previous.Observation) {
+	case "newer":
+		return true
+	case "equal":
+		return index.DirectoryBase && !previous.DirectoryBase && index.Observation.View == graph.ViewDocument && previous.Observation.View == graph.ViewDocument
+	}
+	return false
+}
+
+func (s *Store) loadDirectories(doc *document) {
+	for key := range doc.GeneratedDirectories {
+		index := doc.GeneratedDirectories[key]
+		local, ok := s.localSources[key]
+		o := &local.Node.Observation
+		if !ok || local.Node.Status != "ok" || !o.Complete || o.Revision != 0 || o.View != graph.ViewDocument || o.Source == "" {
+			continue
+		}
+		o.GeneratedDirectory = true
+		if index.Observation.Known() && index.Observation.Source == o.Source {
+			local.index = &index
+		}
+		s.localSources[key] = local
+		if selected := s.nodes[key]; selected != nil && !selected.Seeded {
+			selected.Observation.GeneratedDirectory = true
+		}
+	}
+}
+
+// LastIndexEdges returns authored evidence behind a generated directory.
+func (s *Store) LastIndexEdges(raw string) (graph.Observation, []StoredEdge) {
+	key := links.CanonicalURL(raw)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	index := s.localSources[key].index
+	if index == nil {
+		return graph.Observation{}, nil
+	}
+	return index.Observation, slices.Clone(index.Edges)
+}

@@ -42,13 +42,26 @@ func DocumentPath(raw string, meta map[string]string) string {
 }
 
 // DocumentBase resolves relative links from the original document.
-func DocumentBase(raw string, meta map[string]string) string {
-	if meta["current-version"] != "" {
-		if u, err := url.Parse(raw); err == nil {
-			u.Path = DocumentPath(u.Path, meta)
-			u.RawPath, u.RawFragment, u.Fragment = "", "", ""
-			return u.String()
-		}
+func DocumentBase(raw string, meta map[string]string) (string, error) {
+	if meta["current-version"] == "" {
+		return raw, nil
 	}
-	return raw
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if _, err := ScopePath(u.Path); err != nil {
+		return "", err
+	}
+	u.Path = DocumentPath(u.Path, meta)
+	u.RawPath, u.RawFragment, u.Fragment = "", "", ""
+	return u.String(), nil
+}
+
+// ResolutionBase selects the base for relative links.
+func ResolutionBase(raw string, meta map[string]string, directory bool) (string, error) {
+	if directory {
+		return DirectoryBase(raw)
+	}
+	return DocumentBase(raw, meta)
 }

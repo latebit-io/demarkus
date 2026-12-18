@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/latebit-io/demarkus/client/internal/bookmarks"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -30,6 +32,7 @@ func TestKnowledgeReadExitCodes(t *testing.T) {
 		code        int
 		out, stderr string
 	}{
+		{"bookmark-readd", 0, "", "Bookmarked: [Home]"},
 		{"graph-uppercase", 0, "[ok] Home", ""},
 		{"graph-unreachable", 1, "", "gateway offline"},
 		{"graph-refused", 1, "", "world unavailable"},
@@ -66,6 +69,7 @@ func TestKnowledgeReadExitCodes(t *testing.T) {
 
 func runKnowledgeRead(t *testing.T, scenario string) {
 	t.Helper()
+	duringTitle := make(chan *bookmarks.Store, 1)
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var call struct {
 			ID     any
@@ -87,6 +91,12 @@ func runKnowledgeRead(t *testing.T, scenario string) {
 			}
 			text := "status: ok\nversion: 3\n\n# Home"
 			switch scenario {
+			case "bookmark-readd":
+				if store, ok := <-duringTitle; ok {
+					if err := store.Remove(target); err != nil {
+						t.Error(err)
+					}
+				}
 			case "graph-unreachable":
 				http.Error(w, "gateway offline\x1b[2J", http.StatusBadGateway)
 				return
@@ -119,6 +129,37 @@ func runKnowledgeRead(t *testing.T, scenario string) {
 	defer func() { http.DefaultTransport = old }()
 	t.Setenv("DEMARKUS_KNOWLEDGE_URL", ts.URL)
 	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "test")
+	if scenario == "bookmark-readd" {
+		flags := flag.NewFlagSet("bookmark", flag.ContinueOnError)
+		broker := knowledgeFlag(flags)
+		if err := flags.Parse([]string{"-knowledge", ts.URL}); err != nil {
+			t.Fatal(err)
+		}
+		profile, err := broker.profile()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := profile.close(); err != nil {
+			t.Fatal(err)
+		}
+		path := profile.files.Bookmarks
+		store, err := bookmarks.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const raw = "mark://team/"
+		if err := store.Add(raw, "old title"); err != nil {
+			t.Fatal(err)
+		}
+		duringTitle <- store
+		close(duringTitle)
+		bookmarkMain(t.Context(), []string{"add", "-knowledge", ts.URL, raw})
+		current, err := bookmarks.Load(path)
+		if err != nil || !current.Has(raw) {
+			t.Fatalf("bookmark missing: %v", err)
+		}
+		return
+	}
 	if strings.HasPrefix(scenario, "info-") {
 		args := []string{"-knowledge", ts.URL, "mark://team/"}
 		if scenario == "info-json-missing" {

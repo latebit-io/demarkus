@@ -2,12 +2,17 @@ package graphstore
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"github.com/latebit-io/demarkus/protocol/memtest"
 )
 
 const aliasURL = "mark://team/fixture"
@@ -120,4 +125,264 @@ func TestDirectoryBaseSupersedesLegacySeed(t *testing.T) {
 	s.ReplaceSeed("team", nodes, edges)
 	s.ObserveDocument(aliasURL, aliasRead(true))
 	checkAliasEdges(t, s)
+}
+
+func TestDirectoryValidationKeepsHighestRevision(t *testing.T) {
+	for _, seen := range []int{0, 5} {
+		s := New()
+		s.ObserveDocument(aliasURL, aliasRead(true))
+		previous := s.localSources[aliasURL]
+		old := time.Now().Add(-2 * graph.FreshnessWindow)
+		previous.Node.Observation.ObservedAt = old
+		previous.Node.Observation.AttemptedAt = old
+		previous.Node.Observation.HighestRevision = seen
+		s.localSources[aliasURL] = previous
+		s.rebuildSeedsLocked()
+		s.ObserveDocument(aliasURL, aliasRead(false))
+		node := s.GetNode(aliasURL)
+		o := node.Observation
+		if !node.DirectoryBase || !o.ObservedAt.After(old) || !o.AttemptedAt.After(old) || o.HighestRevision != seen || (o.Freshness() == "fresh") != (seen == 0) {
+			t.Fatalf("validation lost evidence: %+v", node)
+		}
+	}
+}
+
+func generatedListing() graph.FetchResult {
+	return graph.FetchResult{Directory: true, Status: "ok", Metadata: map[string]string{"entries": "1"}, Body: "# Directory\n\n[Child](child.md)"}
+}
+
+func TestGeneratedDirectoryKeepsSeparateIndexEvidence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	s := loadAt(t, path)
+	s.ObserveDocument(aliasURL, aliasRead(true))
+	s.ObserveDocument(aliasURL, generatedListing())
+	check := func(s *Store) {
+		t.Helper()
+		if len(s.Backlinks(aliasURL+"/journal/")) != 0 || len(s.Backlinks(aliasURL+"/child.md")) != 1 {
+			t.Fatal("directory contains obsolete links")
+		}
+		obs, edges := s.LastIndexEdges(aliasURL)
+		if obs.Revision != 3 || obs.Etag != "stable" || len(edges) != 2 || !slices.ContainsFunc(edges, func(e StoredEdge) bool { return e.To == aliasURL+"/journal/" }) {
+			t.Fatalf("authored evidence missing: %+v %+v", obs, edges)
+		}
+		edges[0].To = "mutated"
+		_, again := s.LastIndexEdges(aliasURL)
+		if again[0].To == "mutated" {
+			t.Fatal("caller mutated index evidence")
+		}
+	}
+	check(s)
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	s = loadAt(t, path)
+	check(s)
+	s.ObserveDocument(aliasURL, generatedListing())
+	check(s)
+	older := aliasRead(true)
+	older.Metadata["version"] = "2"
+	s.ObserveDocument(aliasURL, older)
+	check(s)
+	restored := aliasRead(true)
+	restored.Metadata["version"] = "4"
+	s.ObserveDocument(aliasURL, restored)
+	if obs, edges := s.LastIndexEdges(aliasURL); obs.Known() || len(edges) != 0 {
+		t.Fatal("restored index retained shadow data")
+	}
+	checkAliasEdges(t, s)
+}
+
+func TestNewerGeneratedDirectoryBeatsStaleSeedAcrossReload(t *testing.T) {
+	seed := New()
+	seed.ObserveDocument(aliasURL, aliasRead(true))
+	nodes, edges := seed.Snapshot()
+	path := filepath.Join(t.TempDir(), "graph.json")
+	s := loadAt(t, path)
+	s.ReplaceSeed("team", nodes, edges)
+	read := func(context.Context, links.Target) (graph.FetchResult, error) { return generatedListing(), nil }
+	if _, err := s.CrawlAndPersist(t.Context(), aliasURL, read, CrawlOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(s *Store) {
+		t.Helper()
+		node := s.GetNode(aliasURL)
+		if node == nil || !node.Observation.GeneratedDirectory || node.Seeded || node.Observation.Problem != "" || len(s.Backlinks(aliasURL+"/journal/")) != 0 || len(s.Backlinks(aliasURL+"/child.md")) != 1 {
+			t.Fatalf("stale seed replaced directory: %+v", node)
+		}
+	}
+	check(s)
+	s = loadAt(t, path)
+	check(s)
+	s.ReplaceSeed("team", nodes, edges)
+	check(s)
+	nodes[0].Observation.ObservedAt = time.Now().UTC()
+	nodes[0].Observation.AttemptedAt = nodes[0].Observation.ObservedAt
+	nodes[0].Observation.Revision++
+	s.ReplaceSeed("team", nodes, edges)
+	if !s.GetNode(aliasURL).Seeded {
+		t.Fatal("ignored newer seed")
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	s = loadAt(t, path)
+	s.ReplaceSeed("team", nil, nil)
+	check(s)
+}
+
+func TestDirectoryEvidenceTracksOnlyCurrentListings(t *testing.T) {
+	s := New()
+	cycle := func(version int) {
+		for i := range 64 {
+			url := fmt.Sprintf("mark://team/manual/%d/", i)
+			authored := aliasRead(true)
+			authored.Metadata["version"] = fmt.Sprint(version)
+			authored.Body = fmt.Sprintf("[%s](guide-%d.md)\n", strings.Repeat("title", 120), version)
+			s.ObserveDocument(url, authored)
+			s.ObserveDocument(url, generatedListing())
+		}
+	}
+	cycle(1)
+	growth := memtest.Retained(func() {
+		for v := 2; v <= 25; v++ {
+			cycle(v)
+		}
+	})
+	runtime.KeepAlive(s)
+	if growth > 256<<10 {
+		t.Fatalf("obsolete index evidence retained %d bytes", growth)
+	}
+}
+
+func TestIndependentWritersKeepDirectoryAndLastIndex(t *testing.T) {
+	for _, order := range []string{"index-first", "listing-first", "legacy-base"} {
+		t.Run(order, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "graph.json")
+			first, second := loadAt(t, path), loadAt(t, path)
+			if order == "legacy-base" {
+				second.ObserveDocument(aliasURL, aliasRead(false))
+			}
+			first.ObserveDocument(aliasURL, aliasRead(true))
+			second.ObserveDocument(aliasURL, generatedListing())
+			if order == "listing-first" {
+				first, second = second, first
+			}
+			for _, writer := range []*Store{first, second} {
+				if err := writer.Save(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := loadAt(t, path)
+			obs, edges := got.LastIndexEdges(aliasURL)
+			if obs.Revision != 3 || len(edges) != 2 || len(got.Backlinks(aliasURL+"/child.md")) != 1 || len(got.Backlinks(aliasURL+"/journal/")) != 0 {
+				t.Fatalf("lost directory or revision: %+v %+v", obs, edges)
+			}
+			got.ObserveDocument(aliasURL, aliasRead(false))
+			checkAliasEdges(t, got)
+		})
+	}
+}
+
+func TestGeneratedDirectoryKeepsOnlyLocalIndexEvidence(t *testing.T) {
+	local := aliasRead(true)
+	local.Metadata["version"] = "2"
+	seed := New()
+	seed.ObserveDocument(aliasURL, aliasRead(true))
+	nodes, edges := seed.Snapshot()
+	s := New()
+	s.ObserveDocument(aliasURL, local)
+	s.ReplaceSeed("team", nodes, edges)
+	s.ObserveDocument(aliasURL, local)
+	s.ObserveDocument(aliasURL, generatedListing())
+	s.ReplaceSeed("team", nil, nil)
+	obs, saved := s.LastIndexEdges(aliasURL)
+	if obs.Revision != 2 || len(saved) != 2 {
+		t.Fatalf("seed replaced local evidence: %+v %+v", obs, saved)
+	}
+}
+
+func TestDirectoryValidationClearsOnlyTransientFailures(t *testing.T) {
+	s := New()
+	s.ObserveDocument(aliasURL, aliasRead(true))
+	s.ObserveDocument(aliasURL, graph.FetchResult{Status: "error"})
+	s.ObserveDocument(aliasURL, aliasRead(false))
+	checkAliasEdges(t, s)
+	changed := aliasRead(true)
+	changed.Body = "[Changed](changed.md)"
+	s.ObserveDocument(aliasURL, changed)
+	s.ObserveDocument(aliasURL, aliasRead(false))
+	if got := s.GetNode(aliasURL).Observation.Problem; got != "revision-conflict" {
+		t.Fatalf("validation hid revision conflict: %s", got)
+	}
+}
+
+func TestGeneratedDirectoryRejectsContradictoryIndex(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, etag, problem string
+	}{
+		{"older", "2", "stale", "revision-regression"},
+		{"missing", "", "unknown", "revision-conflict"},
+		{"conflict", "3", "different", "revision-conflict"},
+		{"changed links", "3", "stable", "revision-conflict"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New()
+			s.ObserveDocument(aliasURL, aliasRead(true))
+			s.ObserveDocument(aliasURL, generatedListing())
+			changed := aliasRead(true)
+			changed.Metadata["version"], changed.Metadata["etag"] = tc.version, tc.etag
+			changed.Body = "[Old](obsolete.md)"
+			seed := New()
+			seed.ObserveDocument(aliasURL, changed)
+			nodes, edges := seed.Snapshot()
+			s.ReplaceSeed("team", nodes, edges)
+			if len(s.Backlinks(aliasURL+"/child.md")) != 1 {
+				t.Fatal("conflicting seed replaced directory")
+			}
+			s.ReplaceSeed("team", nil, nil)
+			s.ObserveDocument(aliasURL, changed)
+			if node := s.GetNode(aliasURL); !node.Observation.GeneratedDirectory || node.Observation.Problem != tc.problem || len(s.Backlinks(aliasURL+"/obsolete.md")) != 0 {
+				t.Fatalf("contradictory read replaced directory: %+v", node)
+			}
+			s.ObserveDocument(aliasURL, aliasRead(true))
+			checkAliasEdges(t, s)
+		})
+	}
+}
+
+func TestGoneDirectorySuppressesStaleIndexSeed(t *testing.T) {
+	seed := New()
+	seed.ObserveDocument(aliasURL, aliasRead(true))
+	nodes, edges := seed.Snapshot()
+	for _, status := range []string{"not-found", "archived"} {
+		for _, local := range []bool{true, false} {
+			s := New()
+			if local {
+				s.ObserveDocument(aliasURL, aliasRead(true))
+			}
+			s.ReplaceSeed("team", nodes, edges)
+			s.ObserveDocument(aliasURL, generatedListing())
+			s.ObserveDocument(aliasURL, graph.FetchResult{Status: status})
+			node := s.GetNode(aliasURL)
+			if node.Status != status || node.Seeded || s.EdgeCount() != 0 {
+				t.Fatalf("stale seed replaced %s: %+v", status, node)
+			}
+			if local && (node.Observation.Revision != 3 || node.Observation.Etag != "stable") {
+				t.Fatal("lost authored revision on deletion")
+			}
+			if obs, _ := s.LastIndexEdges(aliasURL); obs.Known() {
+				t.Fatal("removed directory kept index evidence")
+			}
+		}
+	}
+}
+
+func TestRestoredIndexKeepsVerifiedBase(t *testing.T) {
+	for _, initial := range []bool{true, false} {
+		s := New()
+		s.ObserveDocument(aliasURL, aliasRead(initial))
+		s.ObserveDocument(aliasURL, generatedListing())
+		s.ObserveDocument(aliasURL, aliasRead(!initial))
+		checkAliasEdges(t, s)
+	}
 }

@@ -178,12 +178,16 @@ func (m model) cliCommand(raw string) string {
 	}
 	cmd := "DEMARKUS_KNOWLEDGE_SYSTEM= "
 	host := originHost(raw)
-	if m.authOrigin == "" || host != m.authOrigin || m.accounts[host].token != "" {
+	account := m.accounts[host]
+	if m.authOrigin == "" || host != m.authOrigin || account.token != "" {
 		cmd += "DEMARKUS_AUTH= "
 	}
 	cmd += "demarkus "
-	if m.insecure || m.accounts[originHost(raw)].insecure {
+	if m.insecure || account.insecure {
 		cmd += "-insecure "
+	}
+	if account.tokenFile != "" {
+		cmd += "-auth-file " + shellQuote(account.tokenFile) + " "
 	}
 	return cmd + shellQuote(raw)
 }

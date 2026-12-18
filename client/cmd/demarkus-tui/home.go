@@ -20,13 +20,13 @@ type homeModel struct {
 	chosen               *destination
 }
 
-func newHome() homeModel {
+func newHome(previous error) homeModel {
 	list, err := homeSources()
 	input := textinput.New()
 	input.Placeholder = "mark://host/path"
 	input.Prompt = " "
 	h := homeModel{items: list, address: input}
-	if err != nil {
+	if err := errors.Join(previous, err); err != nil {
 		h.warning = err.Error()
 	}
 	return h
@@ -103,6 +103,7 @@ func (h homeModel) View() tea.View {
 	w := max(1, h.width-4)
 	highlight := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14"))
 	muted := lipgloss.NewStyle().Faint(true)
+	warnings := strings.Split(h.warning, "\n")
 	lines := []string{"", highlight.Render("  Demarkus   /   Home"), ""}
 	switch {
 	case h.editing:
@@ -110,7 +111,7 @@ func (h homeModel) View() tea.View {
 	case len(h.items) == 0:
 		lines = append(lines, "  Press f to open a mark:// address.", "  Join a Knowledge system or a Soul to see it here.")
 	default:
-		count := max(1, (h.height-7)/2)
+		count := max(1, (h.height-6-len(warnings))/2)
 		start := max(0, min(len(h.items)-count, h.index-count/2))
 		for i := start; i < min(start+count, len(h.items)); i++ {
 			d := h.items[i]
@@ -130,7 +131,10 @@ func (h homeModel) View() tea.View {
 			lines = append(lines, "  "+name, muted.Render("    "+truncateCells(singleLine(addr), w)))
 		}
 	}
-	lines = append(lines, "", "  "+truncateCells(singleLine(h.warning), w))
+	lines = append(lines, "")
+	for _, warning := range warnings {
+		lines = append(lines, "  "+truncateCells(singleLine(warning), w))
+	}
 	hint := "↑↓ select   Enter open   f address   s restore Knowledge tabs   q quit"
 	if h.editing {
 		hint = "Enter open   Esc cancel"
@@ -149,13 +153,10 @@ type browserOptions struct {
 
 func (o browserOptions) launch(d destination) error {
 	home := d.system == "" && d.address == "" && !d.restore
-	warning := ""
+	var warning error
 	for {
 		if home {
-			menu := newHome()
-			if warning != "" {
-				menu.warning = warning
-			}
+			menu := newHome(warning)
 			result, err := tea.NewProgram(menu).Run()
 			if err != nil {
 				return err
@@ -168,13 +169,13 @@ func (o browserOptions) launch(d destination) error {
 		}
 		back, err := o.open(d)
 		if err != nil && home {
-			warning = err.Error()
+			warning = err
 			continue
 		}
 		if err != nil || !back {
 			return err
 		}
-		home, warning = true, ""
+		home, warning = true, nil
 	}
 }
 

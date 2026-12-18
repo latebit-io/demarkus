@@ -102,15 +102,20 @@ func (m model) panelAction(key string) (tea.Model, tea.Cmd) {
 		m.setPanel(p)
 		return m, nil
 	case "e":
-		dir := m.directoryRequest()
+		dir, err := m.directoryRequest()
+		if err != nil {
+			m.setPanel(panel{kind: filesPanel, note: err.Error()})
+			return m, nil
+		}
 		req = panelRequest{kind: filesPanel, target: strings.TrimPrefix(dir.address, listPrefix), parent: dir.parent}
 	case "R":
 		m.showRelated("")
 		return m, nil
 	case "v", "D":
-		raw := links.DocumentBase(m.currentURL, m.metadata)
-		if m.kind == knowledge.Directory {
-			raw = links.DirectoryBase(raw)
+		raw, err := links.ResolutionBase(m.currentURL, m.metadata, m.kind == knowledge.Directory)
+		if err != nil {
+			m.setPanel(panel{kind: versionsPanel, note: err.Error()})
+			return m, nil
 		}
 		req = panelRequest{kind: versionsPanel, target: raw, unresolved: m.kind == knowledge.Unresolved}
 		if v, err := strconv.Atoi(m.metadata["version"]); err == nil && v > 0 {

@@ -511,7 +511,14 @@ func TestCrawlLeavesGeneratedGraphDataOut(t *testing.T) {
 func TestHistoricalSourceKeepsIdentityAndResolvesFromDocument(t *testing.T) {
 	const raw = "mark://team/docs/notes%20one.md/v2"
 	resp := FetchResult{Body: "[Guide](guide.md)", Metadata: map[string]string{"version": "2", "current-version": "4", "rel-uses": "related.md"}}
-	edges := resp.Edges(raw).Edges
+	doc, err := resp.Resolve(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges := doc.Edges().Edges
+	if got := ExtractDocumentEdges(raw, resp.Body, resp.Metadata); !slices.Equal(got.Edges, edges) {
+		t.Fatalf("historical extraction disagrees: %+v", got)
+	}
 	if len(edges) != 2 || edges[0].To != "mark://team/docs/guide.md" || edges[1].To != "mark://team/docs/related.md" {
 		t.Fatalf("wrong targets: %+v", edges)
 	}
@@ -519,7 +526,11 @@ func TestHistoricalSourceKeepsIdentityAndResolvesFromDocument(t *testing.T) {
 		t.Fatal("lost historical source")
 	}
 	delete(resp.Metadata, "current-version")
-	if got := resp.Edges(raw).Edges[0].To; got != "mark://team/docs/notes%20one.md/guide.md" {
+	doc, err = resp.Resolve(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Edges().Edges[0].To; got != "mark://team/docs/notes%20one.md/guide.md" {
 		t.Fatal("rewrote an ordinary path")
 	}
 }
@@ -528,12 +539,47 @@ func TestDirectoryEdgesUseCanonicalDecodedScope(t *testing.T) {
 	r := FetchResult{Directory: true, Body: "[Guide](guide.md)", Metadata: map[string]string{"rel-uses": "notes.md"}}
 	for _, alias := range []string{"fixture/%2E/adr//", "fixture/adr%2F", "fixture%2Fadr/", "fixture%2fadr", "fixture/adr/"} {
 		raw := "mark://team/" + alias
-		got := r.Edges(raw).Edges
+		doc, err := r.Resolve(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := doc.Edges().Edges
 		if len(got) != 2 || got[0].From != raw || got[0].To != "mark://team/fixture/adr/guide.md" || got[1].From != raw || got[1].To != "mark://team/fixture/adr/notes.md" {
 			t.Errorf("edges for %s: %+v", raw, got)
 		}
-		if r.Node(raw).DirectoryBase != (alias != "fixture/adr/") {
+		if doc.Node().DirectoryBase != (alias != "fixture/adr/") {
 			t.Errorf("incorrect extraction identity for %s", raw)
 		}
+	}
+}
+
+func TestDirectoryRelationRejectsAliasAndSource(t *testing.T) {
+	result := FetchResult{Directory: true, Metadata: map[string]string{"rel-uses": "mark://TEAM:6309/fixture#top, mark://team/fixture/, guide.md"}}
+	doc, err := result.Resolve("mark://team/fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Edges()
+	if len(got.Edges) != 1 || got.Edges[0].To != "mark://team/fixture/guide.md" || len(got.RejectedRels) != 2 {
+		t.Fatalf("unexpected relations: %+v", got)
+	}
+	for _, rejected := range got.RejectedRels {
+		if rejected.Reason != "self reference" {
+			t.Fatalf("unexpected rejection: %+v", rejected)
+		}
+	}
+}
+
+func TestCrawlReportsInvalidDirectoryBase(t *testing.T) {
+	const raw = "mark://team/../private/"
+	f := newMockFetcher()
+	f.pages["team:6309/../private/"] = FetchResult{Status: "ok", Directory: true, Body: "[Link](file.md)"}
+	g, err := Crawl(t.Context(), raw, f, CrawlOptions{})
+	if !errors.Is(err, ErrIncomplete) || g == nil || g.EdgeCount() != 0 {
+		t.Fatalf("invalid base was crawled: %v %v", g, err)
+	}
+	node := g.GetNode(raw)
+	if node == nil || node.Status != "error" || node.Observation.Complete || node.Error == "" {
+		t.Fatalf("missing address error: %+v", node)
 	}
 }

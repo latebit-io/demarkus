@@ -197,7 +197,11 @@ func (r terminalReader) history(ctx context.Context, pr panelRequest) (panel, er
 }
 
 func (m model) related(cursor string) (panel, error) {
-	root := links.CanonicalURL(links.DocumentBase(m.currentURL, m.metadata))
+	base, err := links.DocumentBase(m.currentURL, m.metadata)
+	if err != nil {
+		return panel{}, err
+	}
+	root := links.CanonicalURL(base)
 	page, err := graphNeighborhoodList(m.graphStore, root, graphstore.NeighborhoodOptions{
 		Direction: graphstore.NeighborhoodBoth, PageSize: graphNeighborhoodPageSize, Cursor: cursor,
 	})

@@ -128,3 +128,17 @@ func TestSectionAddresses(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidResolutionBasesFail(t *testing.T) {
+	meta := map[string]string{"current-version": "4", "version": "1"}
+	for _, raw := range []string{"mark://host/%zz/v1", "mark://host/%2e%2e/a/v1", "mark://host/a/../b/v1"} {
+		for _, directory := range []bool{false, true} {
+			if base, err := ResolutionBase(raw, meta, directory); err == nil || base != "" {
+				t.Errorf("resolved %q to %q, %v", raw, base, err)
+			}
+		}
+	}
+	if base, err := DirectoryBase("https://host/"); err == nil || base != "" {
+		t.Fatalf("accepted non-Mark directory %q", base)
+	}
+}

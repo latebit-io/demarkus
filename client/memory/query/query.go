@@ -78,8 +78,13 @@ type Changes struct {
 	Known   bool   `json:"known"`
 }
 
-func edges(raw string, resp protocol.Response) []Link {
-	extracted := graph.ExtractDocumentEdges(raw, resp.Body, resp.Metadata)
+func edges(raw string, resp protocol.Response) ([]Link, error) {
+	result := graph.FetchResult{Body: resp.Body, Metadata: resp.Metadata}
+	doc, err := result.Resolve(raw)
+	if err != nil {
+		return nil, err
+	}
+	extracted := doc.Edges()
 	seen := make(map[Link]bool, len(extracted.Edges))
 	out := make([]Link, 0, len(extracted.Edges))
 	for i := range extracted.Edges {
@@ -96,7 +101,7 @@ func edges(raw string, resp protocol.Response) []Link {
 		}
 		return strings.Compare(a.Rel, b.Rel)
 	})
-	return out
+	return out, nil
 }
 
 func difference(a, b []Link) []Link {
@@ -268,7 +273,10 @@ func (w *walk) document(ctx context.Context, path string) error {
 				fetchedURL = protocol.VersionPath(raw, rev.Version)
 			}
 		}
-		current := edges(fetchedURL, resp)
+		current, err := edges(fetchedURL, resp)
+		if err != nil {
+			return err
+		}
 		if emit {
 			row := Row{World: w.world, Path: path, URL: raw, Archived: archived, Pinned: base != path, Links: current, Revision: rev}
 			row.populate(resp, fallbackTitle)

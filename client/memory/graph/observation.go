@@ -31,10 +31,26 @@ type Observation struct {
 	Problem            string    `json:"problem,omitempty"`
 }
 
+// Document pairs a fetched source with its link resolution base.
+type Document struct {
+	result    *FetchResult
+	url, base string
+}
+
+// Resolve validates the base before extracting a fetched document.
+func (r *FetchResult) Resolve(raw string) (Document, error) {
+	source := links.CanonicalURL(raw)
+	base, err := links.ResolutionBase(source, r.Metadata, r.Directory)
+	if err != nil {
+		return Document{}, err
+	}
+	return Document{result: r, url: source, base: base}, nil
+}
+
 // Node records whether directory resolution changed the extraction base.
-func (r *FetchResult) Node(url string) *Node {
-	return &Node{URL: url, Status: r.Status, Observation: r.Observation(url),
-		DirectoryBase: r.Directory && links.DirectoryBase(url) != url}
+func (d Document) Node() *Node {
+	return &Node{URL: d.url, Status: d.result.Status, Observation: d.result.Observation(d.url),
+		DirectoryBase: d.result.Directory && d.base != d.url}
 }
 
 // Observation distinguishes verified directory listings from unversioned documents.

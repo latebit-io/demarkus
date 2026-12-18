@@ -156,7 +156,7 @@ func TestHomeAndRestoreUseOnlyMatchingAccounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := newHome()
+	h := newHome(nil)
 	if len(h.items) != 4 || h.warning != "" || !h.items[0].local || h.items[3].system != "https://gateway.example" {
 		t.Fatal(h.items, h.warning)
 	}
@@ -172,6 +172,16 @@ func TestHomeAndRestoreUseOnlyMatchingAccounts(t *testing.T) {
 	c := directCredentials{accounts: accounts}
 	if c.Token("localhost:6310") != "private" || c.Token("other:7001") != "other-private" || c.Token("host:6309") != "" || c.Token("localhost:6311") != "" {
 		t.Fatal("wrong token scope")
+	}
+	m := model{accounts: accounts}
+	for host, file := range map[string]string{"localhost:6310": "plugin-memory.token", "other:7001": "soul-remote.token"} {
+		cmd := m.cliCommand("mark://" + host + "/doc")
+		if !strings.Contains(cmd, "-auth-file "+shellQuote(filepath.Join(dir, file))) || strings.Contains(cmd, "private") {
+			t.Fatal("copied command has wrong credentials")
+		}
+	}
+	if strings.Contains(m.cliCommand("mark://other:7002/doc"), "-auth-file") {
+		t.Fatal("copied Soul credentials to another port")
 	}
 	opts := accounts.options(false)
 	if opts.Insecure || len(opts.Endpoints) != 1 || !opts.Endpoints["localhost:6310"].Insecure {
@@ -375,5 +385,125 @@ func TestSaveFailureFitsTerminalCells(t *testing.T) {
 		if lipgloss.Width(got) > width || strings.Contains(got, "\n") || width >= 40 && !strings.Contains(got, "🌈") {
 			t.Errorf("width %d: %q", width, got)
 		}
+	}
+}
+
+func TestHomeKeepsDiscoveryAndDestinationErrors(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := filepath.Join(os.Getenv("HOME"), ".demarkus")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "souls"), []byte("missing-fields\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHome(errors.New("could not open destination"))
+	h.width, h.height = 40, 12
+	view := h.View().Content
+	if !strings.Contains(view, "could not open destination") || !strings.Contains(view, "invalid joined Soul entry") {
+		t.Fatalf("missing warnings: %q", view)
+	}
+}
+
+func TestKnowledgeRetriesOnlyMissingStore(t *testing.T) {
+	for _, name := range []string{"graph", "bookmarks"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			g := &terminalGateway{login: "alice"}
+			files, err := knowledge.Files(g.Origin(), g.login)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := files.Graph
+			if name == "bookmarks" {
+				path = files.Bookmarks
+			}
+			if err := os.MkdirAll(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			m := initialModel("", browserSource{system: g}, "dark", nil)
+			m = terminalStep(t, m, m.initFetch(), false)
+			gs, bs := m.graphStore, m.bookmarkStore
+			if (gs == nil) != (name == "graph") || (bs == nil) != (name == "bookmarks") || !strings.Contains(m.bookmarkMsg, "Failed to load "+name) {
+				t.Fatalf("unexpected initial load: %v", m.bookmarkMsg)
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			m = terminalStep(t, m, m.startFetch("mark://team/")(), false)
+			if m.err != nil || m.graphStore == nil || m.bookmarkStore == nil || gs != nil && gs != m.graphStore || bs != nil && bs != m.bookmarkStore {
+				t.Fatalf("retry did not preserve healthy store: %v %s", m.err, m.bookmarkMsg)
+			}
+		})
+	}
+}
+
+func TestListingShortcutRestartsDirectory(t *testing.T) {
+	for _, name := range []string{"direct", "knowledge"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			var m model
+			if name == "knowledge" {
+				m = initialModel("mark://team/", browserSource{system: &terminalGateway{}}, "dark", nil)
+				m = terminalStep(t, m, m.initFetch(), false)
+			} else {
+				m = directModel(t, &fetchtest.Client{ListFn: func(_ context.Context, req fetch.ListRequest) (fetch.Result, error) {
+					if req.Cursor == "" {
+						return fetchtest.ListPage(req.Path, "second", "a.md"), nil
+					}
+					return fetchtest.ListPage(req.Path, "", "b.md"), nil
+				}})
+			}
+			for i, key := range "lnl" {
+				m = terminalStep(t, m, tea.KeyPressMsg{Code: key}, true)
+				want := []string{"a.md", "b.md", "a.md"}[i]
+				if m.err != nil || len(m.links) != 1 || !strings.HasSuffix(m.links[0], want) {
+					t.Fatalf("%c: %v %v", key, m.err, m.links)
+				}
+			}
+			for _, address := range []string{"worlds", "/search"} {
+				m.currentURL = address
+				if _, cmd, _ := m.knowledgeKey("l"); cmd != nil {
+					t.Fatalf("unexpected list on %s", address)
+				}
+			}
+		})
+	}
+}
+
+func TestRestoreOnlyUsesExplicitKnowledgeSystem(t *testing.T) {
+	t.Setenv(knowledge.SystemEnv, "default")
+	if startupSystem(nil, true) != nil {
+		t.Fatal("default system took over direct restore")
+	}
+	if got := startupSystem(nil, false); got == nil || *got != "default" {
+		t.Fatal("lost default system")
+	}
+	for _, explicit := range []string{"work", ""} {
+		if got := startupSystem(&explicit, true); got == nil || *got != explicit {
+			t.Fatal("ignored explicit selection")
+		}
+	}
+}
+
+func TestDirectBrowserRetriesFailedGraphStore(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	path := filepath.Join(os.Getenv("HOME"), ".mark", "graph.json")
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	client := fetch.NewClient(fetch.Options{})
+	defer client.Close()
+	m := initialModel("", browserSource{direct: client}, "dark", nil)
+	bs := m.bookmarkStore
+	if m.graphStore != nil || bs == nil || m.bookmarkMsg == "" {
+		t.Fatal("expected graph load failure")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	m = fetched(t, m, "mark://team/guide.md", "# Guide")
+	if m.graphStore == nil || m.bookmarkStore != bs {
+		t.Fatal("failed to recover graph store independently")
 	}
 }

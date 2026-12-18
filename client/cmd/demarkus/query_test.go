@@ -14,6 +14,7 @@ import (
 
 	"github.com/latebit-io/demarkus/client/fetchtest"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
+	"github.com/latebit-io/demarkus/client/memory/history"
 	"github.com/latebit-io/demarkus/client/memory/query"
 	"github.com/latebit-io/demarkus/protocol/render"
 )
@@ -69,7 +70,8 @@ func TestQueryFlagsAndShellRouting(t *testing.T) {
 }
 
 func TestRowWriterFormats(t *testing.T) {
-	row := &query.Row{World: "team", URL: "mark://team/a.md", Title: "First\nSecond\tcol", Version: 3, Modified: time.Unix(100, 0).UTC(), Changes: &query.Changes{Known: true, Added: []query.Link{{To: "mark://team/b.md"}}}}
+	revision := history.Revision{Version: 3, Modified: time.Unix(100, 0).UTC()}
+	row := &query.Row{World: "team", URL: "mark://team/a.md", Title: "First\nSecond\tcol", Revision: revision, Changes: &query.Changes{Known: true, Added: []query.Link{{To: "mark://team/b.md"}}}}
 	for _, format := range []string{"json", "jsonl", "tsv", "urls"} {
 		var buf bytes.Buffer
 		w := rowWriter{out: &buf, format: format}
@@ -194,7 +196,8 @@ func TestReadsCancellationWithIdleInput(t *testing.T) {
 
 func TestArchiveURLAndLinkActor(t *testing.T) {
 	const raw = "mark://team/gone.md/v1"
-	r := query.Row{URL: raw, Path: "/gone.md/v1", Version: 1, Archived: true, Pinned: true, Metadata: map[string]string{"version": "1", "current-version": "3"}, Agent: "tool", Links: []query.Link{{To: "mark://team/a.md"}}}
+	revision := history.Revision{Version: 1}
+	r := query.Row{URL: raw, Path: "/gone.md/v1", Revision: revision, Archived: true, Pinned: true, Metadata: map[string]string{"version": "1", "current-version": "3"}, Agent: "tool", Links: []query.Link{{To: "mark://team/a.md"}}}
 	for _, format := range []string{"urls", "jsonl", "tsv"} {
 		var out bytes.Buffer
 		w := rowWriter{out: &out, format: format, links: format != "urls"}
@@ -236,7 +239,8 @@ func TestStructuredListingCanonicalizesDecodedScope(t *testing.T) {
 func TestArchivedVersionNamedDocumentURL(t *testing.T) {
 	var out bytes.Buffer
 	w := rowWriter{out: &out, format: "urls"}
-	row := query.Row{URL: "mark://team/api/v2", Path: "/api/v2", Version: 2, Archived: true, Metadata: map[string]string{"version": "2", "current-version": "2"}}
+	revision := history.Revision{Version: 2}
+	row := query.Row{URL: "mark://team/api/v2", Path: "/api/v2", Revision: revision, Archived: true, Metadata: map[string]string{"version": "2", "current-version": "2"}}
 	if err := w.visit(&row); err != nil {
 		t.Fatal(err)
 	}

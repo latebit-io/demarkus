@@ -201,7 +201,7 @@ func TestDirectGraphSharesTheAuthoredIndexBase(t *testing.T) {
 		t.Fatalf("%q links %v", m.currentURL, m.links)
 	}
 	store := graphstore.New()
-	if _, err := store.CrawlAndPersist(t.Context(), raw, m.graphFetch(), graphstore.CrawlOptions{MaxDepth: 0}); err != nil {
+	if _, err := store.CrawlAndPersist(t.Context(), raw, m.reader().graphFetch(), graphstore.CrawlOptions{MaxDepth: 0}); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"related.md", "guide.md"} {

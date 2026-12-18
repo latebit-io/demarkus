@@ -164,6 +164,23 @@ func (g *Graph) InNeighbors(url string) []*Node {
 	return result
 }
 
+// Adjacency indexes outgoing targets and inbound counts for traversal.
+func (g *Graph) Adjacency() (outgoing map[string][]string, inbound map[string]int) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	outgoing = make(map[string][]string, len(g.nodes))
+	inbound = make(map[string]int, len(g.nodes))
+	for i := range g.edges {
+		edge := &g.edges[i]
+		if _, ok := g.nodes[edge.To]; ok {
+			outgoing[edge.From] = append(outgoing[edge.From], edge.To)
+			inbound[edge.To]++
+		}
+	}
+	return outgoing, inbound
+}
+
 // InDegrees returns a map of URL to inbound edge count for all nodes.
 // Single O(E) pass, more efficient than calling InNeighbors per node.
 func (g *Graph) InDegrees() map[string]int {

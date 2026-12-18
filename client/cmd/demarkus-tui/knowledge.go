@@ -42,8 +42,13 @@ func (m *model) knowledgeWarnings() string {
 func (m model) knowledgeKey(key string) (tea.Model, tea.Cmd, bool) {
 	switch key {
 	case "l":
-		if !m.loading && strings.HasPrefix(m.currentURL, "mark://") {
-			next, cmd := m.navigate(m.directoryRequest())
+		if !m.loading && strings.HasPrefix(strings.TrimPrefix(m.currentURL, listPrefix), "mark://") {
+			req, err := m.directoryRequest()
+			if err != nil {
+				m.fetchFailed(err)
+				return m, nil, true
+			}
+			next, cmd := m.navigate(req)
 			return next, cmd, true
 		}
 		return m, nil, true
@@ -124,7 +129,11 @@ func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request
 		return fetchResult{err: err, loginID: req.LoginID, url: raw}
 	}
 	if req.Action == "fetch" && result.Response.Status == protocol.StatusOK && knowledge.IncompleteDirectory(result.Response) {
-		req.Action, req.Target = "list", links.DirectoryBase(req.Target)
+		req.Target, err = links.DirectoryBase(req.Target)
+		if err != nil {
+			return fetchResult{err: err, loginID: req.LoginID, url: raw}
+		}
+		req.Action = "list"
 		result.Result, err = reader.Page(ctx, req)
 		if err != nil {
 			return fetchResult{err: err, loginID: req.LoginID, url: raw}
@@ -143,18 +152,22 @@ func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request
 	return page
 }
 
-func knowledgeRequest(raw, cursor string) knowledge.Request {
+func knowledgeRequest(raw, cursor string) (knowledge.Request, error) {
 	switch {
 	case raw == "worlds":
-		return knowledge.Request{Action: "worlds"}
+		return knowledge.Request{Action: "worlds"}, nil
 	case strings.HasPrefix(raw, "/"):
-		return knowledge.Request{Action: "search", Match: protocol.MatchBody, Target: strings.TrimSpace(raw[1:])}
+		return knowledge.Request{Action: "search", Match: protocol.MatchBody, Target: strings.TrimSpace(raw[1:])}, nil
 	case strings.HasPrefix(raw, listPrefix):
-		return knowledge.Request{Action: "list", Target: strings.TrimPrefix(raw, listPrefix), Cursor: cursor}
+		return knowledge.Request{Action: "list", Target: strings.TrimPrefix(raw, listPrefix), Cursor: cursor}, nil
 	case cursor != "":
-		return knowledge.Request{Action: "list", Target: links.DirectoryBase(raw), Cursor: cursor}
+		target, err := links.DirectoryBase(raw)
+		if err != nil {
+			return knowledge.Request{}, err
+		}
+		return knowledge.Request{Action: "list", Target: target, Cursor: cursor}, nil
 	default:
-		return knowledge.Request{Action: "fetch", Target: raw}
+		return knowledge.Request{Action: "fetch", Target: raw}, nil
 	}
 }
 

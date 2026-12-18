@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/outline"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/hiddentext"
 	"github.com/latebit-io/demarkus/protocol/provenance"
 )
 
@@ -98,23 +100,24 @@ type ExtractedEdges struct {
 	RejectedRels  []RejectedRel // rel- values that produced no edge
 }
 
-// ExtractDocumentEdges resolves body links and typed relations.
+// ExtractDocumentEdges resolves links against a document URL.
 func ExtractDocumentEdges(docURL, body string, metadata map[string]string) ExtractedEdges {
-	r := FetchResult{Body: body, Metadata: metadata}
-	return r.Edges(docURL)
+	result := FetchResult{Body: body, Metadata: metadata}
+	doc, err := result.Resolve(docURL)
+	if err != nil {
+		log.Printf("graph extraction failed: %s", hiddentext.Reveal(err.Error()))
+		return ExtractedEdges{}
+	}
+	return doc.Edges()
 }
 
-// Edges preserves graph identity when resolving directory-relative references.
-func (r *FetchResult) Edges(docURL string) ExtractedEdges {
-	docURL = links.CanonicalURL(docURL)
+// Edges resolves links while preserving the original source identity.
+func (d Document) Edges() ExtractedEdges {
+	docURL, base := d.url, d.base
 	if IsGeneratedURL(docURL) {
 		return ExtractedEdges{}
 	}
-	base := links.DocumentBase(docURL, r.Metadata)
-	if r.Directory {
-		base = links.DirectoryBase(docURL)
-	}
-	anchored := outline.AnchoredLinks(r.Body)
+	anchored := outline.AnchoredLinks(d.result.Body)
 	extracted := ExtractedEdges{Edges: make([]Edge, 0, len(anchored))}
 	for _, link := range anchored {
 		to := links.CanonicalURL(links.Resolve(base, link.Dest))
@@ -125,7 +128,7 @@ func (r *FetchResult) Edges(docURL string) ExtractedEdges {
 		extracted.Edges = append(extracted.Edges, Edge{From: docURL, To: to, Label: link.Label, Anchor: link.Anchor, Count: 1})
 		extracted.Occurrences = append(extracted.Occurrences, Occurrence{To: to, Fragment: link.Fragment, Anchor: link.Anchor, Label: link.Label, Ordinal: len(extracted.Occurrences)})
 	}
-	relations := RelEdges(base, r.Metadata)
+	relations := relEdges(docURL, base, d.result.Metadata)
 	extracted.RejectedRels = relations.Rejected
 	for _, relation := range relations.Refs {
 		extracted.Edges = append(extracted.Edges, Edge{From: docURL, To: relation.Target, Rel: relation.Rel, Count: 1})
@@ -147,12 +150,13 @@ type RelResult struct {
 	Rejected []RejectedRel
 }
 
-// RelEdges resolves comma-separated rel-<predicate> refs against docURL.
-// Bad values never fail a crawl (ADR 0004); they come back as Rejected.
+// RelEdges resolves typed relations against a document URL.
 func RelEdges(docURL string, metadata map[string]string) RelResult {
-	// Callers may pass a dial address; compare like with like
-	// so a self-reference is not mistaken for an edge to a different node.
-	docURL = links.CanonicalURL(docURL)
+	source := links.CanonicalURL(docURL)
+	return relEdges(source, source, metadata)
+}
+
+func relEdges(source, base string, metadata map[string]string) RelResult {
 	var result RelResult
 	keys := make([]string, 0, len(metadata))
 	for key := range metadata {
@@ -167,7 +171,7 @@ func RelEdges(docURL string, metadata map[string]string) RelResult {
 		for ref := range strings.SplitSeq(metadata[key], ",") {
 			ref = strings.TrimSpace(ref)
 			if ref == "" {
-				continue // a trailing comma, not a reference
+				continue
 			}
 			reason := ""
 			resolved := ""
@@ -179,14 +183,12 @@ func RelEdges(docURL string, metadata map[string]string) RelResult {
 				reason = "whitespace in reference"
 			default:
 				target, frag, _ := strings.Cut(ref, "#")
-				// A version path pins a document (rel-based-on); the edge
-				// lands on the document, not on a node per version.
 				if pin := provenance.ParsePin(target); pin.DocumentVersion() > 0 {
 					target = pin.Source
 				}
-				resolved, fragment = links.CanonicalURL(links.Resolve(docURL, target)), frag
+				resolved, fragment = links.CanonicalURL(links.Resolve(base, target)), frag
 				switch {
-				case resolved == docURL:
+				case resolved == source || resolved == base:
 					reason = "self reference"
 				case IsGeneratedURL(resolved):
 					reason = "generated graph data"
@@ -279,7 +281,14 @@ func (r *crawlRun) observe(ctx context.Context, item crawlItem, res *crawlFetch)
 	if res.fetched {
 		r.outcome.Fetches++
 	}
-	node := res.result.Node(item.url)
+	doc, err := res.result.Resolve(item.url)
+	var node *Node
+	if err != nil {
+		res.err = errors.Join(res.err, err)
+		node = &Node{URL: item.url, Observation: res.result.Observation(item.url)}
+	} else {
+		node = doc.Node()
+	}
 	node.Depth = item.depth
 	r.classify(ctx, node, res)
 	size := int64(len(res.result.Body) + len(res.result.Status))
@@ -294,7 +303,7 @@ func (r *crawlRun) observe(ctx context.Context, item crawlItem, res *crawlFetch)
 	}
 	var extracted ExtractedEdges
 	if node.Status == protocol.StatusOK && !node.Incomplete {
-		extracted = res.result.Edges(item.url)
+		extracted = doc.Edges()
 		node.Title = links.ExtractTitle(res.result.Body)
 		node.LinkCount = extracted.BodyLinkCount
 		r.outcome.RejectedRels += len(extracted.RejectedRels)

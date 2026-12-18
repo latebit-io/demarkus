@@ -67,15 +67,15 @@ func (e *StoredEdge) key() edgeKey {
 
 // Local and seed-owner candidates persist independently of the selected graph.
 type document struct {
-	Version         int                      `json:"version"`
-	Nodes           []StoredNode             `json:"nodes"`
-	Edges           []StoredEdge             `json:"edges"`
-	SeedEtags       map[string]string        `json:"seed_etags,omitempty"`
-	SeedGraphs      map[string]seedGraphData `json:"seed_graphs,omitempty"`
-	LocalSources    map[string]sourceRecord  `json:"local_sources,omitempty"`
-	SourceRevisions map[string]int           `json:"source_revisions,omitempty"`
-	// Evidence is derived and schema-neutral: an older binary drops it on save.
-	Evidence map[string]sourceEvidence `json:"evidence,omitempty"`
+	Version              int                       `json:"version"`
+	Nodes                []StoredNode              `json:"nodes"`
+	Edges                []StoredEdge              `json:"edges"`
+	SeedEtags            map[string]string         `json:"seed_etags,omitempty"`
+	SeedGraphs           map[string]seedGraphData  `json:"seed_graphs,omitempty"`
+	LocalSources         map[string]sourceRecord   `json:"local_sources,omitempty"`
+	SourceRevisions      map[string]int            `json:"source_revisions,omitempty"`
+	GeneratedDirectories map[string]indexEvidence  `json:"generated_directories,omitempty"`
+	Evidence             map[string]sourceEvidence `json:"evidence,omitempty"`
 }
 
 type seedGraphData struct {
@@ -245,6 +245,7 @@ func (s *Store) fill(doc *document) {
 		s.seedGraphs[owner] = records
 	}
 	s.loadCandidates(doc)
+	s.loadDirectories(doc)
 	s.sourceRevisions = doc.SourceRevisions
 	s.loadEvidence(doc)
 	for _, node := range s.nodes {
@@ -357,13 +358,20 @@ func (s *Store) takeLocked(other *Store) {
 	changed := false
 	for key := range other.localSources {
 		theirs := other.localSources[key]
-		if ours, held := s.localSources[key]; held && !readLater(&theirs.Node, &ours.Node) {
-			continue
+		if ours, held := s.localSources[key]; held {
+			if !theirs.replaces(&ours) {
+				if ours.retainEvidence(&theirs) {
+					s.localSources[key], changed = ours, true
+					s.pruneEvidenceLocked([]string{key})
+				}
+				continue
+			}
+			theirs.retainEvidence(&ours)
 		}
 		s.localSources[key], changed = theirs, true
 		delete(s.representations, key)
 		delete(s.evidence, key)
-		if evidence, held := other.evidence[key]; held {
+		if evidence, held := other.evidence[key]; held && evidence.current(&theirs.Node) {
 			if s.evidence == nil {
 				s.evidence = make(map[string]sourceEvidence)
 			}
@@ -375,7 +383,6 @@ func (s *Store) takeLocked(other *Store) {
 			continue
 		}
 		s.seedGraphs[owner], s.seedEtags[owner], changed = records, other.seedEtags[owner], true
-		// The pins named the shards of the seed just replaced.
 		delete(s.worldPins, owner)
 	}
 	if !changed {
@@ -459,14 +466,21 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 	if len(s.evidence) > 0 {
 		doc.Evidence = maps.Clone(s.evidence) // values are replaced whole, never appended to
 	}
-	// Selected local rows already live in Nodes/Edges; only shadowed candidates
-	// need a second representation to survive seed-owner withdrawal.
 	for key := range s.localSources {
+		record := s.localSources[key]
+		if record.Node.Observation.GeneratedDirectory && completeRecord(&record) {
+			if doc.GeneratedDirectories == nil {
+				doc.GeneratedDirectories = make(map[string]indexEvidence)
+			}
+			doc.GeneratedDirectories[key] = indexEvidence{}
+			if record.index != nil {
+				doc.GeneratedDirectories[key] = *record.index
+			}
+		}
 		if selected := s.nodes[key]; selected != nil && selected.Seeded {
 			if doc.LocalSources == nil {
 				doc.LocalSources = make(map[string]sourceRecord)
 			}
-			record := s.localSources[key]
 			record.Edges = slices.Clone(record.Edges)
 			doc.LocalSources[key] = record
 		}
@@ -530,10 +544,11 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) s
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now
 	}
-	previous, exists := s.selectedRecordLocked(key)
+	previous, exists := s.localSources[key]
+	if selected := s.nodes[key]; gone(incoming.Node.Status) && selected != nil && selected.Seeded {
+		previous, exists = s.selectedRecordLocked(key)
+	}
 	if !observedStatus(incoming.Node.Status) {
-		// A failed source read cannot turn seed ownership into a local claim.
-		previous, exists = s.localSources[key]
 		for _, records := range s.seedGraphs {
 			if record, owned := records[key]; owned {
 				record.Node.Observation.Problem = "incomplete"
@@ -544,6 +559,7 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) s
 	}
 	if exists {
 		incoming = reconcileObservation(previous, incoming, true)
+		incoming.retainEvidence(&previous)
 	}
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now

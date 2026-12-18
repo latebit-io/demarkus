@@ -188,7 +188,7 @@ func TestKnowledgeHistoryReleasesOriginalTables(t *testing.T) {
 	var history []historyEntry
 	retained := memtest.Retained(func() {
 		for range 12 {
-			page := fetchPage(t.Context(), terminalReader{system: largeGateway{}}, knowledgeRequest("/guide", ""), "/guide")
+			page := (terminalReader{system: largeGateway{}}).load(t.Context(), pageRequest{address: "/guide"})
 			if page.err != nil {
 				t.Fatal(page.err)
 			}
@@ -1188,8 +1188,24 @@ func TestDirectoryLinksAndListingShareDecodedScope(t *testing.T) {
 	m := directModel(t, &fetchtest.Client{})
 	for _, raw := range []string{"mark://team/fixture/%2E/adr//", "mark://team/fixture/adr%2F", "mark://team/fixture%2Fadr/"} {
 		m.showDocument(&historyEntry{url: raw, kind: knowledge.Directory, rawBody: "[Guide](guide.md)"})
-		if len(m.links) != 1 || m.links[0] != "mark://team/fixture/adr/guide.md" || m.directoryRequest().address != listPrefix+"mark://team/fixture/adr/" {
-			t.Errorf("directory %s: %v, %+v", raw, m.links, m.directoryRequest())
+		request, err := m.directoryRequest()
+		if err != nil || len(m.links) != 1 || m.links[0] != "mark://team/fixture/adr/guide.md" || request.address != listPrefix+"mark://team/fixture/adr/" {
+			t.Errorf("directory %s: %v, %+v, %v", raw, m.links, request, err)
 		}
+	}
+}
+
+func TestInvalidDirectoryNeverEntersHistory(t *testing.T) {
+	m := directModel(t, &fetchtest.Client{})
+	const raw = "mark://team/%2e%2e/private"
+	before := len(m.history)
+	m = terminalStep(t, m, fetchResult{url: raw, seq: m.fetchSeq, kind: knowledge.Directory, result: fetchtest.Head("[Open](doc.md)", 2, nil)}, false)
+	if m.err == nil || len(m.history) != before || len(m.links) != 0 {
+		t.Fatalf("invalid base entered history: %v %v", m.err, m.links)
+	}
+	g := &terminalGateway{}
+	page := (terminalReader{system: g}).load(t.Context(), pageRequest{address: raw, cursor: "next"})
+	if page.err == nil || len(g.requests) != 0 {
+		t.Fatalf("invalid cursor base requested: %v %v", page.err, g.requests)
 	}
 }

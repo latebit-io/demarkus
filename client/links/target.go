@@ -113,15 +113,15 @@ func ScopePath(raw string) (string, error) {
 }
 
 // DirectoryBase resolves children from a canonical directory path.
-func DirectoryBase(raw string) string {
+func DirectoryBase(raw string) (string, error) {
 	target, err := ParseMark(raw)
 	if err != nil {
-		return raw
+		return "", err
 	}
 	scope, err := ScopePath(target.Path)
 	if err != nil {
-		return raw
+		return "", err
 	}
 	dir := url.URL{Path: strings.TrimSuffix(scope, "/") + "/"}
-	return target.AuthorityURL() + dir.EscapedPath()
+	return target.AuthorityURL() + dir.EscapedPath(), nil
 }

@@ -25,8 +25,8 @@ type destination struct {
 }
 
 type soulAccess struct {
-	token    string
-	insecure bool
+	token, tokenFile string
+	insecure         bool
 }
 
 type soulAccounts map[string]soulAccess
@@ -67,7 +67,11 @@ func (d destination) accounts(tabs []string) (soulAccounts, error) {
 			return nil, err
 		}
 		if token != "" || item.insecure {
-			accounts[host] = soulAccess{token: token, insecure: item.insecure}
+			account := soulAccess{token: token, insecure: item.insecure}
+			if token != "" {
+				account.tokenFile = strings.Clone(item.tokenFile)
+			}
+			accounts[host] = account
 		}
 	}
 	return accounts, nil
@@ -77,28 +81,11 @@ func (d destination) token() (string, error) {
 	if d.tokenFile == "" || d.tokenFile == "-" {
 		return "", nil
 	}
-	if !filepath.IsAbs(d.tokenFile) {
-		return "", errors.New("invalid Soul token path")
-	}
-	info, err := os.Lstat(d.tokenFile)
+	token, err := tokens.ReadFile(d.tokenFile)
 	if d.local && errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 1<<16 {
-		return "", errors.New("expected a regular Soul token file")
-	}
-	raw, err := os.ReadFile(d.tokenFile)
-	if err != nil {
-		return "", err
-	}
-	token := strings.TrimSpace(string(raw))
-	if token == "" || strings.ContainsAny(token, "\n\r") {
-		return "", errors.New("invalid Soul token file")
-	}
-	return token, nil
+	return token, err
 }
 
 func configLines(dir, name string) ([]string, error) {

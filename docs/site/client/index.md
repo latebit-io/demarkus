@@ -243,7 +243,8 @@ terminal the side panels fill the screen. Esc returns to the document.
 
 Save explicitly with Ctrl+S and run `demarkus-tui -restore` for direct
 tabs or `demarkus-tui -knowledge SYSTEM -restore` for one Knowledge login.
-The browser reopens the active tab first and loads the others on demand.
+A direct restore ignores `DEMARKUS_KNOWLEDGE_SYSTEM`. The browser reopens
+the active tab first and loads the others on demand.
 The private `tabs.json` file holds addresses and the selected tab index.
 Document bodies, typed searches, URL fragments and credentials stay out
 of the file. Direct sessions use `~/.mark/`. Each Knowledge login has its
@@ -253,9 +254,10 @@ Home uses the local Soul and direct Mark entries in the plugin registry
 when present. An entry's self-signed TLS setting and token apply only to
 its configured host and port. For a direct URL supplied on the command
 line or typed at home, `DEMARKUS_AUTH` applies only to that host.
-The clipboard command leaves out tokens. It may require a CLI token for
-private Souls. Use `-home` to start at home when the shell has selected
-a default Knowledge system.
+For a Soul with a configured token file, `Y` copies a command with
+`-auth-file` and the absolute file path. The CLI reads the token when
+you run the command. The token stays off the clipboard. Use `-home` to
+start at home when the shell has selected a default Knowledge system.
 
 ### External links
 

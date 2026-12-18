@@ -120,7 +120,7 @@ func suppressQUICBufferWarning() error {
 }
 
 func requestUsage() {
-	fmt.Fprintf(os.Stderr, "usage: demarkus [-v] [-X VERB] [-body TEXT] [-auth TOKEN] mark://host:port/path\n")
+	fmt.Fprintf(os.Stderr, "usage: demarkus [-v] [-X VERB] [-body TEXT] [-auth TOKEN | -auth-file PATH] mark://host:port/path\n")
 	fmt.Fprintf(os.Stderr, "       demarkus -knowledge SYSTEM [-v] [-X FETCH|LIST|VERSIONS] [mark://world/path]\n")
 	fmt.Fprintln(os.Stderr, "       demarkus query [-knowledge SYSTEM] [-history] [-links] [-where KEY=VALUE] mark://host/path")
 	fmt.Fprintln(os.Stderr, "       demarkus query -knowledge SYSTEM -all [-since DATE] [-until DATE]")
@@ -139,12 +139,43 @@ func requestUsage() {
 	flag.PrintDefaults()
 }
 
+type requestAuth struct {
+	explicit, file *string
+}
+
+func requestAuthFlags(fs *flag.FlagSet) *requestAuth {
+	a := &requestAuth{}
+	fs.Func("auth", "auth token for all requests including reads on private paths (env: DEMARKUS_AUTH)", func(value string) error {
+		a.explicit = &value
+		return nil
+	})
+	fs.Func("auth-file", "absolute path to a Soul token file", func(path string) error {
+		a.file = &path
+		return nil
+	})
+	return a
+}
+
+func (a *requestAuth) resolve(host string) (string, error) {
+	if a.file != nil {
+		if a.explicit != nil {
+			return "", errors.New("-auth and -auth-file cannot be combined")
+		}
+		return tokens.ReadFile(*a.file)
+	}
+	credential := tokens.Credential{Origin: host}
+	if a.explicit != nil {
+		credential.Explicit = *a.explicit
+	}
+	return tokens.Resolve(credential, host, tokens.LoadDefault()), nil
+}
+
 func requestMain(ctx context.Context) {
 	broker := knowledgeFlag(flag.CommandLine)
 	structured := jsonFlag(flag.CommandLine)
 	verb := flag.String("X", protocol.VerbFetch, "request verb (FETCH, LIST, VERSIONS, PUBLISH, ARCHIVE, APPEND)")
 	body := flag.String("body", "", "request body (for PUBLISH/APPEND); reads stdin if omitted")
-	authToken := flag.String("auth", "", "auth token for all requests including reads on private paths (env: DEMARKUS_AUTH)")
+	auth := requestAuthFlags(flag.CommandLine)
 	expectedVersion := flag.Int("expected-version", 0, "version check: 0 create-only, N replace version N; required for PUBLISH unless -force; APPEND resolves it when omitted")
 	force := flag.Bool("force", false, "PUBLISH only: overwrite whatever version is there, without a version check")
 	onConflict := flag.String("on-conflict", "", "PUBLISH only: merge (default) prints a merged candidate to review, fail reports the bare conflict")
@@ -185,12 +216,10 @@ func requestMain(ctx context.Context) {
 	target := mustTarget(flag.Arg(0))
 	host := target.DialHost()
 
-	opts := directOptions(*insecure, *noCache, *cacheDir)
-
-	token := tokens.Resolve(tokens.Credential{Explicit: *authToken, Origin: host}, host, tokens.LoadDefault())
-	// Confirm destructive metadata before resolveBody so the prompt runs while
-	// stdin is still untouched (resolveBody may consume stdin for the body).
-	// Only PUBLISH/APPEND transmit metadata, so only they can prune.
+	token, err := auth.resolve(host)
+	if err != nil {
+		fatalRequest(err)
+	}
 	if *verb == protocol.VerbPublish || *verb == protocol.VerbAppend {
 		if err := confirmRetention(metaMap(meta), *yes, os.Stdin, os.Stderr); err != nil {
 			log.Fatal(err)
@@ -198,7 +227,7 @@ func requestMain(ctx context.Context) {
 	}
 	reqBody := resolveBody(*verb, *body)
 
-	client := fetch.NewClient(opts)
+	client := fetch.NewClient(directOptions(*insecure, *noCache, *cacheDir))
 	defer client.Close()
 
 	if isWriteVerb(*verb) {
@@ -705,12 +734,15 @@ func bookmarkMain(ctx context.Context, args []string) {
 	if err != nil {
 		fatalRequest(err)
 	}
-	bs, err := bookmarks.Load(profile.files.Bookmarks)
 	var title string
-	if err == nil && action == "add" {
+	if action == "add" {
 		title, err = profile.bookmarkTitle(ctx, raw, insecure)
 	}
 	if err := errors.Join(err, profile.close()); err != nil {
+		fatalRequest(err)
+	}
+	bs, err := bookmarks.Load(profile.files.Bookmarks)
+	if err != nil {
 		fatalRequest(err)
 	}
 	switch action {
