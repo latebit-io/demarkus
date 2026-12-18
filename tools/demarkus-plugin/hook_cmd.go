@@ -24,6 +24,9 @@ type hook struct {
 }
 
 func cmdHook(args []string) error {
+	if len(args) == 1 && args[0] == "supported" {
+		return nil
+	}
 	if len(args) != 3 || (args[1] != "memory" && args[1] != "knowledge") {
 		return errors.New("expected hook <host> <memory|knowledge> <event>")
 	}

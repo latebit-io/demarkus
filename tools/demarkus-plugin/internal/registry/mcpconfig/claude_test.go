@@ -1,6 +1,10 @@
 package mcpconfig
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestManualConnections(t *testing.T) {
 	const managed = `Checking servers
@@ -33,6 +37,33 @@ func TestManualRowsUseJoinableTargets(t *testing.T) {
 	} {
 		if got := manualConnections("s: demarkus-mcp " + line); got != want {
 			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestClaudeExecutablePaths(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Tools - Here")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, "demarkus-mcp")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for command, want := range map[string]string{
+		exe:                          "MANUAL\ns\tmark://team\t0\t1",
+		"/bin/echo bin/demarkus-mcp": "NONE",
+		"'/Users/Shared/Install Tools/bin/demarkus-mcp'": "MANUAL\ns\tmark://team\t0\t1",
+		"'/bad quote/demarkus-mcp":                       "NONE",
+		"/bin/sh /opt/demarkus-mcp":                      "NONE",
+		"/bin/sh ./demarkus-mcp":                         "NONE",
+		"echo /opt/demarkus-mcp":                         "NONE",
+		"/usr/bin/env -i /opt/bin/demarkus-mcp":          "NONE",
+	} {
+		got := manualConnections("s: " + command + " -host mark://team -token PRIVATE - Connected")
+		if got != want {
+			t.Errorf("%q: got %q, want %q", command, got, want)
 		}
 	}
 }

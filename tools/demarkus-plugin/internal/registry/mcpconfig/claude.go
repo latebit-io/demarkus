@@ -38,14 +38,11 @@ func manualConnections(list string) string {
 		if !ok || !statefile.ValidSlug(name) {
 			continue
 		}
-		exe, rest, _ := strings.Cut(command, " ")
-		if command != "" && (command[0] == '"' || command[0] == '\'') {
-			exe, rest, ok = strings.Cut(command[1:], command[:1]+" ")
-		}
-		if !ok || filepath.Base(exe) != "demarkus-mcp" {
+		args, ok := manualArgs(command)
+		if !ok {
 			continue
 		}
-		if row := manualRow(name, strings.Fields(rest)); row != "" {
+		if row := manualRow(name, args); row != "" {
 			rows = append(rows, row)
 		}
 	}
@@ -53,6 +50,28 @@ func manualConnections(list string) string {
 		return "NONE"
 	}
 	return "MANUAL\n" + strings.Join(rows, "\n")
+}
+
+func manualArgs(command string) ([]string, bool) {
+	exe, rest, ok := strings.Cut(command, " ")
+	switch {
+	case strings.HasPrefix(command, "\""), strings.HasPrefix(command, "'"):
+		exe, rest, ok = strings.Cut(command[1:], command[:1]+" ")
+	case filepath.IsAbs(exe) && filepath.Base(exe) != "demarkus-mcp":
+		var dir string
+		dir, rest, ok = strings.Cut(command, "/demarkus-mcp ")
+		if !ok {
+			return nil, false
+		}
+		exe = dir + "/demarkus-mcp"
+		if _, err := exec.LookPath(exe); err != nil {
+			return nil, false
+		}
+	}
+	if !ok || filepath.Base(exe) != "demarkus-mcp" {
+		return nil, false
+	}
+	return strings.Fields(rest), true
 }
 
 func manualRow(name string, args []string) string {

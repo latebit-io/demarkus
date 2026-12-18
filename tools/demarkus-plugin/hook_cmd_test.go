@@ -16,6 +16,16 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
 )
 
+func TestHookSupportWithoutProfile(t *testing.T) {
+	t.Setenv("PLUGIN_ROOT", "")
+	if err := cmdHook([]string{"supported"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdHook([]string{"unsupported"}); err == nil {
+		t.Fatal("unknown probe succeeded")
+	}
+}
+
 func TestHookInputWithoutEOF(t *testing.T) {
 	for _, payload := range []string{"", "{", `{"conversation_id":"one"}`} {
 		t.Run(payload, func(t *testing.T) {
