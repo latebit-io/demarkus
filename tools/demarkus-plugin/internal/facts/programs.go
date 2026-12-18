@@ -52,6 +52,9 @@ func (names programs) find(script string, depth int) (string, error) {
 	}
 	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(script), "")
 	if err != nil {
+		f, err = syntax.NewParser(syntax.Variant(syntax.LangZsh), syntax.KeepComments(true)).Parse(strings.NewReader(script), "")
+	}
+	if err != nil {
 		return "", errors.New("unparseable shell command")
 	}
 	var found string

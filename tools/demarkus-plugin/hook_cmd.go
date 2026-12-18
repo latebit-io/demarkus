@@ -59,13 +59,13 @@ func (h *hook) run(stdin io.Reader) error {
 	out, err := h.handle(stdin)
 	if err != nil {
 		switch {
-		case errors.Is(err, errUnsupportedHook), h.event == "consent-pre":
+		case errors.Is(err, errUnsupportedHook):
 			return err
-		case h.event == "gate-pre":
+		case h.event == "gate-pre", h.event == "consent-pre":
 			if !h.Defers {
 				return err
 			}
-			out = map[string]string{"decision": "deny", "reason": "Demarkus could not check this write. Retry or reinstall the helper."}
+			out = map[string]string{"decision": "deny", "reason": "Demarkus could not check this call. Retry or reinstall the helper."}
 		case h.event == "consent-prompt":
 			out = map[string]bool{"continue": true}
 		}
@@ -135,8 +135,8 @@ func (h *hook) start(stdin io.Reader) (any, error) {
 }
 
 func (h *hook) protect(stdin io.Reader) (any, error) {
-	if h.Name == "antigravity" {
-		raw, err := hookPayload(stdin, writeBudget/4)
+	if h.Name == "antigravity" && h.event == "gate-pre" {
+		raw, err := hookPayload(stdin, hookInputBudget)
 		if err != nil {
 			return nil, err
 		}

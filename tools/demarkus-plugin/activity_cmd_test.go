@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
@@ -35,6 +37,30 @@ func TestSessionActivity(t *testing.T) {
 	for _, tool := range []string{"patch", "multiedit", "write", "Edit", "NotebookEdit", "editor_Write"} {
 		check(observedCall{Tool: tool}, true, false)
 		check(observedCall{Tool: "mark_publish", URL: "/project/journal/file.md"}, true, true)
+	}
+}
+
+func TestActivityInputDeadline(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := errors.Join(r.Close(), w.Close()); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := w.WriteString(`{"calls":[`); err != nil {
+		t.Fatal(err)
+	}
+	stop := time.AfterFunc(4*time.Second, func() {
+		if _, err := w.WriteString("]}"); err != nil {
+			t.Error(err)
+		}
+	})
+	defer stop.Stop()
+	if err := cmdActivity(r); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("partial activity: %v", err)
 	}
 }
 
@@ -78,6 +104,7 @@ func TestNativeStampOnlyReturnsLabels(t *testing.T) {
 }
 
 func TestCursorSessionLifecycle(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	home := registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
 	t.Setenv(config.BrandFileEnv, "")
 	send := func(id, event, extra string) any {
@@ -118,5 +145,84 @@ func TestCursorSessionLifecycle(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(home, ".demarkus", "cursor-activity"))
 	if err != nil || len(entries) != 0 {
 		t.Fatal(entries, err)
+	}
+}
+
+func TestCursorShellHandoff(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
+	t.Setenv(config.BrandFileEnv, "")
+	t.Setenv("TMPDIR", t.TempDir())
+	dir := filepath.Join(os.TempDir(), "demarkus-memory-cursor-old")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mark := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send := func(event string) any {
+		t.Helper()
+		payload := fmt.Sprintf(`{"conversation_id":"old","hook_event_name":%q,"status":"completed","tool_name":"mark_append","tool_input":{"route":"today"}}`, event)
+		out, err := cursorActivity(strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	mark("changed")
+	mark("journal-write")
+	if err := os.Chmod(dir, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	if send("stop") != nil {
+		t.Fatal("old journal ignored")
+	}
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatal("unsafe marker directory", err)
+	}
+	send("afterFileEdit")
+	if _, err := os.Stat(filepath.Join(dir, "journal-write")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stale journal", err)
+	}
+	if send("stop") == nil {
+		t.Fatal("edit lost")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nudged")); err != nil {
+		t.Fatal(err)
+	}
+	send("sessionEnd")
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("sentinels retained", err)
+	}
+	send("afterFileEdit")
+	send("afterMCPExecution")
+	for _, name := range []string{"changed", "journal-write"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark("nudged")
+	send("afterFileEdit")
+	if send("stop") != nil {
+		t.Fatal("old reminder repeated")
+	}
+	send("sessionEnd")
+	if err := os.Symlink(t.TempDir(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cursorActivity(strings.NewReader(`{"conversation_id":"old","hook_event_name":"afterFileEdit"}`)); err == nil {
+		t.Fatal("followed symlink")
+	}
+	other := filepath.Join(os.TempDir(), "demarkus-memory-cursor-alias")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, filepath.Join(other, "changed")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cursorActivity(strings.NewReader(`{"conversation_id":"alias","hook_event_name":"afterFileEdit"}`)); err == nil {
+		t.Fatal("accepted symlink marker")
 	}
 }

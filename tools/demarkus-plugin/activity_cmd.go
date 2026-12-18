@@ -1,13 +1,13 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
 
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/gate"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/taint"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"
 )
@@ -30,7 +30,7 @@ func cmdActivity(stdin io.Reader) error {
 		sessionActivity
 		Calls []observedCall `json:"calls"`
 	}
-	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
+	if err := decodeHook(host.Host{}, stdin, &in); err != nil {
 		return err
 	}
 	in.Taint = taint.Merge(in.Taint)

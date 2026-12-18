@@ -26,14 +26,24 @@ tokened: demarkus-mcp -token=SECRET -host=mark://test/#token=SECRET - Failed`
 
 func TestManualRowsUseJoinableTargets(t *testing.T) {
 	for line, want := range map[string]string{
-		"-host mark://host -insecure -insecure=false":               "MANUAL\ns\tmark://host\t0\t0",
-		"-host=mark://host -insecure=1 -token=secret":               "MANUAL\ns\tmark://host\t1\t1",
-		"-host mark://foo\u202e.example":                            "NONE",
-		"-host mark://host -dial-address localhost:7000":            "NONE",
-		"-host mark://host -- -host mark://elsewhere -token secret": "MANUAL\ns\tmark://host\t0\t0",
-		"-profile lean --no-cache -host mark://host -version":       "NONE",
-		"-token SECRET -host mark://user:secret@host":               "NONE",
-		"-host mark://host#token=secret":                            "MANUAL\ns\tmark://host\t0\t1",
+		`-host mark://$SITE.example -token $P`:                                       "NONE",
+		`-host mark://public -token $P`:                                              "MANUAL\ns\tmark://public\t0\t1",
+		`-cache-dir /a - b -host mark://team - Failed to connect`:                    "MANUAL\ns\tmark://team\t0\t0",
+		`-cache-dir /Users/me/Library/Application Support/cache -host mark://team`:   "MANUAL\ns\tmark://team\t0\t0",
+		`--tool-provider=/shared/My Tools/provider -host mark://team - Connected`:    "MANUAL\ns\tmark://team\t0\t0",
+		`-cache-dir "/Users/me/Library/Application Support/cache" -host mark://team`: "MANUAL\ns\tmark://team\t0\t0",
+		`-cache-dir '/a b' -host "mark://team" -token 'private value'`:               "MANUAL\ns\tmark://team\t0\t1",
+		`-cache-dir=/a\ b -host mark://team -token=private\ value -insecure`:         "MANUAL\ns\tmark://team\t1\t1",
+		`-host mark://team -cache-dir "/a b" -insecure`:                              "MANUAL\ns\tmark://team\t1\t0",
+		`-cache-dir "/a b -host mark://team`:                                         "NONE",
+		"-host mark://host -insecure -insecure=false":                                "MANUAL\ns\tmark://host\t0\t0",
+		"-host=mark://host -insecure=1 -token=secret":                                "MANUAL\ns\tmark://host\t1\t1",
+		"-host mark://foo\u202e.example":                                             "NONE",
+		"-host mark://host -dial-address localhost:7000":                             "NONE",
+		"-host mark://host -- -host mark://elsewhere -token secret":                  "MANUAL\ns\tmark://host\t0\t0",
+		"-profile lean --no-cache -host mark://host -version":                        "NONE",
+		"-token SECRET -host mark://user:secret@host":                                "NONE",
+		"-host mark://host#token=secret":                                             "MANUAL\ns\tmark://host\t0\t1",
 	} {
 		if got := manualConnections("s: demarkus-mcp " + line); got != want {
 			t.Errorf("got %q, want %q", got, want)

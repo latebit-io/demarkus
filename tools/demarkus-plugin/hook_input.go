@@ -8,7 +8,11 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 )
+
+const hookInputBudget = 2 * time.Second
 
 type hookPipe struct {
 	*os.File
@@ -43,4 +47,16 @@ func hookPayload(r io.Reader, budget time.Duration) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := json.NewDecoder(r).Decode(&raw)
 	return raw, err
+}
+
+func decodeHook(h host.Host, r io.Reader, target any) error {
+	raw, err := hookPayload(r, hookInputBudget)
+	if err != nil {
+		return err
+	}
+	raw, err = h.Payload(raw)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, target)
 }

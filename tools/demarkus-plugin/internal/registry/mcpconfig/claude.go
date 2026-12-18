@@ -8,8 +8,11 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"mvdan.cc/sh/v3/shell"
 
 	"github.com/latebit-io/demarkus/client/joinurl"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
@@ -53,25 +56,48 @@ func manualConnections(list string) string {
 }
 
 func manualArgs(command string) ([]string, bool) {
-	exe, rest, ok := strings.Cut(command, " ")
-	switch {
-	case strings.HasPrefix(command, "\""), strings.HasPrefix(command, "'"):
-		exe, rest, ok = strings.Cut(command[1:], command[:1]+" ")
-	case filepath.IsAbs(exe) && filepath.Base(exe) != "demarkus-mcp":
-		var dir string
-		dir, rest, ok = strings.Cut(command, "/demarkus-mcp ")
-		if !ok {
-			return nil, false
-		}
-		exe = dir + "/demarkus-mcp"
-		if _, err := exec.LookPath(exe); err != nil {
-			return nil, false
-		}
-	}
-	if !ok || filepath.Base(exe) != "demarkus-mcp" {
+	words, err := shell.Split(command)
+	if err != nil || len(words) < 2 {
 		return nil, false
 	}
-	return strings.Fields(rest), true
+	if filepath.Base(words[0]) == "demarkus-mcp" {
+		return mergeClaudePaths(words[1:]), true
+	}
+	dir, rest, ok := strings.Cut(command, "/demarkus-mcp ")
+	if !ok || !filepath.IsAbs(command) {
+		return nil, false
+	}
+	if _, err := exec.LookPath(dir + "/demarkus-mcp"); err != nil {
+		return nil, false
+	}
+	args, err := shell.Split(rest)
+	if err != nil {
+		return nil, false
+	}
+	return mergeClaudePaths(args), true
+}
+
+func mergeClaudePaths(args []string) []string {
+	for i := 0; i < len(args); i++ {
+		name, _, inline := strings.Cut(args[i], "=")
+		switch name {
+		case "-cache-dir", "--cache-dir", "-tool-provider", "--tool-provider":
+		default:
+			continue
+		}
+		if !inline {
+			i++
+		}
+		end := i + 1
+		for end < len(args) && (args[end] == "-" || !strings.HasPrefix(args[end], "-")) {
+			end++
+		}
+		if end > i+1 {
+			args[i] = strings.Join(args[i:end], " ")
+			args = slices.Delete(args, i+1, end)
+		}
+	}
+	return args
 }
 
 func manualRow(name string, args []string) string {

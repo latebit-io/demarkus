@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
@@ -322,20 +321,9 @@ type hookSession struct {
 	Cwd            string `json:"cwd"`
 }
 
-// readSession decodes h's hook payload; errors are logged.
 func readSession(h host.Host, r io.Reader) hookSession {
 	var s hookSession
-	raw, err := hookPayload(r, 2*time.Second)
-	if errors.Is(err, io.EOF) {
-		return s
-	}
-	if err == nil {
-		raw, err = h.Payload(raw)
-	}
-	if err == nil {
-		err = json.Unmarshal(raw, &s)
-	}
-	if err != nil {
+	if err := decodeHook(h, r, &s); err != nil && !errors.Is(err, io.EOF) {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: hook payload: "+err.Error())
 	}
 	return s
@@ -476,10 +464,9 @@ func cmdConsent() {
 	}
 }
 
-// runConsent prints stdin's consent decision; errors mean bad input.
 func runConsent(args []string, stdin io.Reader) error {
 	fs := flag.NewFlagSet("consent", flag.ContinueOnError)
-	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny) | cursor (permission)")
+	format := fs.String("format", "json", "output format: json | claude-pre | cursor | antigravity-pre")
 	event := fs.String("event", "tool", "tool: a tool call | prompt: a Cursor prompt (continue) | settle: save queued answers")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -501,9 +488,13 @@ func consentEvent(event, format string, stdin io.Reader) error {
 		}
 		return nil
 	}
+	h, _, _ := host.ForGate(format)
 	var in gate.Input
-	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
+	if err := decodeHook(h, stdin, &in); err != nil {
 		return fmt.Errorf("parse input: %w", err)
+	}
+	if h.Name == "antigravity" && (in.ToolName == "" || in.ToolName == "call_mcp_tool") {
+		return errors.New("missing Antigravity tool or server")
 	}
 	printJSON(decisionResponse(gate.Consent(&in), format, &in))
 	return nil

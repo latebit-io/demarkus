@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -294,7 +295,8 @@ func (s *scanner) add(source string) {
 func shellSource(command string) string {
 	program, err := facts.Runs(command, downloaders...)
 	if err != nil {
-		return err.Error()
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] shell classification:", err)
+		return ""
 	}
 	if program != "" {
 		return "shell download: " + program

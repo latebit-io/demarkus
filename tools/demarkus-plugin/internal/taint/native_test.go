@@ -7,6 +7,8 @@ import (
 
 func TestNativeShellCalls(t *testing.T) {
 	for command, want := range map[string]string{
+		"print ${(k)map}; curl https://example.org": "shell download: curl",
+		"echo 'unclosed":                                                   "",
 		"/usr/bin/curl https://x":                                          "shell download: curl",
 		"/opt/homebrew/bin/wget -qO- https://x":                            "shell download: wget",
 		"/usr/local/bin/aria2c https://x":                                  "shell download: aria2c",
@@ -70,7 +72,8 @@ func TestNativeShellCalls(t *testing.T) {
 		"bash --norc -c 'curl https://x'":                                  "shell download: curl",
 		"bash --rcfile /dev/null -c 'curl https://x'":                      "shell download: curl",
 		"/opt/homebrew/bin/WGET -qO- https://x":                            "shell download: wget",
-		"eval eval eval eval eval x":                                       "shell script too nested to check",
+		"eval eval eval eval eval x":                                       "",
+		"print ${(k)map}":                                                  "",
 		"sh -c 'echo curl'":                                                "",
 		"bash -c 'echo ok && wget token'":                                  "shell download: wget",
 	} {
