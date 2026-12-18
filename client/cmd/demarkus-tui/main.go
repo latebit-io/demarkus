@@ -646,7 +646,7 @@ func (m model) handleViewportReady() (tea.Model, tea.Cmd) {
 		m.viewport.SetContent(m.renderBody(m.rawBody))
 		m.pendingRender = false
 		m.viewport.GotoTop()
-	} else if m.err != nil {
+	} else if m.err != nil && m.checkLogin(m.loginID) {
 		m.showError()
 	}
 	return m, nil
@@ -740,6 +740,9 @@ func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 	m.releaseFetch()
 	m.loading = false
 	if msg.err != nil && msg.graphURL == "" {
+		if _, ok := errors.AsType[*directoryPreviewError](msg.err); ok {
+			m.loginID = msg.loginID
+		}
 		m.fetchFailed(msg.err)
 		return m, nil
 	}
@@ -1019,9 +1022,12 @@ func (m model) handleHelpDismiss(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	m.showHelp = false
-	if m.histIdx >= 0 {
+	switch {
+	case m.err != nil && m.ready:
+		m.showError()
+	case m.histIdx >= 0:
 		m.reshow()
-	} else if m.ready {
+	case m.ready:
 		m.viewport.SetContent("")
 	}
 	return m, nil
@@ -1440,7 +1446,11 @@ func (m *model) showError() {
 }
 
 func errorView(err error) string {
-	return hiddentext.Reveal(fmt.Sprintf("\n  Error: %s\n", err.Error()))
+	message := hiddentext.Reveal(fmt.Sprintf("\n  Error: %s\n", err.Error()))
+	if listing, ok := errors.AsType[*directoryPreviewError](err); ok {
+		message += "\n  Incomplete directory preview\n\n" + listing.preview
+	}
+	return message
 }
 
 // detectStyle probes the terminal background and returns "dark" or "light".

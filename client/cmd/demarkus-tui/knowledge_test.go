@@ -646,6 +646,8 @@ func TestKnowledgeFallbackListCannotReplaceIndex(t *testing.T) {
 				}
 			} else if m.err == nil || !m.covering() || len(m.history) != 1 {
 				t.Fatalf("failed fallback entered history: %v", m.err)
+			} else if view := m.viewport.View(); !strings.Contains(view, "Incomplete directory preview") || !strings.Contains(view, "new.md") || len(m.links) != 0 {
+				t.Fatalf("missing read-only preview: %q, %v", view, m.links)
 			}
 			if len(m.graphStore.Backlinks(root+"a.md")) != 1 || len(m.graphStore.Backlinks(root+"new.md")) != 0 {
 				t.Fatal("fallback LIST replaced the authored index")
@@ -1223,6 +1225,18 @@ func (g *probeGateway) Page(_ context.Context, req knowledge.Request) (fetch.Res
 	return g.doc, nil
 }
 
+func (g *probeGateway) model(mode string) model {
+	if mode == "knowledge" {
+		return initialModel("", browserSource{system: g}, "dark", nil)
+	}
+	m := initialModel("", browserSource{}, "dark", nil)
+	m.fetcher = &fetchtest.Client{
+		FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) { return g.doc, nil },
+		ListFn:  func(context.Context, fetch.ListRequest) (fetch.Result, error) { return g.list, g.err },
+	}
+	return m
+}
+
 func TestDocumentSurvivesFailedDirectoryCheck(t *testing.T) {
 	const raw = "mark://team/docs"
 	const body = "# Readable\n\n[Guide](guide.md)\n\n[Guide](/guide.md)\n\n[Site](https://example.org)\n"
@@ -1233,19 +1247,10 @@ func TestDocumentSurvivesFailedDirectoryCheck(t *testing.T) {
 				doc:  fetchtest.Head(body, 3, map[string]string{"content-warning": "review first", "rel-uses": "other.md"}),
 				list: fetch.Result{Response: protocol.Response{Status: protocol.StatusServerError, Body: "LIST unavailable\x1b[2J"}},
 			}
-			source := browserSource{}
-			if mode == "knowledge" {
-				source.system = g
-			} else {
+			if mode == "direct" {
 				g.err = errors.New("LIST unavailable\x1b[2J")
 			}
-			m := initialModel("", source, "dark", nil)
-			if mode == "direct" {
-				m.fetcher = &fetchtest.Client{
-					FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) { return g.doc, nil },
-					ListFn:  func(context.Context, fetch.ListRequest) (fetch.Result, error) { return g.list, g.err },
-				}
-			}
+			m := g.model(mode)
 			m = terminalStep(t, m, tea.WindowSizeMsg{Width: 110, Height: 26}, false)
 			m.graphStore = graphstore.New()
 			m.graphStore.ObserveDocument(raw, graph.FetchResult{Status: "ok", Body: "[Old](/previous.md)", Metadata: map[string]string{"version": "2"}})
@@ -1321,5 +1326,104 @@ func TestDirectoryWarningReleasesFailedListing(t *testing.T) {
 	runtime.KeepAlive(history)
 	if retained > 1<<20 {
 		t.Fatalf("history retained %d bytes for short directory warnings", retained)
+	}
+}
+
+func truncatedDirectory(names ...string) fetch.Result {
+	doc := fetchtest.ListPage("/docs/", "more", names...)
+	delete(doc.Response.Metadata, "next-cursor")
+	delete(doc.Response.Metadata, "complete")
+	return doc
+}
+
+func TestDirectoryPreviewSurvivesUnavailableList(t *testing.T) {
+	const raw = "mark://team/docs/"
+	for _, mode := range []string{"direct", "knowledge"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			g := &probeGateway{
+				doc: truncatedDirectory("API (v2).md", "docs:guide.md", "examples/", "two  spaces\x1b[2J.md"),
+				err: errors.New("LIST unavailable\x1b[2J"),
+			}
+			m := g.model(mode)
+			cmd := m.startFetch(raw)
+			m = terminalStep(t, m, cmd(), false)
+			m = terminalStep(t, m, tea.WindowSizeMsg{Width: 110, Height: 26}, true)
+			check := func() {
+				t.Helper()
+				view := m.viewport.View()
+				for _, text := range []string{"LIST unavailable", "Incomplete directory preview", "API (v2).md", "docs:guide.md", "examples/", "two  spaces<U+001B>[2J.md"} {
+					if !strings.Contains(view, text) {
+						t.Fatalf("missing %q in %q", text, view)
+					}
+				}
+				if !errors.Is(m.err, g.err) || strings.Contains(view, "\x1b[2J") || strings.Contains(m.statusBarView(), "docs:guide.md") ||
+					len(m.links) > 0 || len(m.history) > 0 || len(m.recent) > 0 || m.currentURL != "" || m.graphGeneration != 0 {
+					t.Fatalf("preview leaked into navigation or status: %v, %q", m.err, m.View().Content)
+				}
+			}
+			check()
+			m = pressed(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+			m = terminalStep(t, m, tea.WindowSizeMsg{Width: 72, Height: 24}, false)
+			check()
+			m = pressed(t, m, tea.KeyPressMsg{Code: '?'})
+			m = pressed(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+			check()
+			if mode == "knowledge" {
+				g.login = "other"
+				m = pressed(t, m, tea.KeyPressMsg{Code: 'j'})
+				if !errors.Is(m.err, knowledge.ErrLoginChanged) || strings.Contains(m.View().Content, "docs:guide.md") {
+					t.Fatalf("login change preserved private preview: %q", m.View().Content)
+				}
+				return
+			}
+			g.err = nil
+			g.list = fetchtest.ListPage("/docs/", "more", "available.md")
+			cmd = m.startFetch(raw)
+			m = terminalStep(t, m, cmd(), false)
+			if m.err != nil || len(m.history) != 1 || len(m.links) != 1 || m.links[0] != raw+"available.md" || strings.Contains(m.viewport.View(), "preview") {
+				t.Fatalf("recovered list: %v, %v", m.err, m.links)
+			}
+		})
+	}
+}
+
+func TestDirectoryPreviewRejectsUnusableResponses(t *testing.T) {
+	const raw = "mark://team/docs"
+	for _, err := range []error{context.Canceled, knowledge.ErrLoginChanged} {
+		g := &probeGateway{doc: truncatedDirectory("private.md"), list: fetchtest.ListPage("/docs/", "", "other.md"), err: err}
+		page := (terminalReader{system: g}).load(t.Context(), pageRequest{address: raw})
+		if !errors.Is(page.err, err) || strings.Contains(errorView(page.err), "private.md") || page.result.Response.Body != "" || page.graphURL != "" {
+			t.Fatalf("cancelled listing retained document: %+v", page)
+		}
+	}
+	for _, doc := range []fetch.Result{truncatedDirectory("../private.md"), truncatedDirectory("z.md", "private.md"), fetchtest.ListPage("/other/", "more", "private.md")} {
+		g := &probeGateway{doc: doc, err: errors.New("offline")}
+		page := (terminalReader{system: g}).load(t.Context(), pageRequest{address: raw})
+		if !errors.Is(page.err, g.err) || strings.Contains(errorView(page.err), "private.md") || page.graphURL != "" {
+			t.Fatalf("invalid directory preview: %v", page.err)
+		}
+	}
+}
+
+func TestDirectoryPreviewRetainsOnlyNames(t *testing.T) {
+	names := make([]string, protocol.MaxListPageSize)
+	for i := range names {
+		names[i] = fmt.Sprintf("%04d-%s.md", i, strings.Repeat("頁", 28))
+	}
+	var previews []error
+	retained := memtest.Retained(func() {
+		for range 12 {
+			g := &probeGateway{doc: truncatedDirectory(names...), err: errors.New("offline")}
+			page := (terminalReader{system: g}).load(t.Context(), pageRequest{address: "mark://team/docs"})
+			if !errors.Is(page.err, g.err) || !strings.Contains(errorView(page.err), names[len(names)-1]) {
+				t.Fatal("missing preview of large directory")
+			}
+			previews = append(previews, page.err)
+		}
+	})
+	runtime.KeepAlive(previews)
+	if retained > 3<<20 {
+		t.Fatalf("previews retained %d bytes for 1 MiB of names", retained)
 	}
 }

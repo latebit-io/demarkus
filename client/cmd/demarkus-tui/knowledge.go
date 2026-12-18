@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -11,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/client/links"
+	"github.com/latebit-io/demarkus/client/listing"
 	"github.com/latebit-io/demarkus/client/lookuptable"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/contentcheck"
@@ -130,7 +132,7 @@ func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request
 	}
 	result, err := knowledge.Browse(ctx, reader, req)
 	if err != nil {
-		if result.Kind != knowledge.Unresolved || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, knowledge.ErrLoginChanged) {
+		if result.Kind != knowledge.Unresolved || !canShowFetch(ctx, err) {
 			return fetchResult{err: err, loginID: req.LoginID, url: raw}
 		}
 		return fetchResult{
@@ -138,18 +140,25 @@ func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request
 			listWarning: "Relative links disabled\n" + singleLine(fmt.Sprintf("%.256s", err.Error())),
 		}
 	}
+	var preview protocol.Response
 	if req.Action == "fetch" && result.Response.Status == protocol.StatusOK && knowledge.IncompleteDirectory(result.Response) {
 		req.Target, err = links.DirectoryBase(req.Target)
 		if err != nil {
 			return fetchResult{err: err, loginID: req.LoginID, url: raw}
 		}
 		req.Action = "list"
+		preview = result.Response
 		result.Result, err = reader.Page(ctx, req)
-		if err != nil {
-			return fetchResult{err: err, loginID: req.LoginID, url: raw}
-		}
 	}
-	err = formatPage(reader, req, &result.Response)
+	if err == nil {
+		err = formatPage(reader, req, &result.Response)
+	}
+	if err != nil && preview.Status == protocol.StatusOK {
+		if canShowFetch(ctx, err) {
+			err = withDirectoryPreview(err, req.Target, preview)
+		}
+		return fetchResult{err: err, loginID: req.LoginID, url: raw}
+	}
 	page := fetchResult{result: result.Result, readAt: result.ReadAt, kind: result.Kind, err: err, loginID: req.LoginID, url: raw}
 	if req.Action != "fetch" {
 		return page
@@ -160,6 +169,42 @@ func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request
 		page.graphURL = links.CanonicalURL(raw)
 	}
 	return page
+}
+
+func canShowFetch(ctx context.Context, err error) bool {
+	return ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, knowledge.ErrLoginChanged)
+}
+
+type directoryPreviewError struct {
+	error
+	preview string
+}
+
+func (e *directoryPreviewError) Unwrap() error { return e.error }
+
+func withDirectoryPreview(cause error, base string, resp protocol.Response) error {
+	dir, err := links.ParseMark(base)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	entries, err := listing.ParsePreview(dir.Path, resp)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	var b strings.Builder
+	for _, entry := range entries {
+		name := hiddentext.Reveal(entry.Name)
+		if strings.ContainsAny(name, "\t\r\n") {
+			name = strconv.Quote(name)
+		}
+		b.WriteString("  ")
+		b.WriteString(name)
+		if entry.IsDir {
+			b.WriteByte('/')
+		}
+		b.WriteByte('\n')
+	}
+	return &directoryPreviewError{error: cause, preview: b.String()}
 }
 
 func knowledgeRequest(raw, cursor string) (knowledge.Request, error) {

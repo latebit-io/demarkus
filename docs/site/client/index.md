@@ -207,6 +207,11 @@ disabled until you reopen the page and the check succeeds.
 a warning. None of these reads updates the document's outgoing links.
 Retry when `LIST` works, or use `mark://team/docs/` for a known directory.
 
+For large directories, the TUI requests a paginated listing. If that
+request fails, the error view shows a read-only preview of the filenames
+already fetched. The preview leaves your history and graph unchanged.
+Press `Esc` to return to the previous page.
+
 #### Upgrading or rolling back the shared graph
 
 Update `demarkus`, `demarkus-tui` and `demarkus-mcp` together. They read

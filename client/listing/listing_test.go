@@ -84,3 +84,23 @@ func TestResolveEntry(t *testing.T) {
 		})
 	}
 }
+
+func TestParsePreviewChecksGeneratedEntriesWithoutCursor(t *testing.T) {
+	expected := []Entry{{Name: "a  b.md", Path: "/docs/a  b.md"}, {Name: "docs:guide", Path: "/docs/docs:guide", IsDir: true}}
+	resp := RenderPage("/docs/", expected, "more")
+	delete(resp.Metadata, "complete")
+	delete(resp.Metadata, "next-cursor")
+	entries, err := ParsePreview("/docs/./", resp)
+	if err != nil || !slices.Equal(entries, expected) {
+		t.Fatalf("preview: %v %v", entries, err)
+	}
+	if _, err := ParsePage("/docs/", resp, ""); err == nil {
+		t.Fatal("preview became a complete page")
+	}
+	for _, count := range []string{"", "0", "1", "1001"} {
+		resp.Metadata["entries"] = count
+		if _, err := ParsePreview("/docs/", resp); err == nil {
+			t.Fatalf("accepted entry count %q", count)
+		}
+	}
+}
