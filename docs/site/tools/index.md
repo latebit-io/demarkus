@@ -10,6 +10,79 @@ A world's `name` in the broker config is the host of every `mark://<name>/<path>
 
 See `knowledge/cmd/demarkus-knowledge/MCP-API.md` for the full tool contract and the Helm chart README (`deploy/helm/demarkus-knowledge-server/`) for deployment.
 
+## Terminal access
+
+Run `demarkus knowledge systems` to list joined slugs with a URL in
+`~/.demarkus/knowledge-urls`. Use a slug or an HTTPS gateway URL with
+either client. Signing in with a URL works without an agent plugin.
+Open the verification page and enter the code printed by the CLI.
+
+```sh
+system=https://knowledge.demarkus.io
+demarkus knowledge login "$system"
+demarkus knowledge worlds "$system"
+demarkus knowledge search -limit 5 -match body "$system" "payment retries"
+demarkus-tui -knowledge "$system"
+```
+
+The world column gives the name to use in a document address. For example,
+if `payments` is a world on your system, you can browse its files, read a
+section, or inspect a document's version history.
+
+```sh
+demarkus knowledge list "$system" mark://payments/
+demarkus knowledge fetch "$system" 'mark://payments/index.md#decisions'
+demarkus knowledge versions "$system" mark://payments/index.md
+demarkus-tui -knowledge "$system" mark://payments/
+```
+
+For another directory page, pass `-cursor 'VALUE'` before the system in
+`knowledge list`, using the previous response's `next-cursor`. A partial
+search includes the worlds that failed. The default `-match catalog`
+searches titles and tags. Use `-match body` to include section text.
+Run `demarkus knowledge --help` for scope and filter options.
+
+In the TUI, press `/` and type a query, then Enter. Tab selects a link and
+Enter opens it. Use `n` for the next directory page, `[` and `]` for history,
+`f` to edit the address, `w` for worlds, `?` for help and `q` to quit.
+Mark links stay on the selected gateway. The TUI keeps Knowledge pages
+out of the direct server cache, bookmarks and graph. If the CLI replaces
+your login, the TUI discards any page still loading and clears the old
+history when you navigate or a response arrives. Press `w` to load worlds
+under the new login.
+
+### Credentials and logout
+
+The CLI and TUI offer read-only Knowledge browsing. The broker issues
+tokens with your account's permissions on the selected gateway. Anyone
+with a copy could write wherever your account can. For read-only
+credentials, sign in with an account that has no write grants.
+
+Both clients share access and rotating refresh tokens in
+`~/.mark/knowledge/sessions.toml` (mode `0600`). Keep this file private.
+`demarkus knowledge logout "$system"` removes the local entry for that
+gateway. Other logins, the plugin registry and broker-side sessions stay
+unchanged. If credentials may have been copied, ask the broker operator
+to revoke your account's sessions. Issued access tokens can still work
+until they expire.
+
+For scripts, set `DEMARKUS_KNOWLEDGE_TOKEN` to a bearer token and
+`DEMARKUS_KNOWLEDGE_URL` to its HTTPS gateway. The token overrides the
+saved login only for that gateway. Other gateways use their own saved
+logins. With a token set, a missing or invalid gateway URL stops the
+read. Direct server tokens and `DEMARKUS_AUTH` stay separate.
+
+Sign-ins to the same gateway from one profile run one at a time. You can
+keep browsing with your existing login while another sign-in waits for
+approval. The CLI checks local storage before sign-in and asks the broker
+to revoke a new login if saving it fails. The broker applies its session
+limit when it issues the login. At that limit, an interrupted sign-in can
+still displace an older login.
+
+If the terminal quits during a refresh, retry the command promptly.
+Once the recovery window closes, the client asks you to sign in again
+because it cannot tell whether the broker already rotated the token.
+
 ## Memory gateway (in `demarkus-knowledge`)
 
 The memory gateway is the knowledge gateway's personal sibling, served by the same process on its own hostname: one OAuth connector URL gives any MCP host (Claude Desktop, Claude Code, Cursor; ChatGPT on a Business, Enterprise, or Edu workspace with admin-authorized Developer mode) a private, versioned memory. Identity maps to exactly one world; reads and writes are locked to it, the memory template is seeded on first access, and dynamic provisioning can create the world itself on first arrival behind a `static | allowlisted | open` gate.

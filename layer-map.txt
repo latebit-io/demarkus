@@ -83,6 +83,7 @@ server/knowledgeserver/...                      knowledge
 client/cmd/...                                  surface
 client/fetchdedup                               surface
 client/internal/bookmarks                       surface
+client/internal/knowledge                       surface
 client/internal/launcher                        surface
 client/internal/termlinks                       surface   # link cells in rendered terminal output
 client/marktools                                surface

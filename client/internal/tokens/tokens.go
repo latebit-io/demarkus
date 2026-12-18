@@ -17,6 +17,7 @@
 package tokens
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -184,30 +185,48 @@ func (s *Store) Get(host string) string {
 	return s.dir[host]
 }
 
-// Set stores a token for the given host:port and writes to disk.
+// Set stores a token for the given host.
 func (s *Store) Set(host, raw string) error {
-	return s.update(func(stored map[string]entry) { stored[host] = entry{Token: raw} })
+	return s.SetContext(context.Background(), host, raw)
 }
 
-// Remove deletes the token for the given host:port and writes to disk.
+// SetContext allows cancellation while waiting to store a token.
+func (s *Store) SetContext(ctx context.Context, host, raw string) error {
+	return s.update(ctx, func(stored map[string]entry) { stored[host] = entry{Token: raw} })
+}
+
+// Remove deletes the token for the given host.
 func (s *Store) Remove(host string) error {
-	return s.update(func(stored map[string]entry) { delete(stored, host) })
+	return s.RemoveContext(context.Background(), host)
 }
 
-// update applies change to what the file holds now, under the tokens file
-// lock, so an entry another process wrote since Load survives. The store
-// takes the result only once it is on disk.
-func (s *Store) update(change func(stored map[string]entry)) error {
+// RemoveContext allows cancellation while waiting to remove a token.
+func (s *Store) RemoveContext(ctx context.Context, host string) error {
+	return s.update(ctx, func(stored map[string]entry) { delete(stored, host) })
+}
+
+// CheckWritable verifies storage without replacing any saved credentials.
+func (s *Store) CheckWritable(ctx context.Context) error {
+	return filelock.WithContext(ctx, s.path, func() error {
+		tmp, err := os.CreateTemp(filepath.Dir(s.path), ".tokens-*.tmp")
+		if err != nil {
+			return fmt.Errorf("create tokens temp file: %w", err)
+		}
+		return errors.Join(writeTokens(tmp, s.tokens), removeTemp(tmp.Name()))
+	})
+}
+
+func (s *Store) update(ctx context.Context, change func(stored map[string]entry)) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return fmt.Errorf("create tokens directory: %w", err)
 	}
-	return filelock.With(s.path, func() error {
+	return filelock.WithContext(ctx, s.path, func() error {
 		stored, err := readTokens(s.path)
 		if err != nil {
 			return err
 		}
 		change(stored)
-		if err := s.save(stored); err != nil {
+		if err := s.save(ctx, stored); err != nil {
 			return err
 		}
 		s.tokens = stored
@@ -232,13 +251,15 @@ func (s *Store) Hosts() []string {
 	return hosts
 }
 
-// save replaces the file by rename so a concurrent reader never sees it truncated.
-func (s *Store) save(stored map[string]entry) error {
+func (s *Store) save(ctx context.Context, stored map[string]entry) error {
 	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".tokens-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create tokens temp file: %w", err)
 	}
 	if err := writeTokens(tmp, stored); err != nil {
+		return errors.Join(err, removeTemp(tmp.Name()))
+	}
+	if err := ctx.Err(); err != nil {
 		return errors.Join(err, removeTemp(tmp.Name()))
 	}
 	if err := os.Rename(tmp.Name(), s.path); err != nil {
