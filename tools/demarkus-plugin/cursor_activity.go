@@ -11,8 +11,8 @@ import (
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/lockdir"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/nudge"
-	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
 )
 
 type cursorEvent struct {
@@ -44,23 +44,15 @@ func cursorActivity(stdin io.Reader) (any, error) {
 	}) {
 		return nil, nil
 	}
+	if config.SafeID(call.Conversation) {
+		return call.update(filepath.Join(os.TempDir(), "demarkus-memory-cursor-"+call.Conversation))
+	}
 	home, err := config.Home()
 	if err != nil {
 		return nil, err
 	}
 	key := sha256.Sum256([]byte(call.Conversation))
-	path := filepath.Join(home, "cursor-activity", fmt.Sprintf("%x", key))
-	if config.SafeID(call.Conversation) {
-		path = filepath.Join(os.TempDir(), "demarkus-memory-cursor-"+call.Conversation)
-	}
-	lock := filepath.Join(home, "cursor-locks", fmt.Sprintf("%x", key[0]%32))
-	var out any
-	err = statefile.WithLock(lock, func() error {
-		var updateErr error
-		out, updateErr = call.update(path)
-		return updateErr
-	})
-	return out, err
+	return call.update(filepath.Join(home, "cursor-activity", fmt.Sprintf("%x", key)))
 }
 
 func (c *cursorEvent) update(path string) (out any, err error) {
@@ -94,25 +86,51 @@ func (c *cursorEvent) update(path string) (out any, err error) {
 			return nil, err
 		}
 	}
-	present, err := cursorFlags(root)
+	return c.record(root, info)
+}
+
+func (c *cursorEvent) record(root *os.Root, info os.FileInfo) (out any, err error) {
+	var reminder any
+	if c.Event == "stop" {
+		reminder, err = c.reminder(root)
+		if err != nil || reminder == nil {
+			return nil, err
+		}
+	}
+	err = lockdir.WithDirectory(root, func() error {
+		linked, err := os.Lstat(root.Name())
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil || !os.SameFile(info, linked) {
+			return errors.Join(err, errors.New("changed Cursor activity directory"))
+		}
+		flags, err := cursorFlags(root)
+		if err != nil {
+			return err
+		}
+		switch c.Event {
+		case "afterFileEdit":
+			return errors.Join(setFlag(root, cursorChanged), clearFlag(root, cursorJournal))
+		case "afterMCPExecution":
+			return setFlag(root, cursorJournal)
+		case "sessionEnd":
+			if err := errors.Join(clearFlag(root, cursorChanged), clearFlag(root, cursorJournal), clearFlag(root, cursorNudged)); err != nil {
+				return err
+			}
+			return os.Remove(root.Name())
+		case "stop":
+			if flags.pending() {
+				out = reminder
+				return setFlag(root, cursorNudged)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if c.Event == "sessionEnd" {
-		if err := errors.Join(clearFlag(root, cursorChanged), clearFlag(root, cursorJournal), clearFlag(root, cursorNudged)); err != nil {
-			return nil, err
-		}
-		return nil, os.Remove(path)
-	}
-	switch c.Event {
-	case "afterFileEdit":
-		return nil, errors.Join(setFlag(root, cursorChanged), clearFlag(root, cursorJournal))
-	case "afterMCPExecution":
-		return nil, setFlag(root, cursorJournal)
-	case "stop":
-		return c.stop(root, present)
-	}
-	return nil, nil
+	return out, nil
 }
 
 func cursorOwner(info os.FileInfo) bool {
@@ -120,8 +138,14 @@ func cursorOwner(info os.FileInfo) bool {
 	return ok && int(stat.Uid) == os.Geteuid()
 }
 
-func cursorFlags(root *os.Root) (map[string]bool, error) {
-	present := make(map[string]bool)
+type cursorMarkers map[string]bool
+
+func (flags cursorMarkers) pending() bool {
+	return flags[cursorChanged] && !flags[cursorJournal] && !flags[cursorNudged]
+}
+
+func cursorFlags(root *os.Root) (cursorMarkers, error) {
+	present := make(cursorMarkers)
 	for _, name := range []string{cursorChanged, cursorJournal, cursorNudged} {
 		info, err := root.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
@@ -157,17 +181,14 @@ func clearFlag(root *os.Root, name string) error {
 	return err
 }
 
-func (c *cursorEvent) stop(root *os.Root, present map[string]bool) (any, error) {
+func (c *cursorEvent) reminder(root *os.Root) (any, error) {
 	if c.Status != "completed" {
 		return nil, nil
 	}
-	if present[cursorNudged] || present[cursorJournal] || !present[cursorChanged] {
-		return nil, nil
+	flags, err := cursorFlags(root)
+	if err != nil || !flags.pending() {
+		return nil, err
 	}
 	in := nudge.Input{Event: "session-end", Surface: "memory", ConversationID: c.Conversation, Cwd: c.Cwd, ChangedFiles: true}
-	out := nudgeResponse(host.Cursor, true, &in)
-	if out == nil {
-		return nil, nil
-	}
-	return out, setFlag(root, cursorNudged)
+	return nudgeResponse(host.Cursor, true, &in), nil
 }

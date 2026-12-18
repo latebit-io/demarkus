@@ -138,6 +138,50 @@ func TestCursorSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestCursorEditsDuringStop(t *testing.T) {
+	home := registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
+	t.Setenv(config.BrandFileEnv, "")
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
+	git := "#!/bin/sh\n: > \"$HOME/waiting\"\nwhile [ ! -f \"$HOME/ready\" ]; do sleep 0.02; done\n"
+	if err := os.WriteFile(filepath.Join(home, "git"), []byte(git), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	send := func(id, event string) any {
+		t.Helper()
+		raw := fmt.Sprintf(`{"conversation_id":%q,"hook_event_name":%q,"status":"completed","tool_name":"mark_append","tool_input":{"route":"today"}}`, id, event)
+		out, err := cursorActivity(strings.NewReader(raw))
+		if err != nil {
+			t.Error(err)
+		}
+		return out
+	}
+	send("chat0", "afterFileEdit")
+	stop := make(chan any, 1)
+	go func() { stop <- send("chat0", "stop") }()
+	until := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(home, "waiting")); err == nil {
+			break
+		} else if !errors.Is(err, os.ErrNotExist) || time.Now().After(until) {
+			t.Errorf("Git did not start: %v", err)
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	send("chat25", "afterFileEdit")
+	send("chat0", "afterMCPExecution")
+	if err := os.WriteFile(filepath.Join(home, "ready"), nil, 0o600); err != nil {
+		t.Error(err)
+	}
+	if <-stop != nil {
+		t.Error("stop ignored a concurrent journal entry")
+	}
+	if send("chat25", "stop") == nil {
+		t.Error("other conversation lost its edit")
+	}
+}
+
 func TestCursorShellHandoff(t *testing.T) {
 	registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
 	t.Setenv(config.BrandFileEnv, "")

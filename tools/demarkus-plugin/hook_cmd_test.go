@@ -83,6 +83,28 @@ func TestEmptyHookInput(t *testing.T) {
 	}
 }
 
+func TestLegacyWriteDeadline(t *testing.T) {
+	for format, want := range map[string]string{
+		"claude-pre":      `"permissionDecision":"deny"`,
+		"cursor":          `"permission":"deny"`,
+		"antigravity-pre": `"decision":"deny"`,
+		"codex-pre":       `"permissionDecision":"deny"`,
+		"json":            `"decision":"block"`,
+	} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+			out, err := gateResponse(format, nil, openHookPipe(t, `{"tool_name":"mark_append","tool_input":`), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(out)
+			if err != nil || !strings.Contains(string(raw), want) {
+				t.Fatalf("%s: %v, want %s", raw, err, want)
+			}
+		})
+	}
+}
+
 func TestHookInputWithoutEOF(t *testing.T) {
 	for _, payload := range []string{"", "{", `{"conversation_id":"one"}`} {
 		t.Run(payload, func(t *testing.T) {

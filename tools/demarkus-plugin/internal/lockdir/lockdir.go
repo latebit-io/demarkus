@@ -223,12 +223,24 @@ func release(lockDir string) error {
 	return nil
 }
 
-func withGuard(lockDir string, attempts int, fn func() error) (err error) {
-	// This file is permanent: unlinking it can split flock users across inodes.
+func withGuard(lockDir string, attempts int, fn func() error) error {
 	guard, err := os.OpenFile(lockDir+".guard", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return fmt.Errorf("open lock transition guard: %w", err)
 	}
+	return withGuardFile(guard, attempts, fn)
+}
+
+// WithDirectory serializes updates on an open directory.
+func WithDirectory(root *os.Root, fn func() error) error {
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	return withGuardFile(dir, guardAttempts, fn)
+}
+
+func withGuardFile(guard *os.File, attempts int, fn func() error) (err error) {
 	locked := false
 	for attempt := range attempts {
 		lockErr := syscall.Flock(int(guard.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)

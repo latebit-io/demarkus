@@ -409,6 +409,10 @@ func gateResponse(format string, check gateCheck, stdin io.Reader, strict bool) 
 	}
 	raw, err := readHook(h, stdin)
 	if err != nil {
+		if !strict && check == nil && phase != host.GatePost && errors.Is(err, os.ErrDeadlineExceeded) {
+			d := gate.Decision{Decision: "block", Reason: "Demarkus timed out reading the write. Retry the call."}
+			return decisionResponse(d, format, &gate.Input{}), nil
+		}
 		return nil, err
 	}
 	var in gate.Input
