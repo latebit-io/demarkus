@@ -38,7 +38,7 @@ func sessionPath() (string, error) {
 	return filepath.Join(home, ".mark", "knowledge", "sessions.toml"), nil
 }
 
-func (s System) withStore(ctx context.Context, fn func(*tokens.Store) error) error {
+func (s System) withOriginLock(ctx context.Context, scope string, fn func(string) error) error {
 	path, err := sessionPath()
 	if err != nil {
 		return err
@@ -47,8 +47,12 @@ func (s System) withStore(ctx context.Context, fn func(*tokens.Store) error) err
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	lock := fmt.Sprintf("session-%x", sha256.Sum256([]byte(s.origin)))
-	return filelock.WithContext(ctx, filepath.Join(dir, lock), func() error {
+	lock := fmt.Sprintf("%s-%x", scope, sha256.Sum256([]byte(s.origin)))
+	return filelock.WithContext(ctx, filepath.Join(dir, lock), func() error { return fn(path) })
+}
+
+func (s System) withStore(ctx context.Context, fn func(*tokens.Store) error) error {
+	return s.withOriginLock(ctx, "session", func(path string) error {
 		store, err := tokens.Load(path)
 		if err != nil {
 			return err

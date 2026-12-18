@@ -12,7 +12,7 @@ import (
 
 type retryTransport struct {
 	base    http.RoundTripper
-	retryAt atomic.Pointer[time.Time]
+	retryAt *atomic.Pointer[time.Time]
 }
 
 func (t *retryTransport) wait(ctx context.Context) error {

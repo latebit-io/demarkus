@@ -181,7 +181,7 @@ func (m model) canGoForward() bool {
 }
 
 func (m *model) restoreHistory() {
-	if !m.checkHistoryLogin() {
+	if !m.checkLogin(m.loginID) {
 		return
 	}
 	m.cancelFetch()
@@ -250,12 +250,12 @@ func (m *model) covering() bool { return m.currentURL == "" && m.histIdx >= 0 }
 // reshow puts the page back after the help or the graph hid it: the render
 // in hand when it is still that page at this width, else a fresh one.
 func (m *model) reshow() {
-	if !m.checkHistoryLogin() {
-		return
-	}
 	entry := &m.history[m.histIdx]
 	if !m.ready || m.rendered == "" || m.currentURL != entry.url || m.rawBody != entry.rawBody || m.renderedAt != m.width-4 {
 		m.restoreHistory()
+		return
+	}
+	if !m.checkLogin(m.loginID) {
 		return
 	}
 	m.addressBar.SetValue(entry.url)
@@ -667,6 +667,9 @@ func (m *model) fetchFailed(err error) {
 
 func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 	if msg.seq != m.fetchSeq {
+		return m, nil
+	}
+	if !errors.Is(msg.err, knowledge.ErrLoginChanged) && !m.checkLogin(msg.loginID) {
 		return m, nil
 	}
 	m.releaseFetch()

@@ -48,8 +48,9 @@ Enter opens it. Use `n` for the next directory page, `[` and `]` for history,
 Knowledge browsing is read-only even when the world allows you to write.
 Mark links stay on the selected gateway. The TUI keeps Knowledge pages
 out of the direct server cache, bookmarks and graph. If the CLI replaces
-your login, the TUI clears the old history on navigation. Press `w` to
-load worlds under the new login.
+your login, the TUI discards any page still loading and clears the old
+history when you navigate or a response arrives. Press `w` to load worlds
+under the new login.
 
 The CLI and TUI share access and rotating refresh tokens in
 `~/.mark/knowledge/sessions.toml` (mode `0600`). Run
@@ -59,10 +60,16 @@ supply a bearer in `DEMARKUS_KNOWLEDGE_TOKEN` and its HTTPS gateway in
 `DEMARKUS_KNOWLEDGE_URL`. These take precedence over saved sessions.
 Direct server tokens and `DEMARKUS_AUTH` stay separate.
 
-The CLI checks local storage before sign-in and asks the broker to revoke
-a new login if saving it fails. The broker applies its session limit when
-it issues the login. At that limit, an interrupted sign-in can still
-displace an older login. If a client loses access, sign in again.
+Sign-ins to the same gateway from one profile run one at a time. You can
+keep browsing with your existing login while another sign-in waits for
+approval. The CLI checks local storage before sign-in and asks the broker
+to revoke a new login if saving it fails. The broker applies its session
+limit when it issues the login. At that limit, an interrupted sign-in can
+still displace an older login.
+
+If the terminal quits during a refresh, retry the command promptly.
+Once the recovery window closes, the client asks you to sign in again
+because it cannot tell whether the broker already rotated the token.
 
 ## Memory gateway (in `demarkus-knowledge`)
 

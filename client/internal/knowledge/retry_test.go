@@ -90,6 +90,51 @@ func TestDiscoveryAndLegacyShareDeadline(t *testing.T) {
 	})
 }
 
+func TestReaderPreservesCooldownAcrossFailedConnections(t *testing.T) {
+	system := System{origin: "https://broker.example"}
+	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "gateway")
+	t.Setenv("DEMARKUS_KNOWLEDGE_URL", system.origin)
+	synctest.Test(t, func(t *testing.T) {
+		old := http.DefaultTransport
+		defer func() { http.DefaultTransport = old }()
+		var attempts []time.Time
+		http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			attempts = append(attempts, time.Now())
+			if err := req.Body.Close(); err != nil {
+				return nil, err
+			}
+			return &http.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Header:     http.Header{"Retry-After": {"60"}},
+				Body:       http.NoBody,
+			}, nil
+		})
+		reader := system.NewReader()
+		defer func() {
+			if err := reader.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		read := func() {
+			t.Helper()
+			_, err := reader.Read(t.Context(), Request{Action: "worlds"})
+			if err == nil || !strings.Contains(err.Error(), "429") {
+				t.Fatalf("expected throttle, got %v", err)
+			}
+		}
+		read()
+		read()
+		if len(attempts) != 1 {
+			t.Fatalf("%d requests before the cooldown expired", len(attempts))
+		}
+		time.Sleep(59 * time.Second)
+		read()
+		if len(attempts) != 2 || attempts[1].Sub(attempts[0]) != time.Minute {
+			t.Fatalf("expected next request after one minute, got %v", attempts)
+		}
+	})
+}
+
 func TestThrottleWaitCancelled(t *testing.T) {
 	for _, shutdown := range []bool{false, true} {
 		started := make(chan struct{})

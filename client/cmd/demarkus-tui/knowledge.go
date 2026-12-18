@@ -90,7 +90,7 @@ func knowledgePage(ctx context.Context, system knowledgeReader, req knowledge.Re
 	}
 	text, err := system.Read(ctx, req)
 	if err != nil {
-		return fetch.Result{}, "", err
+		return fetch.Result{}, req.LoginID, err
 	}
 	resp := protocol.Response{Status: protocol.StatusOK, Body: text}
 	if req.Action != "fetch" {
@@ -115,12 +115,12 @@ func knowledgePage(ctx context.Context, system knowledgeReader, req knowledge.Re
 	return fetch.Result{Response: resp}, req.LoginID, err
 }
 
-func (m *model) checkHistoryLogin() bool {
-	if m.system == nil || m.loginID == "" {
+func (m *model) checkLogin(id string) bool {
+	if m.system == nil || id == "" {
 		return true
 	}
 	current, err := m.system.LoginID()
-	if err == nil && current == m.loginID {
+	if err == nil && current == id {
 		return true
 	}
 	if err == nil {

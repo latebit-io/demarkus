@@ -14,6 +14,7 @@ import (
 
 func TestReaderReusesDiscoveryAndReleasesDocuments(t *testing.T) {
 	var discovers, reads atomic.Int32
+	var throttle throttleOnce
 	const target = "mark://team/guide.md"
 	body := strings.Repeat("## Chapter\n\nHandbook content.\n\n", 10000)
 	gateway := tlsSystem(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +29,9 @@ func TestReaderReusesDiscoveryAndReleasesDocuments(t *testing.T) {
 		var result any
 		switch call.Method {
 		case "server/discover":
+			if discovers.Load() == 0 && throttle.reject(w) {
+				return
+			}
 			discovers.Add(1)
 			result = map[string]any{"supportedVersions": []string{mcp.ProtocolVersion20260728}, "capabilities": map[string]any{"resources": map[string]any{}}}
 		case "resources/read":
@@ -53,6 +57,7 @@ func TestReaderReusesDiscoveryAndReleasesDocuments(t *testing.T) {
 		}
 	}
 	read()
+	throttle.check(t, "server/discover")
 	growth := memtest.Retained(func() {
 		for range 20 {
 			read()

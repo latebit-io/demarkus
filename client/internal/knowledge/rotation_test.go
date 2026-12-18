@@ -21,6 +21,61 @@ func expiredSession(s System) session {
 	return session{Issuer: s.origin, LoginID: "login", Token: &oauth2.Token{AccessToken: "expired", RefreshToken: "old", Expiry: time.Now().Add(-time.Minute)}}
 }
 
+func TestRotationMarkerGuardsRefreshBody(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")
+	synctest.Test(t, func(t *testing.T) {
+		system := System{origin: "https://broker.example"}
+		saved := expiredSession(system)
+		if err := system.withStore(t.Context(), func(store *tokens.Store) error { return system.save(t.Context(), store, saved) }); err != nil {
+			t.Fatal(err)
+		}
+		path, err := sessionPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pending := func() bool {
+			store, err := tokens.Load(path)
+			if err != nil {
+				t.Error(err)
+				return false
+			}
+			return !system.saved(store).RotatingAt.IsZero()
+		}
+		old := http.DefaultTransport
+		defer func() { http.DefaultTransport = old }()
+		http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if pending() {
+				t.Error("rotation marked before the transport needed the grant")
+			}
+			read := make(chan error, 1)
+			err := filelock.With(path, func() error {
+				go func() { read <- readGrant(req) }()
+				synctest.Wait()
+				select {
+				case err := <-read:
+					t.Fatalf("grant read before recovery record could be saved: %v", err)
+				default:
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			if err := <-read; err != nil {
+				return nil, err
+			}
+			if !pending() {
+				t.Error("missing in-flight rotation marker")
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"fresh","refresh_token":"replacement","expires_in":3600}`))}, nil
+		})
+		if token, err := system.bearer(t.Context(), saved.LoginID); err != nil || token != "fresh" || pending() {
+			t.Fatalf("rotation result: %q %v", token, err)
+		}
+	})
+}
+
 func TestRefreshRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -91,6 +146,89 @@ func TestRefreshRecovery(t *testing.T) {
 	}
 }
 
+func readGrant(req *http.Request) error {
+	_, err := io.Copy(io.Discard, req.Body)
+	return errors.Join(err, req.Body.Close())
+}
+
+func TestRotationStorageFailureBlocksGrant(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")
+	synctest.Test(t, func(t *testing.T) {
+		system := System{origin: "https://broker.example"}
+		saved := expiredSession(system)
+		if err := system.withStore(t.Context(), func(store *tokens.Store) error { return system.save(t.Context(), store, saved) }); err != nil {
+			t.Fatal(err)
+		}
+		path, err := sessionPath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := http.DefaultTransport
+		defer func() { http.DefaultTransport = old }()
+		http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, filelock.With(path, func() error {
+				data, err := io.ReadAll(req.Body)
+				if len(data) != 0 || err == nil {
+					t.Error("grant escaped while recovery record was unwritable")
+				}
+				return errors.Join(err, req.Body.Close())
+			})
+		})
+		_, err = system.bearer(t.Context(), saved.LoginID)
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "prepare Knowledge refresh") {
+			t.Fatalf("storage error: %v", err)
+		}
+	})
+}
+
+func TestInterruptedExchangeRecordsOnlyStartedGrants(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")
+	for _, sent := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			system := System{origin: "https://broker.example"}
+			saved := expiredSession(system)
+			if err := system.withStore(t.Context(), func(store *tokens.Store) error { return system.save(t.Context(), store, saved) }); err != nil {
+				t.Fatal(err)
+			}
+			old := http.DefaultTransport
+			defer func() { http.DefaultTransport = old }()
+			var calls int
+			http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				if sent {
+					if err := readGrant(req); err != nil {
+						return nil, err
+					}
+				} else if err := req.Body.Close(); err != nil {
+					return nil, err
+				}
+				return nil, io.ErrUnexpectedEOF
+			})
+			if _, err := system.bearer(t.Context(), saved.LoginID); err == nil {
+				t.Fatal("interrupted refresh succeeded")
+			}
+			if sent && calls != 2 || !sent && calls != 1 {
+				t.Fatalf("sent %t, attempts %d", sent, calls)
+			}
+			time.Sleep(rotationGrace)
+			if _, err := system.bearer(t.Context(), saved.LoginID); err == nil || calls != 2 {
+				t.Fatalf("sent %t, attempts after grace %d: %v", sent, calls, err)
+			}
+			if err := system.withStore(t.Context(), func(store *tokens.Store) error {
+				current := system.saved(store)
+				if current.RotatingAt.IsZero() == sent || current.Token.RefreshToken != "old" {
+					t.Errorf("sent %t, marker %v", sent, current.RotatingAt)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestRotationCommitRetriesWithoutAnotherExchange(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")
@@ -109,7 +247,7 @@ func TestRotationCommitRetriesWithoutAnotherExchange(t *testing.T) {
 		calls := 0
 		http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			calls++
-			if err := r.Body.Close(); err != nil {
+			if err := readGrant(r); err != nil {
 				return nil, err
 			}
 			if err := os.Rename(path, path+".original"); err != nil {

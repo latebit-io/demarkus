@@ -24,6 +24,58 @@ func seedSession(t *testing.T, s System, token *oauth2.Token) {
 	}
 }
 
+func TestOverlappingSignInsWaitWithoutBlockingReads(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")
+	mux := http.NewServeMux()
+	gateway := tlsSystem(t, mux)
+	seedSession(t, gateway, &oauth2.Token{AccessToken: "prior"})
+	var starts atomic.Int32
+	issued, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", func(w http.ResponseWriter, _ *http.Request) {
+		starts.Add(1)
+		respond(t, w, map[string]any{"resource": gateway.origin + "/mcp", "authorization_servers": []string{gateway.origin}})
+	})
+	mux.HandleFunc("POST /device/authorize", func(w http.ResponseWriter, _ *http.Request) {
+		respond(t, w, map[string]any{"device_code": "private", "user_code": "public", "verification_uri": gateway.origin + "/device", "expires_in": 300, "interval": 1})
+	})
+	mux.HandleFunc("POST /device/token", func(w http.ResponseWriter, _ *http.Request) {
+		close(issued)
+		<-release
+		respond(t, w, map[string]any{"access_token": "fresh", "refresh_token": "replacement", "expires_in": 3600})
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- gateway.Login(ctx, io.Discard) }()
+	select {
+	case <-issued:
+	case err := <-done:
+		t.Fatalf("first sign-in ended before token issuance: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	read, stop := context.WithTimeout(ctx, time.Second)
+	defer stop()
+	if token, err := gateway.bearer(read, ""); err != nil || token != "prior" {
+		t.Errorf("read during sign-in: %q %v", token, err)
+	}
+	wait, finish := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer finish()
+	if err := gateway.Login(wait, io.Discard); !errors.Is(err, context.DeadlineExceeded) || starts.Load() != 1 {
+		t.Errorf("overlapping sign-ins started %d flows: %v", starts.Load(), err)
+	}
+	unblock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if token, err := gateway.bearer(ctx, ""); err != nil || token != "fresh" {
+		t.Fatalf("saved session: %q %v", token, err)
+	}
+}
+
 func TestRotationSurvivesCancellationAndIsolatesWaiters(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DEMARKUS_KNOWLEDGE_TOKEN", "")

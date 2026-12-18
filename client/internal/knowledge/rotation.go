@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http/httptrace"
-	"sync/atomic"
+	"io"
+	"net/http"
+	"sync"
 	"time"
 
 	"github.com/latebit-io/demarkus/client/internal/tokens"
@@ -30,21 +31,29 @@ func (s System) rotate(ctx context.Context, store *tokens.Store, saved session) 
 		return nil, fmt.Errorf("session expired, run demarkus knowledge login %s", s.origin)
 	}
 	recovering := !saved.RotatingAt.IsZero()
-	if !recovering {
-		saved.RotatingAt = time.Now()
-		if err := s.save(ctx, store, saved); err != nil {
-			return nil, fmt.Errorf("prepare Knowledge refresh: %w", err)
+	remaining := rotationGrace
+	if recovering {
+		remaining = time.Until(saved.RotatingAt.Add(rotationGrace))
+		if remaining <= commitTimeout || remaining > rotationGrace {
+			return nil, fmt.Errorf("refresh recovery window expired, run demarkus knowledge login %s", s.origin)
 		}
+	} else if err := store.CheckWritable(ctx); err != nil {
+		return nil, fmt.Errorf("prepare Knowledge refresh: %w", err)
 	}
-	remaining := time.Until(saved.RotatingAt.Add(rotationGrace))
-	if remaining <= commitTimeout || remaining > rotationGrace {
-		return nil, fmt.Errorf("refresh recovery window expired, run demarkus knowledge login %s", s.origin)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	refresh, cancel := context.WithTimeout(context.WithoutCancel(ctx), min(exchangeTimeout, remaining-commitTimeout))
 	defer cancel()
-	next, uncertain, err := issuer.exchange(refresh, saved.Token)
+	next, uncertain, err := issuer.exchange(refresh, saved.Token, func(write context.Context) error {
+		if recovering {
+			return nil
+		}
+		saved.RotatingAt = time.Now()
+		return s.save(write, store, saved)
+	})
 	if err != nil {
-		if !recovering && !uncertain {
+		if !recovering && !uncertain && !s.saved(store).RotatingAt.IsZero() {
 			saved.RotatingAt = time.Time{}
 			err = errors.Join(err, s.commitRotation(ctx, store, saved))
 		}
@@ -57,20 +66,55 @@ func (s System) rotate(ctx context.Context, store *tokens.Store, saved session) 
 	return next, nil
 }
 
-func (s System) exchange(ctx context.Context, old *oauth2.Token) (*oauth2.Token, bool, error) {
+type refreshBody struct {
+	io.ReadCloser
+	begin func() error
+}
+
+func (b refreshBody) Read(p []byte) (int, error) {
+	if err := b.begin(); err != nil {
+		return 0, err
+	}
+	return b.ReadCloser.Read(p)
+}
+
+type refreshTransport struct {
+	base    http.RoundTripper
+	prepare func(context.Context) error
+	once    sync.Once
+	started bool
+	err     error
+}
+
+func (t *refreshTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r := req.Clone(req.Context())
+	r.GetBody = nil
+	r.Body = refreshBody{req.Body, func() error {
+		t.once.Do(func() {
+			t.started = true
+			t.err = t.prepare(req.Context())
+		})
+		return t.err
+	}}
+	defer t.once.Do(func() { t.err = context.Canceled })
+	return t.base.RoundTrip(r)
+}
+
+func (s System) exchange(ctx context.Context, old *oauth2.Token, prepare func(context.Context) error) (*oauth2.Token, bool, error) {
+	transport := &refreshTransport{base: http.DefaultTransport, prepare: prepare}
 	hc := httpClient()
+	hc.Transport = transport
 	hc.Timeout = exchangeTimeout / 2
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, hc)
-	var sent atomic.Bool
-	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-		WroteRequest: func(httptrace.WroteRequestInfo) { sent.Store(true) },
-	})
 	source := s.oauth().TokenSource(ctx, old)
 	next, err := source.Token()
+	if transport.started && transport.err != nil {
+		return nil, false, fmt.Errorf("prepare Knowledge refresh: %w", transport.err)
+	}
 	if err == nil {
 		return next, false, nil
 	}
-	if reply, ok := errors.AsType[*oauth2.RetrieveError](err); !sent.Load() || (ok && reply.Response.StatusCode < 500) {
+	if reply, ok := errors.AsType[*oauth2.RetrieveError](err); !transport.started || (ok && reply.Response.StatusCode < 500) {
 		return nil, false, authError(ctx, err)
 	}
 	first := authError(ctx, err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/mark3labs/mcp-go/client"
@@ -20,6 +21,7 @@ type Reader struct {
 	gate     chan struct{}
 	conn     *client.Client
 	token    string
+	retryAt  atomic.Pointer[time.Time]
 }
 
 // NewReader opens a session lazily on the first read.
@@ -106,7 +108,8 @@ func (b *Reader) connect(ctx context.Context, token string) error {
 		return err
 	}
 	hc := httpClient()
-	hc.Transport = &retryTransport{base: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}}
+	auth := &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}
+	hc.Transport = &retryTransport{base: auth, retryAt: &b.retryAt}
 	stream, err := transport.NewStreamableHTTP(b.Origin()+"/mcp", transport.WithHTTPBasicClient(hc))
 	if err != nil {
 		return err

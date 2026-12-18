@@ -20,11 +20,15 @@ import (
 type terminalGateway struct {
 	requests []knowledge.Request
 	login    string
+	loginErr error
 }
 
 func (*terminalGateway) Origin() string { return "https://team.example" }
 
 func (g *terminalGateway) LoginID() (string, error) {
+	if g.loginErr != nil {
+		return "", g.loginErr
+	}
 	if g.login == "" {
 		return "first", nil
 	}
@@ -221,6 +225,38 @@ func TestKnowledgeLoginChangeClearsHistoryAndCursor(t *testing.T) {
 		if m.err != nil || m.currentURL != "worlds" || m.loginID != "second" || len(g.requests) != 3 || g.requests[2].Cursor != "" {
 			t.Fatalf("restart: %v %v", g.requests, m.err)
 		}
+	}
+}
+
+func TestKnowledgeLoginMismatchSurvivesStoreFailure(t *testing.T) {
+	g := &terminalGateway{}
+	m := initialModel("", browserSource{system: g}, "dark", nil)
+	m = terminalStep(t, m, m.initFetch(), false)
+	next, cmd := m.followLink("mark://team/")
+	g.login = "second"
+	page := cmd()
+	g.loginErr = errors.New("unreadable session")
+	m = terminalStep(t, next.(model), page, false)
+	if !errors.Is(m.err, knowledge.ErrLoginChanged) || len(m.history) != 0 || m.rawBody != "" || m.loginID != "" || m.addressBar.Value() != "" {
+		t.Fatalf("retained prior account after known login change: %v", m.err)
+	}
+}
+
+func TestKnowledgeRejectsCompletedPageAfterLoginChange(t *testing.T) {
+	g := &terminalGateway{}
+	m := initialModel("", browserSource{system: g}, "dark", nil)
+	m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+	m = terminalStep(t, m, m.initFetch(), false)
+	next, cmd := m.followLink("mark://team/")
+	page := cmd()
+	g.login = "second"
+	m = terminalStep(t, next.(model), page, false)
+	if !errors.Is(m.err, knowledge.ErrLoginChanged) || m.loading || m.currentURL != "" || m.rawBody != "" || len(m.history) != 0 || m.metadata != nil || len(m.links) != 0 {
+		t.Fatalf("displayed stale page %q under new login: %v", m.currentURL, m.err)
+	}
+	m = terminalStep(t, m, tea.KeyPressMsg{Code: 'w'}, true)
+	if m.loginID != "second" || m.currentURL != "worlds" || len(m.history) != 1 {
+		t.Fatalf("could not resume with new login: %v", m.err)
 	}
 }
 

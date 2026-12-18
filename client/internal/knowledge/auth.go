@@ -98,6 +98,10 @@ func authorizeDevice(ctx context.Context, cfg *oauth2.Config, resource string) (
 
 // Login authorizes the terminal with the broker's device flow.
 func (s System) Login(ctx context.Context, out io.Writer) error {
+	return s.withOriginLock(ctx, "login", func(string) error { return s.login(ctx, out) })
+}
+
+func (s System) login(ctx context.Context, out io.Writer) error {
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, httpClient())
 	if err := s.withStore(ctx, func(store *tokens.Store) error { return store.CheckWritable(ctx) }); err != nil {
 		return fmt.Errorf("prepare Knowledge session: %w", err)
