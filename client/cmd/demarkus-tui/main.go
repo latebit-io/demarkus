@@ -37,12 +37,13 @@ const (
 )
 
 type historyEntry struct {
-	scope    string
-	url      string
-	kind     knowledge.PageKind
-	rawBody  string
-	status   string
-	metadata map[string]string
+	listWarning string
+	scope       string
+	url         string
+	kind        knowledge.PageKind
+	rawBody     string
+	status      string
+	metadata    map[string]string
 }
 
 type model struct {
@@ -92,13 +93,10 @@ type model struct {
 	linkSegs   []termlinks.Segment // each link's cells and bytes in rendered, per line
 	hoverIdx   int                 // -1 = no hover, index of link under mouse cursor
 
-	// Fetch sequencing: ignore stale results from superseded fetches.
-	// currentURL is the document on screen, "" when none is. The address bar is
-	// an input and stops naming it as soon as it is edited.
-	currentURL string
-	kind       knowledge.PageKind
-	fetchSeq   uint64
-	// fetchCancel ends the fetch in flight; initFetch is the one Init starts.
+	currentURL  string
+	kind        knowledge.PageKind
+	fetchSeq    uint64
+	listWarning string
 	pendingPage pageRequest
 	fetchCancel context.CancelFunc
 	initFetch   tea.Cmd
@@ -141,15 +139,16 @@ type model struct {
 }
 
 type fetchResult struct {
-	readAt   time.Time
-	scope    string
-	result   fetch.Result
-	kind     knowledge.PageKind
-	err      error
-	loginID  string
-	graphURL string
-	url      string
-	seq      uint64
+	listWarning string
+	readAt      time.Time
+	scope       string
+	result      fetch.Result
+	kind        knowledge.PageKind
+	err         error
+	loginID     string
+	graphURL    string
+	url         string
+	seq         uint64
 }
 
 // externalOpenResult is sent after an attempt to open a URL in the system handler.
@@ -201,6 +200,10 @@ func (m *model) restoreHistory() {
 	m.showDocument(&entry)
 }
 
+func relativeTarget(dest string) bool {
+	return !strings.HasPrefix(dest, "/") && launcher.SchemeOf(dest) == ""
+}
+
 func (m *model) showDocument(entry *historyEntry) {
 	base, err := links.ResolutionBase(strings.TrimPrefix(entry.url, listPrefix), entry.metadata, entry.kind == knowledge.Directory)
 	if err != nil {
@@ -212,7 +215,11 @@ func (m *model) showDocument(entry *historyEntry) {
 	m.status = entry.status
 	m.metadata = entry.metadata
 	m.rawBody = entry.rawBody
+	m.listWarning = entry.listWarning
 	m.linkInfos = links.ExtractWithPositions(entry.rawBody)
+	if m.listWarning != "" {
+		m.linkInfos = slices.DeleteFunc(m.linkInfos, func(li links.LinkInfo) bool { return relativeTarget(li.Dest) })
+	}
 	m.links = make([]string, 0, len(m.linkInfos))
 	for _, li := range m.linkInfos {
 		dest := li.Dest
@@ -239,6 +246,9 @@ func (m *model) renderBody(body string) string {
 	if err != nil {
 		m.rendered, m.linkSegs = "", nil
 		return warnings + hiddentext.Reveal(body)
+	}
+	if m.listWarning != "" {
+		rendered = termlinks.Disable(rendered, relativeTarget)
 	}
 	rendered = warnings + rendered
 	shown := make([]termlinks.Link, len(m.linkInfos))
@@ -277,8 +287,12 @@ func (m *model) reshow() {
 	m.viewport.GotoTop()
 }
 
-// leaveDocument clears the link state of a document no longer on screen.
 func (m *model) leaveDocument() {
+	m.rawBody, m.listWarning = "", ""
+	m.clearLinks()
+}
+
+func (m *model) clearLinks() {
 	m.links, m.linkInfos = nil, nil
 	m.rendered, m.linkSegs = "", nil
 	m.linkIdx, m.hoverIdx = -1, -1
@@ -745,7 +759,10 @@ func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 	}
 	m.addressBar.SetValue(msg.url)
 
-	entry := historyEntry{url: msg.url, scope: msg.scope, rawBody: msg.result.Response.Body, status: msg.result.Response.Status, metadata: msg.result.Response.Metadata, kind: msg.kind}
+	entry := historyEntry{
+		url: msg.url, scope: msg.scope, kind: msg.kind, listWarning: msg.listWarning,
+		rawBody: msg.result.Response.Body, status: msg.result.Response.Status, metadata: msg.result.Response.Metadata,
+	}
 	m.showDocument(&entry)
 	if m.err != nil {
 		return m, tea.Batch(graphSave, notice)
@@ -933,7 +950,6 @@ func (m *model) leaveOverlay() bool {
 		m.restoreHistory()
 	case m.status == "bookmarks":
 		m.status = ""
-		m.rawBody = ""
 		m.metadata = nil
 		m.leaveDocument()
 		if m.ready {
@@ -1362,7 +1378,7 @@ func (m *model) startFetch(raw string) tea.Cmd {
 func (m *model) startPage(page pageRequest) tea.Cmd {
 	m.closePanel()
 	m.cancelFetch()
-	m.leaveDocument()
+	m.clearLinks()
 	m.loading, m.pendingRender, m.err = true, false, nil
 	m.focus = focusViewport
 	m.addressBar.Blur()

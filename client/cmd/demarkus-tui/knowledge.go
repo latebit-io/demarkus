@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -32,6 +33,9 @@ func (m *model) knowledgeWarnings() string {
 	}
 	if protocol.ClassifierFlagged(m.metadata) {
 		flags += docframe.Flags("", m.metadata)
+	}
+	if m.listWarning != "" {
+		flags += m.listWarning + "\n"
 	}
 	if flags == "" {
 		return ""
@@ -126,7 +130,13 @@ func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request
 	}
 	result, err := knowledge.Browse(ctx, reader, req)
 	if err != nil {
-		return fetchResult{err: err, loginID: req.LoginID, url: raw}
+		if result.Kind != knowledge.Unresolved || ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, knowledge.ErrLoginChanged) {
+			return fetchResult{err: err, loginID: req.LoginID, url: raw}
+		}
+		return fetchResult{
+			result: result.Result, readAt: result.ReadAt, kind: result.Kind, loginID: req.LoginID, url: raw,
+			listWarning: "Relative links disabled\n" + singleLine(fmt.Sprintf("%.256s", err.Error())),
+		}
 	}
 	if req.Action == "fetch" && result.Response.Status == protocol.StatusOK && knowledge.IncompleteDirectory(result.Response) {
 		req.Target, err = links.DirectoryBase(req.Target)

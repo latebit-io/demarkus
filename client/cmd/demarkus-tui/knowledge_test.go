@@ -1209,3 +1209,117 @@ func TestInvalidDirectoryNeverEntersHistory(t *testing.T) {
 		t.Fatalf("invalid cursor base requested: %v %v", page.err, g.requests)
 	}
 }
+
+type probeGateway struct {
+	terminalGateway
+	doc, list fetch.Result
+	err       error
+}
+
+func (g *probeGateway) Page(_ context.Context, req knowledge.Request) (fetch.Result, error) {
+	if req.Action == "list" {
+		return g.list, g.err
+	}
+	return g.doc, nil
+}
+
+func TestDocumentSurvivesFailedDirectoryCheck(t *testing.T) {
+	const raw = "mark://team/docs"
+	const body = "# Readable\n\n[Guide](guide.md)\n\n[Guide](/guide.md)\n\n[Site](https://example.org)\n"
+	for _, mode := range []string{"direct", "knowledge"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			g := &probeGateway{
+				doc:  fetchtest.Head(body, 3, map[string]string{"content-warning": "review first", "rel-uses": "other.md"}),
+				list: fetch.Result{Response: protocol.Response{Status: protocol.StatusServerError, Body: "LIST unavailable\x1b[2J"}},
+			}
+			source := browserSource{}
+			if mode == "knowledge" {
+				source.system = g
+			} else {
+				g.err = errors.New("LIST unavailable\x1b[2J")
+			}
+			m := initialModel("", source, "dark", nil)
+			if mode == "direct" {
+				m.fetcher = &fetchtest.Client{
+					FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) { return g.doc, nil },
+					ListFn:  func(context.Context, fetch.ListRequest) (fetch.Result, error) { return g.list, g.err },
+				}
+			}
+			m = terminalStep(t, m, tea.WindowSizeMsg{Width: 110, Height: 26}, false)
+			m.graphStore = graphstore.New()
+			m.graphStore.ObserveDocument(raw, graph.FetchResult{Status: "ok", Body: "[Old](/previous.md)", Metadata: map[string]string{"version": "2"}})
+			read := m.startFetch(raw)
+			m = terminalStep(t, m, read(), false)
+			check := func() {
+				t.Helper()
+				view := m.viewport.View()
+				if m.err != nil || m.currentURL != raw || m.rawBody != body || !strings.Contains(view, "Readable") ||
+					!strings.Contains(view, "review first") || !strings.Contains(view, "Relative links disabled") || !strings.Contains(strings.Join(strings.Fields(view), " "), "LIST unavailable") || strings.Contains(view, "\x1b[2J") {
+					t.Fatalf("failed to display fetched text and warnings: %q, %v", view, m.err)
+				}
+				if len(m.links) != 2 || m.links[0] != "mark://team/guide.md" || m.links[1] != "https://example.org" || len(m.linkSegs) < 2 {
+					t.Fatalf("wrong enabled links: %v, %v", m.links, m.linkSegs)
+				}
+				if strings.Contains(m.rendered, ";guide.md\x1b") || strings.Contains(m.rendered, ";guide.md\x07") {
+					t.Fatal("terminal can still open the ambiguous link")
+				}
+				selected := pressed(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+				if selected.linkIdx != 0 || !strings.Contains(selected.statusBarView(), "mark://team/guide.md") {
+					t.Fatalf("absolute link not selectable: %q", selected.statusBarView())
+				}
+			}
+			check()
+			if m.graphStore.EdgeCount() != 1 || len(m.graphStore.Backlinks("mark://team/previous.md")) != 1 || m.graphGeneration != 0 {
+				t.Fatal("unresolved read changed the graph")
+			}
+			m = pressed(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+			m = pressed(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+			m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+			view := m.View().Content
+			if !m.loading || !strings.Contains(view, "Relative links disabled") || strings.Contains(view, ";guide.md\x07") || strings.Contains(view, ";guide.md\x1b") {
+				t.Fatalf("resize during navigation lost link restrictions: %q", view)
+			}
+			g.err = nil
+			g.list = fetchtest.ListPage("/docs/", "", "guide.md")
+			read = m.startFetch(raw)
+			m = terminalStep(t, m, read(), false)
+			if m.err != nil || len(m.links) != 3 || m.links[0] != raw+"/guide.md" || len(m.graphStore.Backlinks(raw+"/other.md")) != 1 || strings.Contains(m.viewport.View(), "Relative links disabled") {
+				t.Fatalf("retry failed: %v, %v", m.err, m.links)
+			}
+			m = pressed(t, m, tea.KeyPressMsg{Code: '['})
+			m = terminalStep(t, m, tea.WindowSizeMsg{Width: 90, Height: 24}, false)
+			check()
+		})
+	}
+}
+
+func TestDirectoryCheckDoesNotRevealCancelledDocument(t *testing.T) {
+	for _, err := range []error{context.Canceled, knowledge.ErrLoginChanged} {
+		g := &probeGateway{doc: fetchtest.Head("# Private\n\n[Next](child.md)", 2, nil), err: err}
+		page := (terminalReader{system: g}).load(t.Context(), pageRequest{address: "mark://team/docs"})
+		if !errors.Is(page.err, err) || page.result.Response.Body != "" || page.graphURL != "" {
+			t.Fatalf("failed directory check exposed document: %+v", page)
+		}
+	}
+}
+
+func TestDirectoryWarningReleasesFailedListing(t *testing.T) {
+	var history []historyEntry
+	retained := memtest.Retained(func() {
+		g := &probeGateway{doc: fetchtest.Head("# Note\n\n[Next](next.md)", 1, nil)}
+		r := terminalReader{system: g}
+		for range maxHistory {
+			g.list.Response = protocol.Response{Status: protocol.StatusServerError, Body: "Unavailable " + strings.Repeat("listing ", 8192)}
+			page := r.load(t.Context(), pageRequest{address: "mark://team/docs"})
+			if page.err != nil || !strings.Contains(page.listWarning, "Unavailable") || len(page.listWarning) > 512 {
+				t.Fatalf("warning: %v, length %d", page.err, len(page.listWarning))
+			}
+			history = append(history, historyEntry{rawBody: page.result.Response.Body, listWarning: page.listWarning})
+		}
+	})
+	runtime.KeepAlive(history)
+	if retained > 1<<20 {
+		t.Fatalf("history retained %d bytes for short directory warnings", retained)
+	}
+}

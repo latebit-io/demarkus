@@ -75,10 +75,9 @@ func resolvePage(ctx context.Context, b PageReader, req Request, result fetch.Re
 	if req.Action != "fetch" || result.Response.Status != protocol.StatusOK {
 		return page, nil
 	}
-	failed := BrowserPage{ReadAt: page.ReadAt}
 	u, err := DirectURL(req.Target)
 	if err != nil {
-		return failed, err
+		return BrowserPage{ReadAt: page.ReadAt}, err
 	}
 	if GeneratedDirectory(result.Response.Metadata) || strings.HasSuffix(u.Path, "/") {
 		page.Kind = Directory
@@ -93,6 +92,7 @@ func resolvePage(ctx context.Context, b PageReader, req Request, result fetch.Re
 	}
 	u.Fragment, u.RawFragment = "", ""
 	probe := Request{Action: "list", Target: u.String() + "/", Limit: 1, LoginID: req.LoginID}
+	failed := BrowserPage{Result: result, ReadAt: page.ReadAt, Kind: Unresolved}
 	list, err := b.Page(ctx, probe)
 	if err != nil {
 		return failed, fmt.Errorf("check directory %s: %w", probe.Target, err)

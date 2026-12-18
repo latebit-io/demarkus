@@ -186,3 +186,16 @@ func TestBareAnchorDoesNotTakeAnotherLinksRegion(t *testing.T) {
 		t.Errorf("segments = %+v, want the one hyperlink located as link 1", segs)
 	}
 }
+
+func TestDisableKeepsTextAndAbsoluteLinkRegions(t *testing.T) {
+	relative := "\x1b]8;;guide.md\x1b\\\x1b[1mGuide\x1b[m\x1b]8;;\x1b\\"
+	absolute := renderedLink("/guide.md", "Guide")
+	rendered := "前 " + relative + "\n" + osc8("guide.md", "guide.md") + "\n" + absolute
+	got := Disable(rendered, func(dest string) bool { return dest == "guide.md" })
+	if visible(got) != visible(rendered) || got != "前 \x1b[1mGuide\x1b[m\nguide.md\n"+absolute {
+		t.Fatalf("unexpected text or terminal links: %q", got)
+	}
+	if segs := Locate(got, []Link{{"Guide", "/guide.md"}}); len(segs) != 1 || segs[0].Line != 2 {
+		t.Fatalf("wrong link enabled: %v", segs)
+	}
+}

@@ -198,10 +198,14 @@ the current directory listing supplies the live links.
 For an address like `mark://team/docs`, relative links can point to
 different places depending on whether `docs` is a document or a directory
 with an authored index. The clients check with `LIST` when needed. If the
-check fails, `mark_graph` reports an incomplete crawl. `mark_explore` can
-still show the document and available backlinks, with a warning. Neither
-refreshes the outgoing links from that read. Retry when `LIST` works, or
-use `mark://team/docs/` to crawl a known directory under its own URL.
+check fails, the TUI still shows the document and a warning. You can open
+absolute links, including paths starting with `/`. Relative links stay
+disabled until you reopen the page and the check succeeds.
+
+`mark_graph` reports an incomplete crawl when that check fails.
+`mark_explore` can still show the document and available backlinks, with
+a warning. None of these reads updates the document's outgoing links.
+Retry when `LIST` works, or use `mark://team/docs/` for a known directory.
 
 #### Upgrading or rolling back the shared graph
 

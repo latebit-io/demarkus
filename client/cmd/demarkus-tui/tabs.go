@@ -58,7 +58,7 @@ func (m *model) clearPage() {
 	m.closePanel()
 	m.leaveDocument()
 	m.loading, m.showHelp, m.pendingRender, m.fromCache = false, false, false, false
-	m.currentURL, m.rawBody, m.status, m.metadata, m.err = "", "", "", nil, nil
+	m.currentURL, m.status, m.metadata, m.err = "", "", nil, nil
 	m.history, m.histIdx = nil, -1
 	m.addressBar.Blur()
 	m.addressBar.SetValue("")
