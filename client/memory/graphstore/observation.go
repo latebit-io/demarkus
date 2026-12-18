@@ -215,7 +215,29 @@ func completeRecord(record *sourceRecord) bool {
 	return observedStatus(record.Node.Status) && (record.Node.Observation.Source == "" || (record.Node.Observation.Complete && record.Node.Observation.KnownView()))
 }
 
+func (r *sourceRecord) supersededFailure(current *StoredNode) bool {
+	return current != nil && r.Node.Observation.AttemptedAt.Before(current.Observation.AttemptedAt) && !completeRecord(r)
+}
+
+func (r *sourceRecord) retainLaterFailure(other *sourceRecord) bool {
+	current, last := &r.Node.Observation, &other.Node.Observation
+	if last.Problem != "incomplete" || !last.AttemptedAt.After(current.AttemptedAt) {
+		return false
+	}
+	if current.Source != "" && last.Source != "" && current.Source != last.Source {
+		return false
+	}
+	current.Problem, current.AttemptedAt = last.Problem, last.AttemptedAt
+	return true
+}
+
 func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRecord { //nolint:gocritic // candidates must remain independent of their stored owners
+	if incoming.supersededFailure(&previous.Node) {
+		return previous
+	}
+	if !observedStatus(previous.Node.Status) && completeRecord(&incoming) {
+		return incoming
+	}
 	old, next := previous.Node.Observation, incoming.Node.Observation
 	order := graph.CompareRevision(&next, &old)
 	problem := incoming.indexProblem(&previous)
@@ -261,18 +283,18 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 	if old.Source == "" && next.Source == "" {
 		return incoming
 	}
-	previous.Node.Observation.Problem = "revision-conflict"
-	previous.Node.Observation.AttemptedAt = next.AttemptedAt
+	previous.rejectedRead(&incoming, "revision-conflict")
 	return previous
 }
 
 func (r *sourceRecord) rejectedRead(incoming *sourceRecord, problem string) {
-	refreshDirectoryValidation(&r.Node, &incoming.Node)
 	o := &r.Node.Observation
-	o.Problem = problem
-	if attempt := incoming.Node.Observation.AttemptedAt; attempt.After(o.AttemptedAt) {
-		o.AttemptedAt = attempt
+	attempt := incoming.Node.Observation.AttemptedAt
+	if attempt.Before(o.AttemptedAt) {
+		return
 	}
+	refreshDirectoryValidation(&r.Node, &incoming.Node)
+	o.Problem, o.AttemptedAt = problem, attempt
 }
 
 func (r *sourceRecord) lastRevision() *graph.Observation {
@@ -422,6 +444,7 @@ func (s *Store) selectSourceLocked(key string, order []string) (selected sourceR
 	if chosen.Node.Seeded {
 		chosen.Node.CrawledAt = candidate.Node.CrawledAt
 	}
+	chosen.retainLaterFailure(&candidate)
 	return chosen, true
 }
 

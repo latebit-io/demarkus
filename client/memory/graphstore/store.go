@@ -374,18 +374,22 @@ func (s *Store) takeLocalsLocked(other *Store) bool {
 	changed := false
 	for key := range other.localSources {
 		theirs, _ := other.localRecordLocked(key)
-		if s.rejectsDiskReadLocked(key, &theirs) {
+		ours, held := s.localRecordLocked(key)
+		rejected := s.rejectsDiskReadLocked(key, &theirs)
+		compare := held && !rejected && !other.rejectsDiskReadLocked(key, &ours)
+		if rejected || compare && !theirs.replaces(&ours) {
+			updated := compare && ours.retainEvidence(&theirs)
+			if held && (ours.retainLaterFailure(&theirs) || updated) {
+				s.localSources[key], changed = ours, true
+				s.pruneEvidenceLocked([]string{key})
+			}
 			continue
 		}
-		if ours, held := s.localRecordLocked(key); held && !other.rejectsDiskReadLocked(key, &ours) {
-			if !theirs.replaces(&ours) {
-				if ours.retainEvidence(&theirs) {
-					s.localSources[key], changed = ours, true
-					s.pruneEvidenceLocked([]string{key})
-				}
-				continue
-			}
+		if compare {
 			theirs.retainEvidence(&ours)
+		}
+		if held {
+			theirs.retainLaterFailure(&ours)
 		}
 		s.localSources[key], changed = theirs, true
 		delete(s.representations, key)
@@ -416,6 +420,9 @@ func (s *Store) takeLocalsLocked(other *Store) bool {
 
 func (s *Store) rejectsDiskReadLocked(key string, read *sourceRecord) bool {
 	o := &read.Node.Observation
+	if !o.AttemptedAt.IsZero() && read.supersededFailure(s.nodes[key]) {
+		return true
+	}
 	if o.Revision == 0 || max(o.Revision, o.HighestRevision) >= s.sourceRevisions[o.Source] {
 		return false
 	}
@@ -431,6 +438,9 @@ func (s *Store) rejectsDiskReadLocked(key string, read *sourceRecord) bool {
 }
 
 func readLater(theirs, ours *StoredNode) bool {
+	if observedStatus(theirs.Status) != observedStatus(ours.Status) {
+		return observedStatus(theirs.Status)
+	}
 	switch graph.CompareRevision(&theirs.Observation, &ours.Observation) {
 	case "newer":
 		return true
@@ -444,6 +454,9 @@ func readLater(theirs, ours *StoredNode) bool {
 	next, old := &theirs.Observation, &ours.Observation
 	if next.Source != "" && next.Source == old.Source && !next.ObservedAt.IsZero() && !old.ObservedAt.IsZero() && !next.ObservedAt.Equal(old.ObservedAt) {
 		return next.ObservedAt.After(old.ObservedAt)
+	}
+	if theirs.CrawledAt.Equal(ours.CrawledAt) && next.Source == old.Source && next.ObservedAt.Equal(old.ObservedAt) {
+		return next.AttemptedAt.After(old.AttemptedAt)
 	}
 	return theirs.CrawledAt.After(ours.CrawledAt)
 }
@@ -559,6 +572,7 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 		if n.Incomplete {
 			node.Status = "partial"
 			node.Observation.Complete = false
+			node.Observation.Problem = "incomplete"
 		}
 		nodes = append(nodes, node)
 	}
@@ -582,6 +596,9 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 }
 
 func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) { //nolint:gocritic // the record is reconciled into a new one
+	if incoming.supersededFailure(s.nodes[key]) {
+		return
+	}
 	delete(s.representations, key)
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now
@@ -599,7 +616,7 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) {
 	}
 	if !observedStatus(incoming.Node.Status) {
 		for _, records := range s.seedGraphs {
-			if record, owned := records[key]; owned {
+			if record, owned := records[key]; owned && !incoming.supersededFailure(&record.Node) {
 				record.Node.Observation.Problem = "incomplete"
 				record.Node.Observation.AttemptedAt = incoming.Node.Observation.AttemptedAt
 				records[key] = record
@@ -612,6 +629,7 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) {
 			return
 		}
 		incoming.retainEvidence(&previous)
+		incoming.retainLaterFailure(&previous)
 	}
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now

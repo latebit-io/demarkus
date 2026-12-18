@@ -83,3 +83,180 @@ func TestMixedCaseMarkRootRequiresFetcher(t *testing.T) {
 		t.Fatalf("unvalidated root: %v, %v", g, err)
 	}
 }
+
+func TestDelayedFailedCrawlPreservesNewerSuccess(t *testing.T) {
+	for _, source := range []string{"local", "seed"} {
+		t.Run(source, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "graph.json")
+			s := loadAt(t, path)
+			fail := func(context.Context, links.Target) (graph.FetchResult, error) {
+				return graph.FetchResult{}, errors.New("offline")
+			}
+			var retained graph.Observation
+			refresh := func(*graph.Node) {
+				current := revisionGraph(3, "current")
+				applyRevision(s, source, current)
+				retained = s.GetNode(freshnessSource).Observation
+			}
+			_, err := s.CrawlAndPersist(t.Context(), freshnessSource, fail, CrawlOptions{OnNode: refresh})
+			if !errors.Is(err, graph.ErrIncomplete) {
+				t.Fatalf("failed crawl must still report its error: %v", err)
+			}
+			s = loadAt(t, path)
+			requireTargets(t, s, "current")
+			if got := s.GetNode(freshnessSource).Observation; got != retained {
+				t.Fatalf("older failure changed newer success: %+v, want %+v", got, retained)
+			}
+			s.ObserveDocument(freshnessSource, graph.FetchResult{Status: "error"})
+			if got := s.GetNode(freshnessSource).Observation; got.Problem != "incomplete" || !got.AttemptedAt.After(retained.AttemptedAt) {
+				t.Fatalf("later failure missing: %+v", got)
+			}
+		})
+	}
+}
+
+func TestPartialCrawlCannotMoveLastAttemptBackwards(t *testing.T) {
+	for _, revision := range []int{2, 4} {
+		s := New()
+		s.Merge(revisionGraph(3, "current"), nil)
+		partial := revisionGraph(revision, "obsolete")
+		partial.GetNode(freshnessSource).Incomplete = true
+		s.ObserveDocument(freshnessSource, graph.FetchResult{Status: "error"})
+		retained := s.GetNode(freshnessSource).Observation
+		s.Merge(partial, nil)
+		requireTargets(t, s, "current")
+		if got := s.GetNode(freshnessSource).Observation; got != retained {
+			t.Fatalf("earlier attempt changed the latest failure: %+v, want %+v", got, retained)
+		}
+	}
+}
+
+func TestOlderPartialCannotDisplaceAnotherWritersSuccess(t *testing.T) {
+	for _, successFirst := range []bool{true, false} {
+		path := filepath.Join(t.TempDir(), "graph.json")
+		a, b := loadAt(t, path), loadAt(t, path)
+		partial := revisionGraph(4, "obsolete")
+		partial.GetNode(freshnessSource).Incomplete = true
+		a.Merge(partial, nil)
+		b.Merge(revisionGraph(3, "current"), nil)
+		if successFirst {
+			a, b = b, a
+		}
+		saveWriters(t, a, b)
+		s := loadAt(t, path)
+		requireTargets(t, s, "current")
+		if got := s.GetNode(freshnessSource).Observation; got.Freshness() != "fresh" {
+			t.Fatalf("older failure displaced current observation: %+v", got)
+		}
+	}
+}
+
+func TestOutputLimitRecordsNewAttempt(t *testing.T) {
+	s := New()
+	s.Merge(revisionGraph(3, "current"), nil)
+	last := s.GetNode(freshnessSource).Observation
+	read := func(context.Context, links.Target) (graph.FetchResult, error) {
+		return graph.FetchResult{Status: "ok", Body: "# " + strings.Repeat("large title ", 200), Metadata: map[string]string{"version": "4"}}, nil
+	}
+	_, err := s.CrawlAndPersist(t.Context(), freshnessSource, read, CrawlOptions{MaxOutputBytes: 1024})
+	if !errors.Is(err, graph.ErrIncomplete) {
+		t.Fatalf("capped crawl: %v", err)
+	}
+	requireTargets(t, s, "current")
+	got := s.GetNode(freshnessSource).Observation
+	if got.Problem != "incomplete" || !got.AttemptedAt.After(last.AttemptedAt) || !got.ObservedAt.Equal(last.ObservedAt) {
+		t.Fatalf("capped attempt: %+v, previous: %+v", got, last)
+	}
+}
+
+func TestFailedWritersPreserveLatestAttempt(t *testing.T) {
+	for _, owner := range []string{"local", "seed"} {
+		for _, newerFirst := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/newerFirst=%t", owner, newerFirst), func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "graph.json")
+				s := loadAt(t, path)
+				current := revisionGraph(3, "current")
+				applyRevision(s, owner, current)
+				saveWriters(t, s)
+				a, b := loadAt(t, path), loadAt(t, path)
+				partial := revisionGraph(4, "obsolete")
+				partial.GetNode(freshnessSource).Incomplete = true
+				a.Merge(partial, nil)
+				b.ObserveDocument(freshnessSource, graph.FetchResult{Status: "error"})
+				latest := b.GetNode(freshnessSource).Observation
+				if newerFirst {
+					a, b = b, a
+				}
+				saveWriters(t, a, b)
+				s = loadAt(t, path)
+				requireTargets(t, s, "current")
+				if got := s.GetNode(freshnessSource).Observation; got != latest {
+					t.Fatalf("retained earlier attempt: %+v, want %+v", got, latest)
+				}
+			})
+		}
+	}
+}
+
+func applyRevision(s *Store, source string, g *graph.Graph) {
+	if source == "seed" {
+		seedRevision(s, "hub", g)
+		s.SetSeedEtag("hub", g.GetNode(freshnessSource).Observation.Etag)
+		return
+	}
+	s.Merge(g, nil)
+}
+
+func TestEarlierSuccessKeepsLaterFailure(t *testing.T) {
+	for _, initial := range []string{"empty", "local", "seed", "matching local", "matching seed"} {
+		for _, source := range []string{"local", "seed"} {
+			for _, order := range []string{"delayed", "saved first", "saved last"} {
+				t.Run(initial+"/"+source+"/"+order, func(t *testing.T) {
+					checkEarlierSuccess(t, initial, source, order)
+				})
+			}
+		}
+	}
+}
+
+func checkEarlierSuccess(t *testing.T, initial, source, order string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "graph.json")
+	if initial != "empty" {
+		s := loadAt(t, path)
+		if owner, matched := strings.CutPrefix(initial, "matching "); matched {
+			applyRevision(s, owner, revisionGraph(3, "current"))
+		} else {
+			applyRevision(s, initial, revisionGraph(2, "previous"))
+		}
+		saveWriters(t, s)
+	}
+	failed := loadAt(t, path)
+	writer := failed
+	if order != "delayed" {
+		writer = loadAt(t, path)
+	}
+	success := revisionGraph(3, "current")
+	failed.ObserveDocument(freshnessSource, graph.FetchResult{Status: "error"})
+	attempt := failed.GetNode(freshnessSource).Observation.AttemptedAt
+	applyRevision(writer, source, success)
+	switch order {
+	case "delayed":
+		saveWriters(t, failed)
+	case "saved first":
+		saveWriters(t, writer, failed)
+	case "saved last":
+		saveWriters(t, failed, writer)
+	}
+	restored := loadAt(t, path)
+	requireTargets(t, restored, "current")
+	got := restored.GetNode(freshnessSource).Observation
+	if got.Revision != 3 || got.Problem != "incomplete" || !got.AttemptedAt.Equal(attempt) {
+		t.Fatalf("latest failure lost: %+v, want %v", got, attempt)
+	}
+	restored.Merge(revisionGraph(4, "recovered"), nil)
+	requireTargets(t, restored, "recovered")
+	if fresh := restored.GetNode(freshnessSource).Observation; fresh.Freshness() != "fresh" {
+		t.Fatalf("failed to recover: %+v", fresh)
+	}
+}

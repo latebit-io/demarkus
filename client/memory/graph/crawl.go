@@ -312,7 +312,10 @@ func (r *crawlRun) observe(ctx context.Context, item crawlItem, res *crawlFetch)
 	}
 	node.Observation.Complete = SourceComplete(node)
 	if !r.reserveOutput(len(nodeSummary(node)) + 32) {
-		node = &Node{URL: item.url, Depth: item.depth, Incomplete: true}
+		node = &Node{
+			URL: item.url, Depth: item.depth, Incomplete: true,
+			Observation: Observation{AttemptedAt: node.Observation.AttemptedAt},
+		}
 		if !r.reserveOutput(len(nodeSummary(node))) {
 			return
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -36,6 +37,8 @@ func TestKnowledgeReadExitCodes(t *testing.T) {
 		{"graph-uppercase", 0, "[ok] Home", ""},
 		{"graph-unreachable", 1, "", "gateway offline"},
 		{"graph-refused", 1, "", "world unavailable"},
+		{"graph-json-refused", 1, `"complete":false`, "world unavailable"},
+		{"graph-json-direct-cancelled", 1, `"complete":false`, "cannot read graph root"},
 		{"graph-missing", 1, "", "not-found"},
 		{"graph-child", 0, "outcome: partial", ""},
 		{"info-refused", 1, "world unavailable", "server-error"},
@@ -56,7 +59,7 @@ func TestKnowledgeReadExitCodes(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if tc.scenario == "info-json-missing" && !json.Valid(out.Bytes()) {
+			if strings.Contains(tc.scenario, "-json-") && !json.Valid(out.Bytes()) {
 				t.Fatalf("invalid structured error: %q", out.String())
 			}
 			if cmd.ProcessState.ExitCode() != tc.code || !strings.Contains(out.String(), tc.out) || !strings.Contains(stderr.String(), tc.stderr) ||
@@ -69,6 +72,13 @@ func TestKnowledgeReadExitCodes(t *testing.T) {
 
 func runKnowledgeRead(t *testing.T, scenario string) {
 	t.Helper()
+	if scenario == "graph-json-direct-cancelled" {
+		t.Setenv(knowledge.SystemEnv, "")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		graphMain(ctx, []string{"-json", "-insecure", "mark://127.0.0.1:1/"})
+		return
+	}
 	duringTitle := make(chan *bookmarks.Store, 1)
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var call struct {
@@ -106,7 +116,7 @@ func runKnowledgeRead(t *testing.T, scenario string) {
 					break
 				}
 				fallthrough
-			case "info-refused", "graph-refused":
+			case "info-refused", "graph-refused", "graph-json-refused":
 				text = "status: server-error\n\nworld unavailable"
 			case "info-missing", "info-json-missing", "graph-missing":
 				text = "status: not-found\n\nmissing"
@@ -172,7 +182,11 @@ func runKnowledgeRead(t *testing.T, scenario string) {
 	if scenario == "graph-uppercase" {
 		root = "MARK://TEAM/"
 	}
-	graphMain(t.Context(), []string{"-knowledge", ts.URL, "-depth", "1", root})
+	args := []string{"-knowledge", ts.URL, "-depth", "1", root}
+	if scenario == "graph-json-refused" {
+		args = append([]string{"-json"}, args...)
+	}
+	graphMain(t.Context(), args)
 }
 
 func TestKnowledgeShellNeverSendsOKFToADirectHost(t *testing.T) {

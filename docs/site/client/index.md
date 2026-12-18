@@ -184,16 +184,37 @@ demarkus edit --insecure -auth $TOKEN mark://localhost:6309/new-doc.md
 demarkus graph --insecure -depth 3 mark://localhost:6309/index.md
 ```
 
+`demarkus graph` exits nonzero if it cannot read the starting page. If
+only a linked page fails, it returns the partial graph and exits zero.
+With `-json`, check `complete` and the individual node errors as well as
+the exit code. This applies to direct and Knowledge crawls.
+
 The CLI, TUI and MCP tools share `~/.mark/graph.json` for direct browsing.
 Each crawl updates the graph. The MCP tools can also load a verified
 `/graph/manifest.md` snapshot or fall back to `/graph.md`. A newer source
 revision can replace older links. When an authored index is archived,
 the current directory listing supplies the live links.
 
-The client reads existing version 4 graph caches. A graph that needs
-directory link bases or saved index evidence uses version 5. Older tools
-cannot open a version 5 graph. Update `demarkus`, `demarkus-tui` and
-`demarkus-mcp` together when sharing a graph.
+For an address like `mark://team/docs`, relative links can point to
+different places depending on whether `docs` is a document or a directory
+with an authored index. The clients check with `LIST` when needed. If the
+check fails, `mark_graph` reports an incomplete crawl. `mark_explore` can
+still show the document and available backlinks, with a warning. Neither
+refreshes the outgoing links from that read. Retry when `LIST` works, or
+use `mark://team/docs/` to crawl a known directory under its own URL.
+
+#### Upgrading or rolling back the shared graph
+
+Update `demarkus`, `demarkus-tui` and `demarkus-mcp` together. They read
+version 4 caches and write version 5 when they need to remember directory
+link bases or links from an archived index. Older clients cannot open
+version 5, even after all three binaries are rolled back.
+
+If you may need to roll back, stop all three clients and make a private
+backup of `~/.mark/graph.json` before upgrading. To roll back, stop the
+clients again, set the version 5 file aside, then restore the version 4
+backup or start with an empty cache and recrawl. Changes recorded only in
+version 5 stay in that file. The documents on the Soul are unaffected.
 
 ### Open Knowledge Format codec
 

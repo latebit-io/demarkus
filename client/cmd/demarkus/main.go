@@ -456,18 +456,17 @@ func graphMain(ctx context.Context, args []string) {
 		fatalRequest(errors.Join(err, closeErr))
 	}
 	warning := graph.CrawlWarning(err, g.Outcome)
-	if broker.selected {
-		if failure := errors.Join(graphRootError(g), closeErr); failure != nil {
-			fatalRequest(errors.Join(failure, warning))
-		}
+	failure := errors.Join(graphRootError(g), closeErr)
+	if *structured && closeErr == nil {
+		failure = errors.Join(failure, graphJSON(os.Stdout, g))
+	}
+	if failure != nil {
+		fatalRequest(errors.Join(failure, warning))
 	}
 	if warning != nil {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", hiddentext.Reveal(warning.Error()))
 	}
 	if *structured {
-		if err := graphJSON(os.Stdout, g); err != nil {
-			fatalRequest(err)
-		}
 		return
 	}
 	fmt.Printf("\nGraph: %d nodes, %d edges\n%s\n", g.NodeCount(), g.EdgeCount(), g.Outcome.Summary())
