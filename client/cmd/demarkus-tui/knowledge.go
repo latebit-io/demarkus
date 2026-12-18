@@ -140,7 +140,7 @@ func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request
 		}
 	}
 	err = formatPage(reader, req, &result.Response)
-	page := fetchResult{result: result.Result, kind: result.Kind, err: err, loginID: req.LoginID, url: raw}
+	page := fetchResult{result: result.Result, readAt: result.ReadAt, kind: result.Kind, err: err, loginID: req.LoginID, url: raw}
 	if req.Action != "fetch" {
 		return page
 	}

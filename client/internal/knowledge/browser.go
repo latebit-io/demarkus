@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/links"
@@ -56,15 +57,23 @@ const (
 // BrowserPage retains the directory base for relative references.
 type BrowserPage struct {
 	fetch.Result
-	Kind PageKind
+	ReadAt time.Time
+	Kind   PageKind
 }
 
 // Browse resolves ambiguous index aliases for navigation and graph extraction.
 func Browse(ctx context.Context, b PageReader, req Request) (BrowserPage, error) {
 	result, err := b.Page(ctx, req)
-	page := BrowserPage{Result: result}
-	if err != nil || req.Action != "fetch" || result.Response.Status != protocol.StatusOK {
-		return page, err
+	if err != nil {
+		return BrowserPage{Result: result}, err
+	}
+	return resolvePage(ctx, b, req, result)
+}
+
+func resolvePage(ctx context.Context, b PageReader, req Request, result fetch.Result) (BrowserPage, error) {
+	page := BrowserPage{Result: result, ReadAt: time.Now().UTC()}
+	if req.Action != "fetch" || result.Response.Status != protocol.StatusOK {
+		return page, nil
 	}
 	u, err := DirectURL(req.Target)
 	if err != nil {
@@ -237,18 +246,23 @@ func graphRead(b PageReader, loginID string) graphstore.FetchFunc {
 		if err != nil {
 			return graph.FetchResult{}, errors.Join(fetch.ResponseBudgetError(ctx), err)
 		}
-		resp := result.Response
-		if resp.Status != protocol.StatusOK && resp.Status != protocol.StatusNotFound && resp.Status != protocol.StatusArchived {
-			return graph.FetchResult{}, ResponseError(resp)
-		}
-		if resp.Status == protocol.StatusOK && GeneratedDirectory(resp.Metadata) {
-			resp.Body, err = DirectoryLinks(req, resp)
-			if err != nil {
-				return graph.FetchResult{}, err
-			}
-		}
-		return graph.FetchResult{Status: resp.Status, Body: resp.Body, Metadata: resp.Metadata, Directory: result.Kind == Directory}, nil
+		return result.graphResult(req)
 	}
+}
+
+func (p *BrowserPage) graphResult(req Request) (graph.FetchResult, error) {
+	resp := p.Response
+	if resp.Status != protocol.StatusOK && resp.Status != protocol.StatusNotFound && resp.Status != protocol.StatusArchived {
+		return graph.FetchResult{}, ResponseError(resp)
+	}
+	if resp.Status == protocol.StatusOK && GeneratedDirectory(resp.Metadata) {
+		body, err := DirectoryLinks(req, resp)
+		if err != nil {
+			return graph.FetchResult{}, err
+		}
+		resp.Body = body
+	}
+	return graph.FetchResult{ReadAt: p.ReadAt, Status: resp.Status, Body: resp.Body, Metadata: resp.Metadata, Directory: p.Kind == Directory}, nil
 }
 
 // GeneratedDirectory recognizes a FETCH directory without an authored index.

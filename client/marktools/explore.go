@@ -32,8 +32,7 @@ type RelationsArgs struct {
 	Revalidate bool
 }
 
-// Explore answers mark_explore: one card that orients an agent on a document
-// without its body. Only the fetch can fail it; every other part degrades.
+// Explore summarizes a document and its graph neighborhood.
 func (t *Tools) Explore(ctx context.Context, args ExploreArgs) Result { //nolint:gocritic // arguments by value, like every tool
 	docURL, _, _ := strings.Cut(args.URL, "#")
 	target, bad := t.resolve(ctx, docURL)
@@ -51,21 +50,15 @@ func (t *Tools) Explore(ctx context.Context, args ExploreArgs) Result { //nolint
 	if binary {
 		observed.Response.Body = ""
 	}
-	// No store is not a failure here: the card says so in its graph section.
 	scope, _ := t.graphScope(ctx)
+	cacheWarning := observe(ctx, scope, &target, observed)
 	if result.Response.Status != protocol.StatusOK {
 		out := mcpfmt.Full(result, mcpfmt.FetchKeys...)
-		if warning := observe(scope, &target, observed); warning != "" {
-			out += mcpfmt.Note(strings.TrimSuffix(warning, "\n"))
+		if cacheWarning != "" {
+			out += mcpfmt.Note(strings.TrimSuffix(cacheWarning, "\n"))
 		}
 		return text(out)
 	}
-	if scope != nil {
-		scope.seed(ctx, target)
-	}
-	cacheWarning := observe(scope, &target, observed)
-
-	// An outline over a binary body is garbage; say what it is instead.
 	if binary {
 		notice := nonMarkdownNotice(len(body))
 		if cacheWarning != "" {
@@ -89,13 +82,22 @@ func (t *Tools) Explore(ctx context.Context, args ExploreArgs) Result { //nolint
 	return text(mcpfmt.FullWith(result, b.String(), extra, mcpfmt.FetchKeys...))
 }
 
-// observe records what the fetch saw in the graph store and saves it; the
-// string is a warning for the card when the save failed.
-func observe(scope *GraphScope, target *Target, result fetch.Result) string {
+func observe(ctx context.Context, scope *GraphScope, target *Target, result fetch.Result) string {
 	if scope == nil {
 		return ""
 	}
-	seen := observed{*target, graph.FetchResult{Status: result.Response.Status, Body: result.Response.Body, Metadata: result.Response.Metadata}}
+	read := graph.FetchResult{Status: result.Response.Status, Body: result.Response.Body, Metadata: result.Response.Metadata}
+	if read.Status == protocol.StatusOK {
+		var err error
+		if scope.ResolveRead != nil {
+			read, err = scope.ResolveRead(ctx, target.NodeURL, result)
+		}
+		scope.seed(ctx, *target)
+		if err != nil {
+			return fmt.Sprintf("graph cache read failed: %v\n", err)
+		}
+	}
+	seen := observed{*target, read}
 	if err := scope.record([]observed{seen}); err != nil {
 		return fmt.Sprintf("graph cache save failed: %v\n", err)
 	}

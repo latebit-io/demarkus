@@ -141,6 +141,7 @@ type model struct {
 }
 
 type fetchResult struct {
+	readAt   time.Time
 	scope    string
 	result   fetch.Result
 	kind     knowledge.PageKind
@@ -732,7 +733,8 @@ func (m model) handleFetchResult(msg fetchResult) (tea.Model, tea.Cmd) {
 	m.fromCache = msg.result.FromCache
 	var graphSave tea.Cmd
 	if msg.graphURL != "" && m.graphStore != nil && m.graphStore.ObserveDocument(msg.graphURL, graph.FetchResult{
-		Status: msg.result.Response.Status, Body: msg.result.Response.Body, Metadata: msg.result.Response.Metadata, Directory: msg.kind == knowledge.Directory,
+		ReadAt: msg.readAt, Status: msg.result.Response.Status, Body: msg.result.Response.Body,
+		Metadata: msg.result.Response.Metadata, Directory: msg.kind == knowledge.Directory,
 	}) {
 		m.graphGeneration++
 		graphSave = saveGraphStore(m.graphStore, m.graphGeneration)

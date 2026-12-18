@@ -524,3 +524,77 @@ func TestAbsenceKeepsRevisionFromOtherWriter(t *testing.T) {
 		}
 	}
 }
+
+func TestLateCrawlCannotReplaceRestoredIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	crawler := loadAt(t, path)
+	crawler.ObserveDocument(aliasURL, aliasRead(true))
+	if err := crawler.Save(); err != nil {
+		t.Fatal(err)
+	}
+	other := loadAt(t, path)
+	restore := func(node *graph.Node) {
+		if !node.Observation.GeneratedDirectory {
+			t.Fatal("expected generated directory")
+		}
+		restored := aliasRead(true)
+		restored.Metadata["version"] = "4"
+		other.ObserveDocument(aliasURL, restored)
+		if err := other.Save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(context.Context, links.Target) (graph.FetchResult, error) { return generatedListing(), nil }
+	if _, err := crawler.CrawlAndPersist(t.Context(), aliasURL, read, CrawlOptions{OnNode: restore}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*Store{crawler, loadAt(t, path)} {
+		if node := s.GetNode(aliasURL); node.Observation.Revision != 4 || node.Observation.GeneratedDirectory || len(s.Backlinks(aliasURL+"/child.md")) > 0 {
+			t.Fatalf("late crawl displaced restored index: %+v", node)
+		}
+		checkAliasEdges(t, s)
+	}
+}
+
+func TestUnrelatedSavePreservesAbsenceAfterSeedWithdrawal(t *testing.T) {
+	for _, listing := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "graph.json")
+		s := loadAt(t, path)
+		s.ObserveDocument(aliasURL, aliasRead(true))
+		seedRevision(s, "hub", revisionGraphFor(aliasURL, 5, "seed"))
+		s.ReplaceSeed("hub", nil, nil)
+		if listing {
+			s.ObserveDocument(aliasURL, generatedListing())
+		}
+		saveWriters(t, s)
+		other := loadAt(t, path)
+		other.ObserveDocument(aliasURL, graph.FetchResult{Status: "not-found"})
+		s.Merge(revisionGraphFor("mark://source/other", 1, ""), nil)
+		saveWriters(t, other, s)
+		restored := loadAt(t, path)
+		if node := restored.GetNode(aliasURL); node.Status != "not-found" || restored.EdgeCount() != 0 {
+			t.Fatalf("unrelated save revived absent links: %+v", node)
+		}
+	}
+}
+
+func TestDelayedSaveCannotReplaceIndexEvidenceBelowSeedRevision(t *testing.T) {
+	for _, seedFirst := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "graph.json")
+		a, b := loadAt(t, path), loadAt(t, path)
+		a.ObserveDocument(aliasURL, aliasRead(true))
+		a.ObserveDocument(aliasURL, generatedListing())
+		seedRevision(a, "hub", revisionGraphFor(aliasURL, 5, "seed"))
+		b.Merge(revisionGraphFor(aliasURL, 4, "obsolete"), nil)
+		if !seedFirst {
+			a, b = b, a
+		}
+		saveWriters(t, a, b)
+		s := loadAt(t, path)
+		s.ReplaceSeed("hub", nil, nil)
+		index, edges := s.LastIndexEdges(aliasURL)
+		if index.Revision != 3 || len(edges) != 2 || len(s.Backlinks(aliasURL+"/child.md")) != 1 {
+			t.Fatalf("stale writer displaced local evidence: %+v %+v", index, edges)
+		}
+	}
+}

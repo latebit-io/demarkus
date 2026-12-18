@@ -224,8 +224,7 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 	}
 	if problem != "" {
 		if direct {
-			previous.Node.Observation.Problem = problem
-			previous.Node.Observation.AttemptedAt = next.AttemptedAt
+			previous.rejectedRead(&incoming, problem)
 		}
 		return previous
 	}
@@ -248,6 +247,7 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 	}
 	if direct && next.Source != "" && (old.Source == "" || old.Source == next.Source) {
 		if next.ObservedAt.Before(old.ObservedAt) {
+			previous.retainEvidence(&incoming)
 			return previous
 		}
 		if acceptDirect(&previous, &incoming, order) {
@@ -266,15 +266,29 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 	return previous
 }
 
+func (r *sourceRecord) rejectedRead(incoming *sourceRecord, problem string) {
+	refreshDirectoryValidation(&r.Node, &incoming.Node)
+	o := &r.Node.Observation
+	o.Problem = problem
+	if attempt := incoming.Node.Observation.AttemptedAt; attempt.After(o.AttemptedAt) {
+		o.AttemptedAt = attempt
+	}
+}
+
+func (r *sourceRecord) lastRevision() *graph.Observation {
+	if r.index != nil {
+		return &r.index.Observation
+	}
+	return &r.Node.Observation
+}
+
 func acceptDirect(previous, incoming *sourceRecord, order string) bool {
 	old, next := &previous.Node.Observation, &incoming.Node.Observation
 	if next.GeneratedDirectory && incoming.Node.Status == protocol.StatusOK {
 		return true
 	}
 	if gone(incoming.Node.Status) {
-		if previous.index != nil {
-			old = &previous.index.Observation
-		}
+		old = previous.lastRevision()
 		next.Revision = max(next.Revision, old.Revision)
 		if next.Etag == "" {
 			next.Etag = old.Etag
@@ -354,11 +368,17 @@ func refreshValidation(current, next *graph.Observation) {
 
 func (s *Store) localRecordLocked(key string) (sourceRecord, bool) {
 	record, found := s.localSources[key]
-	o := &record.Node.Observation
-	if found && (o.GeneratedDirectory || gone(record.Node.Status)) {
-		o.HighestRevision = max(o.HighestRevision, s.sourceRevisions[o.Source])
+	if !found {
+		return record, false
 	}
-	return record, found
+	o := &record.Node.Observation
+	if o.Source == "" && s.sourceRevisions[key] > 0 {
+		o.Source = key
+	}
+	if highest := s.sourceRevisions[o.Source]; highest > o.Revision {
+		o.HighestRevision = max(o.HighestRevision, highest)
+	}
+	return record, true
 }
 
 func (s *Store) selectSourcesLocked() map[string]sourceRecord {

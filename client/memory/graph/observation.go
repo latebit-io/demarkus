@@ -59,6 +59,9 @@ func (r *FetchResult) Observation(url string) Observation {
 		url = r.Source
 	}
 	o := Observe(url, r.Metadata)
+	if !r.ReadAt.IsZero() && o.Source != "" {
+		o.ObservedAt, o.AttemptedAt = r.ReadAt, r.ReadAt
+	}
 	o.GeneratedDirectory = r.Directory && r.Metadata["entries"] != "" && r.Metadata["version"] == ""
 	return o
 }

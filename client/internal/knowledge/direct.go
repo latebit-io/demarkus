@@ -9,6 +9,7 @@ import (
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/listwalk"
+	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
 )
@@ -40,6 +41,16 @@ type Direct struct {
 
 // GraphFetch crawls a Soul using the same directory resolution.
 func (d Direct) GraphFetch() graphstore.FetchFunc { return graphRead(d, "") }
+
+// GraphResult resolves an existing Soul read for graph extraction.
+func (d Direct) GraphResult(ctx context.Context, raw string, result fetch.Result) (graph.FetchResult, error) {
+	req := Request{Action: "fetch", Target: raw}
+	page, err := resolvePage(ctx, d, req, result)
+	if err != nil {
+		return graph.FetchResult{}, err
+	}
+	return page.graphResult(req)
+}
 
 // Page reads a document, directory or search page.
 func (d Direct) Page(ctx context.Context, req Request) (fetch.Result, error) {

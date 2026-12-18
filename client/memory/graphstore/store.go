@@ -347,14 +347,37 @@ func (s *Store) mergeDisk() error {
 	return nil
 }
 
-// takeLocked merges another process's store: a local source it read at a
-// newer revision, or later, replaces this one's; a seed this process did
-// not replace itself is taken at the other's generation.
 func (s *Store) takeLocked(other *Store) {
+	changed := s.takeLocalsLocked(other)
+	for owner, records := range other.seedGraphs {
+		if _, held := s.seedGraphs[owner]; s.seedDirty[owner] != 0 || (held && s.seedEtags[owner] == other.seedEtags[owner]) {
+			continue
+		}
+		s.seedGraphs[owner], s.seedEtags[owner], changed = records, other.seedEtags[owner], true
+		delete(s.worldPins, owner)
+	}
+	if s.sourceRevisions == nil {
+		s.sourceRevisions = make(map[string]int)
+	}
+	for source, revision := range other.sourceRevisions {
+		if revision > s.sourceRevisions[source] {
+			s.sourceRevisions[source], changed = revision, true
+		}
+	}
+	if changed {
+		s.rebuildSeedsLocked()
+		s.patchLocked(s.sweepDeadLocked(time.Now().UTC()))
+	}
+}
+
+func (s *Store) takeLocalsLocked(other *Store) bool {
 	changed := false
 	for key := range other.localSources {
 		theirs, _ := other.localRecordLocked(key)
-		if ours, held := s.localRecordLocked(key); held {
+		if s.rejectsDiskReadLocked(key, &theirs) {
+			continue
+		}
+		if ours, held := s.localRecordLocked(key); held && !other.rejectsDiskReadLocked(key, &ours) {
 			if !theirs.replaces(&ours) {
 				if ours.retainEvidence(&theirs) {
 					s.localSources[key], changed = ours, true
@@ -374,24 +397,37 @@ func (s *Store) takeLocked(other *Store) {
 			s.evidence[key] = evidence
 		}
 	}
-	for owner, records := range other.seedGraphs {
-		if _, held := s.seedGraphs[owner]; s.seedDirty[owner] != 0 || (held && s.seedEtags[owner] == other.seedEtags[owner]) {
-			continue
+	if len(other.seedGraphs) > 0 {
+		for key := range s.localSources {
+			if _, held := other.localSources[key]; held {
+				continue
+			}
+			ours, _ := s.localRecordLocked(key)
+			if other.rejectsDiskReadLocked(key, &ours) {
+				delete(s.localSources, key)
+				delete(s.representations, key)
+				delete(s.evidence, key)
+				changed = true
+			}
 		}
-		s.seedGraphs[owner], s.seedEtags[owner], changed = records, other.seedEtags[owner], true
-		delete(s.worldPins, owner)
 	}
-	if !changed {
-		return
+	return changed
+}
+
+func (s *Store) rejectsDiskReadLocked(key string, read *sourceRecord) bool {
+	o := &read.Node.Observation
+	if o.Revision == 0 || max(o.Revision, o.HighestRevision) >= s.sourceRevisions[o.Source] {
+		return false
 	}
-	if s.sourceRevisions == nil {
-		s.sourceRevisions = make(map[string]int)
+	local, held := s.localSources[key]
+	if held && gone(read.Node.Status) && graph.CompareRevision(o, local.lastRevision()) == "equal" {
+		return false
 	}
-	for source, revision := range other.sourceRevisions {
-		s.sourceRevisions[source] = max(s.sourceRevisions[source], revision)
+	if seed := s.nodes[key]; seed != nil && seed.Seeded && seed.Observation.Source == o.Source {
+		return !o.ObservedAt.Before(seed.Observation.ObservedAt)
 	}
-	s.rebuildSeedsLocked()
-	s.patchLocked(s.sweepDeadLocked(time.Now().UTC()))
+	source := local.Node.Observation.Source
+	return held && (source == "" || source == o.Source)
 }
 
 func readLater(theirs, ours *StoredNode) bool {
@@ -404,6 +440,10 @@ func readLater(theirs, ours *StoredNode) bool {
 		if differentBases(theirs, ours) {
 			return theirs.DirectoryBase
 		}
+	}
+	next, old := &theirs.Observation, &ours.Observation
+	if next.Source != "" && next.Source == old.Source && !next.ObservedAt.IsZero() && !old.ObservedAt.IsZero() && !next.ObservedAt.Equal(old.ObservedAt) {
+		return next.ObservedAt.After(old.ObservedAt)
 	}
 	return theirs.CrawledAt.After(ours.CrawledAt)
 }
@@ -503,9 +543,7 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 	return doc, s.seedGen
 }
 
-// Merge replaces only fully observed sources; partial observations add new edges
-// without regressing stored rows or their last-known-good outgoing sets. Only
-// the sources g names are reselected: the cost is theirs, not the store's.
+// Merge reconciles crawled sources with stored evidence.
 func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -531,7 +569,7 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	records := sourceRecords(nodes, edges)
 	keys := make([]string, 0, len(records))
 	for key := range records {
-		s.localSources[key] = s.acceptLocked(key, records[key], now)
+		s.acceptLocked(key, records[key], now)
 		keys = append(keys, key)
 	}
 	s.pruneEvidenceLocked(keys)
@@ -543,14 +581,19 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	return len(nodes)
 }
 
-// acceptLocked is the local record of key once incoming, one read of it, is
-// weighed against what the store holds.
-func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) sourceRecord { //nolint:gocritic // the record is reconciled into a new one
+func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) { //nolint:gocritic // the record is reconciled into a new one
 	delete(s.representations, key)
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now
 	}
 	previous, exists := s.localRecordLocked(key)
+	if next := &incoming.Node.Observation; next.Revision > 0 && next.Revision < s.sourceRevisions[next.Source] {
+		if exists && previous.Node.Observation.Source == next.Source {
+			previous.rejectedRead(&incoming, "revision-regression")
+			s.localSources[key] = previous
+		}
+		return
+	}
 	if selected := s.nodes[key]; gone(incoming.Node.Status) && selected != nil && selected.Seeded {
 		previous, exists = s.selectedRecordLocked(key)
 	}
@@ -565,12 +608,14 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) s
 	}
 	if exists {
 		incoming = reconcileObservation(previous, incoming, true)
+		if incoming.Node.Seeded {
+			return
+		}
 		incoming.retainEvidence(&previous)
 	}
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now
 	}
-	incoming.Node.Seeded = false
 	incoming.Node.GoneAt = time.Time{}
 	if gone(incoming.Node.Status) {
 		incoming.Node.GoneAt = now
@@ -578,7 +623,7 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) s
 			incoming.Node.GoneAt = held.GoneAt
 		}
 	}
-	return incoming
+	s.localSources[key] = incoming
 }
 
 // gone is a status that confirms the document is not there to read.

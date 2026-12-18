@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/latebit-io/demarkus/client/links"
@@ -582,4 +583,27 @@ func TestCrawlReportsInvalidDirectoryBase(t *testing.T) {
 	if node == nil || node.Status != "error" || node.Observation.Complete || node.Error == "" {
 		t.Fatalf("missing address error: %+v", node)
 	}
+}
+
+func TestCrawlDatesReadsBeforeWaitingForOtherWorkers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fetch := fetchFunc(func(_ context.Context, target links.Target) (FetchResult, error) {
+			if target.Path == "/" {
+				return FetchResult{Status: "ok", Body: "[fast](/fast) [slow](/slow)"}, nil
+			}
+			if target.Path == "/slow" {
+				time.Sleep(time.Minute)
+			}
+			return FetchResult{Status: "ok"}, nil
+		})
+		g, err := Crawl(t.Context(), "mark://host/", fetch, CrawlOptions{MaxDepth: 1, Workers: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fast := g.GetNode("mark://host/fast").Observation
+		slow := g.GetNode("mark://host/slow").Observation
+		if slow.ObservedAt.Sub(fast.ObservedAt) != time.Minute || !fast.AttemptedAt.Equal(fast.ObservedAt) {
+			t.Fatalf("read times were lost: fast=%+v slow=%+v", fast, slow)
+		}
+	})
 }

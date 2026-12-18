@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/latebit-io/demarkus/client/fetch"
@@ -26,6 +27,7 @@ type Fetcher interface {
 
 // FetchResult holds the response from a fetch operation.
 type FetchResult struct {
+	ReadAt    time.Time
 	Directory bool
 	Source    string
 	Status    string
@@ -411,6 +413,9 @@ func fetchItem(ctx context.Context, url string, fetcher Fetcher) crawlFetch {
 		return crawlFetch{err: err}
 	}
 	result, err := fetcher.Fetch(ctx, target)
+	if result.ReadAt.IsZero() {
+		result.ReadAt = time.Now().UTC()
+	}
 	return crawlFetch{result: result, err: err, fetched: true}
 }
 
