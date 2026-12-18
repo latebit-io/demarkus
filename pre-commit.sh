@@ -25,6 +25,9 @@ echo "Checking comment length on changed code..."
 bash scripts/test-check-comment-length.sh
 bash scripts/check-comment-length.sh
 
+echo "Checking commit message rules..."
+bash scripts/test-check-commit-message.sh
+
 echo "Checking shell scripts..."
 bash scripts/check-shell.sh
 

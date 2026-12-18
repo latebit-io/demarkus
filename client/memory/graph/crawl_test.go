@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/latebit-io/demarkus/client/links"
@@ -506,4 +507,103 @@ func TestCrawlLeavesGeneratedGraphDataOut(t *testing.T) {
 	if g, err := Crawl(context.Background(), "mark://host/graph.md", f, CrawlOptions{}); err == nil || g != nil || len(f.calls) != calls {
 		t.Errorf("crawl from the export = %v, %v after %d fetches, want a refusal before any fetch", g, err, len(f.calls)-calls)
 	}
+}
+
+func TestHistoricalSourceKeepsIdentityAndResolvesFromDocument(t *testing.T) {
+	const raw = "mark://team/docs/notes%20one.md/v2"
+	resp := FetchResult{Body: "[Guide](guide.md)", Metadata: map[string]string{"version": "2", "current-version": "4", "rel-uses": "related.md"}}
+	doc, err := resp.Resolve(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges := doc.Edges().Edges
+	if got := ExtractDocumentEdges(raw, resp.Body, resp.Metadata); !slices.Equal(got.Edges, edges) {
+		t.Fatalf("historical extraction disagrees: %+v", got)
+	}
+	if len(edges) != 2 || edges[0].To != "mark://team/docs/guide.md" || edges[1].To != "mark://team/docs/related.md" {
+		t.Fatalf("wrong targets: %+v", edges)
+	}
+	if edges[0].From != raw || edges[1].From != raw {
+		t.Fatal("lost historical source")
+	}
+	delete(resp.Metadata, "current-version")
+	doc, err = resp.Resolve(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.Edges().Edges[0].To; got != "mark://team/docs/notes%20one.md/guide.md" {
+		t.Fatal("rewrote an ordinary path")
+	}
+}
+
+func TestDirectoryEdgesUseCanonicalDecodedScope(t *testing.T) {
+	r := FetchResult{Directory: true, Body: "[Guide](guide.md)", Metadata: map[string]string{"rel-uses": "notes.md"}}
+	for _, alias := range []string{"fixture/%2E/adr//", "fixture/adr%2F", "fixture%2Fadr/", "fixture%2fadr", "fixture/adr/"} {
+		raw := "mark://team/" + alias
+		doc, err := r.Resolve(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := doc.Edges().Edges
+		if len(got) != 2 || got[0].From != raw || got[0].To != "mark://team/fixture/adr/guide.md" || got[1].From != raw || got[1].To != "mark://team/fixture/adr/notes.md" {
+			t.Errorf("edges for %s: %+v", raw, got)
+		}
+		if doc.Node().DirectoryBase != (alias != "fixture/adr/") {
+			t.Errorf("incorrect extraction identity for %s", raw)
+		}
+	}
+}
+
+func TestDirectoryRelationRejectsAliasAndSource(t *testing.T) {
+	result := FetchResult{Directory: true, Metadata: map[string]string{"rel-uses": "mark://TEAM:6309/fixture#top, mark://team/fixture/, guide.md"}}
+	doc, err := result.Resolve("mark://team/fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Edges()
+	if len(got.Edges) != 1 || got.Edges[0].To != "mark://team/fixture/guide.md" || len(got.RejectedRels) != 2 {
+		t.Fatalf("unexpected relations: %+v", got)
+	}
+	for _, rejected := range got.RejectedRels {
+		if rejected.Reason != "self reference" {
+			t.Fatalf("unexpected rejection: %+v", rejected)
+		}
+	}
+}
+
+func TestCrawlReportsInvalidDirectoryBase(t *testing.T) {
+	const raw = "mark://team/../private/"
+	f := newMockFetcher()
+	f.pages["team:6309/../private/"] = FetchResult{Status: "ok", Directory: true, Body: "[Link](file.md)"}
+	g, err := Crawl(t.Context(), raw, f, CrawlOptions{})
+	if !errors.Is(err, ErrIncomplete) || g == nil || g.EdgeCount() != 0 {
+		t.Fatalf("invalid base was crawled: %v %v", g, err)
+	}
+	node := g.GetNode(raw)
+	if node == nil || node.Status != "error" || node.Observation.Complete || node.Error == "" {
+		t.Fatalf("missing address error: %+v", node)
+	}
+}
+
+func TestCrawlDatesReadsBeforeWaitingForOtherWorkers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fetch := fetchFunc(func(_ context.Context, target links.Target) (FetchResult, error) {
+			if target.Path == "/" {
+				return FetchResult{Status: "ok", Body: "[fast](/fast) [slow](/slow)"}, nil
+			}
+			if target.Path == "/slow" {
+				time.Sleep(time.Minute)
+			}
+			return FetchResult{Status: "ok"}, nil
+		})
+		g, err := Crawl(t.Context(), "mark://host/", fetch, CrawlOptions{MaxDepth: 1, Workers: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fast := g.GetNode("mark://host/fast").Observation
+		slow := g.GetNode("mark://host/slow").Observation
+		if slow.ObservedAt.Sub(fast.ObservedAt) != time.Minute || !fast.AttemptedAt.Equal(fast.ObservedAt) {
+			t.Fatalf("read times were lost: fast=%+v slow=%+v", fast, slow)
+		}
+	})
 }

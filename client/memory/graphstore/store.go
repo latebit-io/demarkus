@@ -24,22 +24,25 @@ import (
 	"github.com/latebit-io/demarkus/client/internal/filelock"
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"golang.org/x/sync/semaphore"
 )
 
-// schemaVersion is the on-disk format version. Increment on breaking changes.
-// v4 retains local candidates separately from revision-selected seed observations.
-const schemaVersion = 4
+const (
+	sharedSchema  = 4
+	schemaVersion = 5
+)
 
 // StoredNode is a graph node with persistence metadata.
 type StoredNode struct {
-	Observation graph.Observation `json:"observation,omitzero"`
-	URL         string            `json:"url"`
-	Title       string            `json:"title"`
-	Status      string            `json:"status"`
-	LinkCount   int               `json:"link_count"`
-	Etag        string            `json:"etag,omitempty"`
-	CrawledAt   time.Time         `json:"crawled_at"`
-	Seeded      bool              `json:"seeded,omitempty"`
+	DirectoryBase bool              `json:"directory_base,omitempty"`
+	Observation   graph.Observation `json:"observation,omitzero"`
+	URL           string            `json:"url"`
+	Title         string            `json:"title"`
+	Status        string            `json:"status"`
+	LinkCount     int               `json:"link_count"`
+	Etag          string            `json:"etag,omitempty"`
+	CrawledAt     time.Time         `json:"crawled_at"`
+	Seeded        bool              `json:"seeded,omitempty"`
 	// GoneAt is when a local read first found the document absent or
 	// archived; the record is dropped once nothing needs it past deadRetention.
 	GoneAt time.Time `json:"gone_at,omitzero"`
@@ -66,15 +69,15 @@ func (e *StoredEdge) key() edgeKey {
 
 // Local and seed-owner candidates persist independently of the selected graph.
 type document struct {
-	Version         int                      `json:"version"`
-	Nodes           []StoredNode             `json:"nodes"`
-	Edges           []StoredEdge             `json:"edges"`
-	SeedEtags       map[string]string        `json:"seed_etags,omitempty"`
-	SeedGraphs      map[string]seedGraphData `json:"seed_graphs,omitempty"`
-	LocalSources    map[string]sourceRecord  `json:"local_sources,omitempty"`
-	SourceRevisions map[string]int           `json:"source_revisions,omitempty"`
-	// Evidence is derived and schema-neutral: an older binary drops it on save.
-	Evidence map[string]sourceEvidence `json:"evidence,omitempty"`
+	Version              int                       `json:"version"`
+	Nodes                []StoredNode              `json:"nodes"`
+	Edges                []StoredEdge              `json:"edges"`
+	SeedEtags            map[string]string         `json:"seed_etags,omitempty"`
+	SeedGraphs           map[string]seedGraphData  `json:"seed_graphs,omitempty"`
+	LocalSources         map[string]sourceRecord   `json:"local_sources,omitempty"`
+	SourceRevisions      map[string]int            `json:"source_revisions,omitempty"`
+	GeneratedDirectories map[string]indexEvidence  `json:"generated_directories,omitempty"`
+	Evidence             map[string]sourceEvidence `json:"evidence,omitempty"`
 }
 
 type seedGraphData struct {
@@ -88,7 +91,7 @@ type Store struct {
 	seedChecks      SeedGate
 	path            string
 	mu              sync.RWMutex
-	saveMu          sync.Mutex
+	saveMu          *semaphore.Weighted
 	nodes           map[string]*StoredNode
 	edges           []StoredEdge
 	edgeIdx         map[edgeKey]int
@@ -137,6 +140,7 @@ func DefaultPath() string {
 // New creates an ephemeral store; Save is a no-op. Load enables persistence.
 func New() *Store {
 	return &Store{
+		saveMu:          semaphore.NewWeighted(1),
 		nodes:           make(map[string]*StoredNode),
 		edgeIdx:         make(map[edgeKey]int),
 		incoming:        make(map[string][]int),
@@ -177,9 +181,6 @@ type fileStamp struct {
 	size     int64
 }
 
-// readDocument reads the store file: nil when there is none, or when an
-// older schema wrote it (a crawl cache is dropped, not upgraded, and the
-// next Save writes the current schema).
 func readDocument(path string) (*document, fileStamp, error) {
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -198,11 +199,9 @@ func readDocument(path string) (*document, fileStamp, error) {
 		return nil, fileStamp{}, fmt.Errorf("parse graph store %q: %w", path, err)
 	}
 	if doc.Version < 1 || doc.Version > schemaVersion {
-		// A missing version is a damaged file, not an older schema: refuse
-		// rather than let the next Save overwrite it.
 		return nil, fileStamp{}, fmt.Errorf("graph store %q: unsupported schema version %d (expected %d)", path, doc.Version, schemaVersion)
 	}
-	if doc.Version < schemaVersion {
+	if doc.Version < sharedSchema {
 		return nil, stamp, nil
 	}
 	return &doc, stamp, nil
@@ -244,6 +243,7 @@ func (s *Store) fill(doc *document) {
 		s.seedGraphs[owner] = records
 	}
 	s.loadCandidates(doc)
+	s.loadDirectories(doc)
 	s.sourceRevisions = doc.SourceRevisions
 	s.loadEvidence(doc)
 	for _, node := range s.nodes {
@@ -280,19 +280,24 @@ func (s *Store) loadCandidates(doc *document) {
 	}
 }
 
-// Save atomically persists one store snapshot. Several processes share the
-// file (MCP servers, the TUI, the CLI), so under its lock a save first takes
-// in what another wrote since this store last read it: nobody's work is lost.
+// Save merges concurrent updates and atomically persists the graph.
 func (s *Store) Save() error {
+	return s.SaveContext(context.Background())
+}
+
+// SaveContext accepts cancellation while waiting for graph locks.
+func (s *Store) SaveContext(ctx context.Context) error {
 	if s.path == "" {
 		return nil
 	}
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
+	if err := s.saveMu.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer s.saveMu.Release(1)
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	return filelock.With(s.path, func() error {
+	return filelock.WithContext(ctx, s.path, func() error {
 		if err := s.mergeDisk(); err != nil {
 			return err
 		}
@@ -349,55 +354,116 @@ func (s *Store) mergeDisk() error {
 	return nil
 }
 
-// takeLocked merges another process's store: a local source it read at a
-// newer revision, or later, replaces this one's; a seed this process did
-// not replace itself is taken at the other's generation.
 func (s *Store) takeLocked(other *Store) {
+	changed := s.takeLocalsLocked(other)
+	for owner, records := range other.seedGraphs {
+		if _, held := s.seedGraphs[owner]; s.seedDirty[owner] != 0 || (held && s.seedEtags[owner] == other.seedEtags[owner]) {
+			continue
+		}
+		s.seedGraphs[owner], s.seedEtags[owner], changed = records, other.seedEtags[owner], true
+		delete(s.worldPins, owner)
+	}
+	if s.sourceRevisions == nil {
+		s.sourceRevisions = make(map[string]int)
+	}
+	for source, revision := range other.sourceRevisions {
+		if revision > s.sourceRevisions[source] {
+			s.sourceRevisions[source], changed = revision, true
+		}
+	}
+	if changed {
+		s.rebuildSeedsLocked()
+		s.patchLocked(s.sweepDeadLocked(time.Now().UTC()))
+	}
+}
+
+func (s *Store) takeLocalsLocked(other *Store) bool {
 	changed := false
 	for key := range other.localSources {
-		theirs := other.localSources[key]
-		if ours, held := s.localSources[key]; held && !readLater(&theirs.Node, &ours.Node) {
+		theirs, _ := other.localRecordLocked(key)
+		ours, held := s.localRecordLocked(key)
+		rejected := s.rejectsDiskReadLocked(key, &theirs)
+		compare := held && !rejected && !other.rejectsDiskReadLocked(key, &ours)
+		if rejected || compare && !theirs.replaces(&ours) {
+			updated := compare && ours.retainEvidence(&theirs)
+			if held && (ours.retainLaterFailure(&theirs) || updated) {
+				s.localSources[key], changed = ours, true
+				s.pruneEvidenceLocked([]string{key})
+			}
 			continue
+		}
+		if compare {
+			theirs.retainEvidence(&ours)
+		}
+		if held {
+			theirs.retainLaterFailure(&ours)
 		}
 		s.localSources[key], changed = theirs, true
 		delete(s.representations, key)
 		delete(s.evidence, key)
-		if evidence, held := other.evidence[key]; held {
+		if evidence, held := other.evidence[key]; held && evidence.current(&theirs.Node) {
 			if s.evidence == nil {
 				s.evidence = make(map[string]sourceEvidence)
 			}
 			s.evidence[key] = evidence
 		}
 	}
-	for owner, records := range other.seedGraphs {
-		if _, held := s.seedGraphs[owner]; s.seedDirty[owner] != 0 || (held && s.seedEtags[owner] == other.seedEtags[owner]) {
-			continue
+	if len(other.seedGraphs) > 0 {
+		for key := range s.localSources {
+			if _, held := other.localSources[key]; held {
+				continue
+			}
+			ours, _ := s.localRecordLocked(key)
+			if other.rejectsDiskReadLocked(key, &ours) {
+				delete(s.localSources, key)
+				delete(s.representations, key)
+				delete(s.evidence, key)
+				changed = true
+			}
 		}
-		s.seedGraphs[owner], s.seedEtags[owner], changed = records, other.seedEtags[owner], true
-		// The pins named the shards of the seed just replaced.
-		delete(s.worldPins, owner)
 	}
-	if !changed {
-		return
-	}
-	if s.sourceRevisions == nil {
-		s.sourceRevisions = make(map[string]int)
-	}
-	for source, revision := range other.sourceRevisions {
-		s.sourceRevisions[source] = max(s.sourceRevisions[source], revision)
-	}
-	s.rebuildSeedsLocked()
-	s.patchLocked(s.sweepDeadLocked(time.Now().UTC()))
+	return changed
 }
 
-// readLater reports theirs as the better record of one source: a newer
-// revision, else the later read.
+func (s *Store) rejectsDiskReadLocked(key string, read *sourceRecord) bool {
+	o := &read.Node.Observation
+	if !o.AttemptedAt.IsZero() && read.supersededFailure(s.nodes[key]) {
+		return true
+	}
+	if o.Revision == 0 || max(o.Revision, o.HighestRevision) >= s.sourceRevisions[o.Source] {
+		return false
+	}
+	local, held := s.localSources[key]
+	if held && gone(read.Node.Status) && graph.CompareRevision(o, local.lastRevision()) == "equal" {
+		return false
+	}
+	if seed := s.nodes[key]; seed != nil && seed.Seeded && seed.Observation.Source == o.Source {
+		return !o.ObservedAt.Before(seed.Observation.ObservedAt)
+	}
+	source := local.Node.Observation.Source
+	return held && (source == "" || source == o.Source)
+}
+
 func readLater(theirs, ours *StoredNode) bool {
+	if observedStatus(theirs.Status) != observedStatus(ours.Status) {
+		return observedStatus(theirs.Status)
+	}
 	switch graph.CompareRevision(&theirs.Observation, &ours.Observation) {
 	case "newer":
 		return true
 	case "older":
 		return false
+	case "equal":
+		if differentBases(theirs, ours) {
+			return theirs.DirectoryBase
+		}
+	}
+	next, old := &theirs.Observation, &ours.Observation
+	if next.Source != "" && next.Source == old.Source && !next.ObservedAt.IsZero() && !old.ObservedAt.IsZero() && !next.ObservedAt.Equal(old.ObservedAt) {
+		return next.ObservedAt.After(old.ObservedAt)
+	}
+	if theirs.CrawledAt.Equal(ours.CrawledAt) && next.Source == old.Source && next.ObservedAt.Equal(old.ObservedAt) {
+		return next.AttemptedAt.After(old.AttemptedAt)
 	}
 	return theirs.CrawledAt.After(ours.CrawledAt)
 }
@@ -448,7 +514,7 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 	}
 
 	doc = document{
-		Version:         schemaVersion,
+		Version:         sharedSchema,
 		Nodes:           nodes,
 		Edges:           s.liveEdgesLocked(),
 		SourceRevisions: maps.Clone(s.sourceRevisions),
@@ -456,14 +522,24 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 	if len(s.evidence) > 0 {
 		doc.Evidence = maps.Clone(s.evidence) // values are replaced whole, never appended to
 	}
-	// Selected local rows already live in Nodes/Edges; only shadowed candidates
-	// need a second representation to survive seed-owner withdrawal.
 	for key := range s.localSources {
+		record, _ := s.localRecordLocked(key)
+		if record.Node.DirectoryBase || record.Node.Observation.GeneratedDirectory {
+			doc.Version = schemaVersion
+		}
+		if record.Node.Observation.GeneratedDirectory && completeRecord(&record) {
+			if doc.GeneratedDirectories == nil {
+				doc.GeneratedDirectories = make(map[string]indexEvidence)
+			}
+			doc.GeneratedDirectories[key] = indexEvidence{}
+			if record.index != nil {
+				doc.GeneratedDirectories[key] = *record.index
+			}
+		}
 		if selected := s.nodes[key]; selected != nil && selected.Seeded {
 			if doc.LocalSources == nil {
 				doc.LocalSources = make(map[string]sourceRecord)
 			}
-			record := s.localSources[key]
 			record.Edges = slices.Clone(record.Edges)
 			doc.LocalSources[key] = record
 		}
@@ -474,15 +550,20 @@ func (s *Store) saveDocument() (doc document, through uint64) {
 	if len(s.seedGraphs) > 0 {
 		doc.SeedGraphs = make(map[string]seedGraphData, len(s.seedGraphs))
 		for owner, records := range s.seedGraphs {
-			doc.SeedGraphs[owner] = recordsData(records)
+			seed := recordsData(records)
+			doc.SeedGraphs[owner] = seed
+			for i := range seed.Nodes {
+				if seed.Nodes[i].DirectoryBase {
+					doc.Version = schemaVersion
+					break
+				}
+			}
 		}
 	}
 	return doc, s.seedGen
 }
 
-// Merge replaces only fully observed sources; partial observations add new edges
-// without regressing stored rows or their last-known-good outgoing sets. Only
-// the sources g names are reselected: the cost is theirs, not the store's.
+// Merge reconciles crawled sources with stored evidence.
 func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -490,7 +571,7 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	nodes := make([]StoredNode, 0, g.NodeCount())
 	for _, n := range g.AllNodes() {
 		nodeURL := links.CanonicalURL(n.URL)
-		node := StoredNode{URL: nodeURL, Title: n.Title, Status: n.Status,
+		node := StoredNode{URL: nodeURL, Title: n.Title, Status: n.Status, DirectoryBase: n.DirectoryBase,
 			LinkCount: n.LinkCount, CrawledAt: now, Observation: n.Observation, Etag: n.Observation.Etag}
 		if node.Etag == "" {
 			node.Etag = etags[nodeURL]
@@ -498,6 +579,7 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 		if n.Incomplete {
 			node.Status = "partial"
 			node.Observation.Complete = false
+			node.Observation.Problem = "incomplete"
 		}
 		nodes = append(nodes, node)
 	}
@@ -508,7 +590,7 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	records := sourceRecords(nodes, edges)
 	keys := make([]string, 0, len(records))
 	for key := range records {
-		s.localSources[key] = s.acceptLocked(key, records[key], now)
+		s.acceptLocked(key, records[key], now)
 		keys = append(keys, key)
 	}
 	s.pruneEvidenceLocked(keys)
@@ -520,19 +602,28 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	return len(nodes)
 }
 
-// acceptLocked is the local record of key once incoming, one read of it, is
-// weighed against what the store holds.
-func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) sourceRecord { //nolint:gocritic // the record is reconciled into a new one
+func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) { //nolint:gocritic // the record is reconciled into a new one
+	if incoming.supersededFailure(s.nodes[key]) {
+		return
+	}
 	delete(s.representations, key)
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now
 	}
-	previous, exists := s.selectedRecordLocked(key)
+	previous, exists := s.localRecordLocked(key)
+	if next := &incoming.Node.Observation; next.Revision > 0 && next.Revision < s.sourceRevisions[next.Source] {
+		if exists && previous.Node.Observation.Source == next.Source {
+			previous.rejectedRead(&incoming, "revision-regression")
+			s.localSources[key] = previous
+		}
+		return
+	}
+	if selected := s.nodes[key]; gone(incoming.Node.Status) && selected != nil && selected.Seeded {
+		previous, exists = s.selectedRecordLocked(key)
+	}
 	if !observedStatus(incoming.Node.Status) {
-		// A failed source read cannot turn seed ownership into a local claim.
-		previous, exists = s.localSources[key]
 		for _, records := range s.seedGraphs {
-			if record, owned := records[key]; owned {
+			if record, owned := records[key]; owned && !incoming.supersededFailure(&record.Node) {
 				record.Node.Observation.Problem = "incomplete"
 				record.Node.Observation.AttemptedAt = incoming.Node.Observation.AttemptedAt
 				records[key] = record
@@ -541,11 +632,15 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) s
 	}
 	if exists {
 		incoming = reconcileObservation(previous, incoming, true)
+		if incoming.Node.Seeded {
+			return
+		}
+		incoming.retainEvidence(&previous)
+		incoming.retainLaterFailure(&previous)
 	}
 	if incoming.Node.CrawledAt.IsZero() {
 		incoming.Node.CrawledAt = now
 	}
-	incoming.Node.Seeded = false
 	incoming.Node.GoneAt = time.Time{}
 	if gone(incoming.Node.Status) {
 		incoming.Node.GoneAt = now
@@ -553,7 +648,7 @@ func (s *Store) acceptLocked(key string, incoming sourceRecord, now time.Time) s
 			incoming.Node.GoneAt = held.GoneAt
 		}
 	}
-	return incoming
+	s.localSources[key] = incoming
 }
 
 // gone is a status that confirms the document is not there to read.
@@ -606,7 +701,7 @@ func (s *Store) patchLocked(keys []string) {
 	}
 	order := slices.Sorted(maps.Keys(s.seedGraphs))
 	for _, key := range keys {
-		candidate, shown := selectSource(key, s.localSources, s.seedGraphs, order)
+		candidate, shown := s.selectSourceLocked(key, order)
 		if shown {
 			s.annotateLocked(&candidate)
 		}
@@ -822,7 +917,7 @@ func (s *Store) selectedRecordLocked(key string) (sourceRecord, bool) {
 // rebuildSeedsLocked reselects every source: what a seed replacement costs,
 // and what compacts the edge list.
 func (s *Store) rebuildSeedsLocked() {
-	selected := selectSources(s.localSources, s.seedGraphs)
+	selected := s.selectSourcesLocked()
 	if s.sourceRevisions == nil {
 		s.sourceRevisions = make(map[string]int)
 	}
@@ -965,11 +1060,12 @@ func (s *Store) ToGraph() *graph.Graph {
 	g := graph.New()
 	for _, n := range s.nodes {
 		g.AddNode(&graph.Node{
-			URL:         n.URL,
-			Title:       n.Title,
-			Status:      n.Status,
-			LinkCount:   n.LinkCount,
-			Observation: n.Observation,
+			URL:           n.URL,
+			Title:         n.Title,
+			Status:        n.Status,
+			LinkCount:     n.LinkCount,
+			Observation:   n.Observation,
+			DirectoryBase: n.DirectoryBase,
 		})
 	}
 	for _, e := range s.edges {
@@ -1005,7 +1101,7 @@ func NewEtagFetcher(fetchFunc FetchFunc) *EtagFetcher {
 func (f *EtagFetcher) Fetch(ctx context.Context, target links.Target) (graph.FetchResult, error) {
 	res, err := f.fetchFunc(ctx, target)
 	if err != nil {
-		return graph.FetchResult{}, err
+		return graph.FetchResult{ReadAt: res.ReadAt}, err
 	}
 	if etag := res.Metadata["etag"]; etag != "" {
 		url := target.NodeURL()
@@ -1070,14 +1166,13 @@ func (s *Store) CrawlAndPersist(
 	return g, err
 }
 
-// crawlGraph validates inputs and crawls; callers decide when to merge and save.
 func crawlGraph(
 	ctx context.Context,
 	startURL string,
 	fetchFunc FetchFunc,
 	opts CrawlOptions,
 ) (*graph.Graph, map[string]string, error) {
-	// Validate before wrapping a nil fetch function in a non-nil interface.
+	startURL = links.CanonicalURL(startURL)
 	if strings.HasPrefix(startURL, "mark://") && fetchFunc == nil {
 		return nil, nil, fmt.Errorf("crawl %s: fetchFunc is required", startURL)
 	}

@@ -372,3 +372,150 @@ func BenchmarkSourceFreshnessRevalidation(b *testing.B) {
 		b.ReportMetric(float64(cached.Fetches), "repeat-fetches/op")
 	}
 }
+
+func saveWriters(t *testing.T, writers ...*Store) {
+	t.Helper()
+	for _, s := range writers {
+		if err := s.Save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDirectReadBelowSeedRevisionKeepsLocalEvidence(t *testing.T) {
+	for _, prior := range []string{"versioned", "legacy", "none"} {
+		t.Run(prior, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "graph.json")
+			s := loadAt(t, path)
+			if prior != "none" {
+				local := revisionGraph(3, "local")
+				if prior == "legacy" {
+					local.GetNode(freshnessSource).Observation = graph.Observation{}
+				}
+				s.Merge(local, nil)
+			}
+			seedRevision(s, "hub", revisionGraph(5, "seed"))
+			s.Merge(revisionGraph(4, "obsolete"), nil)
+			requireTargets(t, s, "seed")
+			saveWriters(t, s)
+			s = loadAt(t, path)
+			s.ReplaceSeed("hub", nil, nil)
+			if prior != "none" {
+				requireTargets(t, s, "local")
+			} else if node := s.GetNode(freshnessSource); node != nil {
+				t.Fatalf("retained rejected read: %+v", node)
+			}
+			if prior == "versioned" {
+				node := s.GetNode(freshnessSource)
+				if node.Seeded || node.Observation.Revision != 3 || node.Observation.HighestRevision != 5 || node.Observation.Freshness() != "stale" {
+					t.Fatalf("lost local evidence: %+v", node)
+				}
+			}
+			if prior != "none" {
+				s.Merge(revisionGraph(4, "obsolete"), nil)
+				s.ObserveDocument(freshnessSource, graph.FetchResult{Status: "archived", Metadata: map[string]string{"version": "4"}})
+				requireTargets(t, s, "local")
+			}
+			s.Merge(revisionGraph(6, "current"), nil)
+			requireTargets(t, s, "current")
+			if s.GetNode(freshnessSource).Observation.Freshness() != "fresh" {
+				t.Fatal("revision 6 should be fresh")
+			}
+		})
+	}
+}
+
+func TestIndependentSavesKeepOnlyPreexistingLocalEvidence(t *testing.T) {
+	for _, prior := range []string{"same writer", "other writer", "legacy", "both seeded", "two locals", "none"} {
+		t.Run(prior, func(t *testing.T) {
+			for _, seedFirst := range []bool{true, false} {
+				path := filepath.Join(t.TempDir(), "graph.json")
+				seeded, delayed := loadAt(t, path), loadAt(t, path)
+				switch prior {
+				case "same writer":
+					seeded.Merge(revisionGraph(3, "local"), nil)
+				case "other writer":
+					delayed.Merge(revisionGraph(3, "local"), nil)
+				case "two locals":
+					seeded.Merge(revisionGraph(3, "earlier"), nil)
+					delayed.Merge(revisionGraph(4, "local"), nil)
+				case "legacy":
+					local := revisionGraph(3, "local")
+					local.GetNode(freshnessSource).Observation = graph.Observation{}
+					seeded.Merge(local, nil)
+				}
+				seed := revisionGraph(5, "seed")
+				seedRevision(seeded, "hub", seed)
+				if prior == "both seeded" {
+					delayed.Merge(revisionGraph(3, "local"), nil)
+					seedRevision(delayed, "hub", seed)
+				} else if prior != "other writer" && prior != "two locals" {
+					delayed.Merge(revisionGraph(4, "obsolete"), nil)
+				}
+				if !seedFirst {
+					seeded, delayed = delayed, seeded
+				}
+				saveWriters(t, seeded, delayed)
+				s := loadAt(t, path)
+				requireTargets(t, s, "seed")
+				s.ReplaceSeed("hub", nil, nil)
+				if prior == "none" {
+					requireTargets(t, s)
+				} else {
+					requireTargets(t, s, "local")
+				}
+			}
+		})
+	}
+}
+
+func TestWithdrawingNewestSeedRetainsEarlierOwner(t *testing.T) {
+	s := New()
+	s.Merge(revisionGraph(3, "local"), nil)
+	seedRevision(s, "a", revisionGraph(4, "earlier"))
+	seedRevision(s, "b", revisionGraph(5, "latest"))
+	s.ReplaceSeed("b", nil, nil)
+	requireTargets(t, s, "earlier")
+	if node := s.GetNode(freshnessSource); !node.Seeded || node.Observation.Freshness() != "stale" || node.Observation.HighestRevision != 5 {
+		t.Fatalf("expected stale earlier seed: %+v", node)
+	}
+}
+
+func TestUnrelatedSaveRetainsHighestRevision(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	s := loadAt(t, path)
+	s.Merge(revisionGraph(3, "local"), nil)
+	seedRevision(s, "hub", revisionGraph(5, "seed"))
+	s.ReplaceSeed("hub", nil, nil)
+	saveWriters(t, s)
+	other := loadAt(t, path)
+	seedRevision(s, "hub", revisionGraph(7, "newer"))
+	s.ReplaceSeed("hub", nil, nil)
+	other.Merge(revisionGraphFor("mark://source/other", 1, ""), nil)
+	saveWriters(t, s, other)
+	restored := loadAt(t, path)
+	restored.Merge(revisionGraph(6, "obsolete"), nil)
+	requireTargets(t, restored, "local")
+}
+
+func TestAbsenceFromWriterOpenedBeforeSeedWithdrawal(t *testing.T) {
+	for _, seedFirst := range []bool{true, false} {
+		path := filepath.Join(t.TempDir(), "graph.json")
+		a := loadAt(t, path)
+		a.Merge(revisionGraph(3, "local"), nil)
+		saveWriters(t, a)
+		b := loadAt(t, path)
+		seedRevision(a, "hub", revisionGraph(5, "seed"))
+		a.ReplaceSeed("hub", nil, nil)
+		b.ObserveDocument(freshnessSource, graph.FetchResult{Status: "not-found"})
+		if !seedFirst {
+			a, b = b, a
+		}
+		saveWriters(t, a, b)
+		s := loadAt(t, path)
+		requireTargets(t, s)
+		if node := s.GetNode(freshnessSource); node.Status != "not-found" || node.Observation.HighestRevision != 5 {
+			t.Fatalf("lost confirmed absence: %+v", node)
+		}
+	}
+}

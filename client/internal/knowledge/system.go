@@ -108,19 +108,26 @@ func registeredSystems(only string) (map[string]System, error) {
 		joined[name] = true
 	}
 	systems := make(map[string]System)
+	seen := make(map[string]bool)
+	var problems error
 	for _, row := range rows {
 		name, raw, ok := strings.Cut(row, "\t")
 		if !joined[name] || (only != "" && only != name) {
 			continue
 		}
-		if _, duplicate := systems[name]; !ok || duplicate {
-			return nil, fmt.Errorf("invalid or duplicate knowledge-urls entry for %q", name)
+		duplicate := seen[name]
+		seen[name] = true
+		if !ok || duplicate {
+			delete(systems, name)
+			problems = errors.Join(problems, fmt.Errorf("invalid or duplicate knowledge-urls entry for %q", name))
+			continue
 		}
 		s, err := parseOrigin(raw)
 		if err != nil {
-			return nil, fmt.Errorf("knowledge-urls entry for %q: %w", name, err)
+			problems = errors.Join(problems, fmt.Errorf("knowledge-urls entry for %q: %w", name, err))
+			continue
 		}
 		systems[strings.Clone(name)] = s
 	}
-	return systems, nil
+	return systems, problems
 }

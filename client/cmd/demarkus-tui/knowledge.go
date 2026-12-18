@@ -4,115 +4,252 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/latebit-io/demarkus/client/fetch"
+	"charm.land/lipgloss/v2"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
+	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/listing"
 	"github.com/latebit-io/demarkus/client/lookuptable"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/contentcheck"
+	"github.com/latebit-io/demarkus/protocol/docframe"
+	"github.com/latebit-io/demarkus/protocol/hiddentext"
 	"github.com/latebit-io/demarkus/protocol/render"
 )
 
-type knowledgeReader interface {
-	Read(context.Context, knowledge.Request) (string, error)
-	Origin() string
-	LoginID() (string, error)
+const knowledgeHelp = "  Knowledge  ·  w worlds  ·  / search all readable worlds\n\n"
+
+const listPrefix = "list "
+
+func (m *model) knowledgeWarnings() string {
+	if !strings.HasPrefix(m.currentURL, "mark://") {
+		return ""
+	}
+	var flags string
+	if warning := m.metadata[contentcheck.WarningKey]; warning != "" {
+		flags = contentcheck.WarningKey + ": " + hiddentext.Reveal(warning) + "\n"
+	}
+	if protocol.ClassifierFlagged(m.metadata) {
+		flags += docframe.Flags("", m.metadata)
+	}
+	if m.listWarning != "" {
+		flags += m.listWarning + "\n"
+	}
+	if flags == "" {
+		return ""
+	}
+	return lipgloss.Wrap(flags, m.wrapWidth(), "")
 }
-
-const knowledgeHelp = `
-  Knowledge
-
-  w               Browse worlds
-  /               Search all worlds, then press Enter
-  f               Edit address or search
-  n               Next directory page
-  Tab / Enter     Select / open link
-  [ / ]           Back / forward
-  j / k           Scroll down / up
-  g / G           Top / bottom
-  Esc             Cancel input or return from an error
-  q / Ctrl+C      Quit
-`
 
 func (m model) knowledgeKey(key string) (tea.Model, tea.Cmd, bool) {
 	switch key {
+	case "l":
+		if !m.loading && strings.HasPrefix(strings.TrimPrefix(m.currentURL, listPrefix), "mark://") {
+			req, err := m.directoryRequest()
+			if err != nil {
+				m.fetchFailed(err)
+				return m, nil, true
+			}
+			next, cmd := m.navigate(req)
+			return next, cmd, true
+		}
+		return m, nil, true
 	case "n":
-		if cursor := m.metadata["next-cursor"]; cursor != "" && !m.loading && knowledgeRequest(m.currentURL, cursor).Action == "list" {
-			m.loading = true
-			cmd := m.startPage(m.currentURL, cursor)
-			return m, cmd, true
+		if cursor := m.metadata["next-cursor"]; cursor != "" && !m.loading && m.directoryPage() {
+			next, cmd := m.navigate(pageRequest{address: m.currentURL, cursor: cursor})
+			return next, cmd, true
 		}
 		return m, nil, true
 	case "w":
+		if m.system == nil {
+			return m, nil, false
+		}
 		next, cmd := m.followLink("worlds")
 		return next, cmd, true
 	case "/":
 		m.focusAddress()
+		if m.focus != focusAddressBar {
+			return m, nil, true
+		}
 		m.addressBar.SetValue("/")
 		m.addressBar.CursorEnd()
 		return m, textinput.Blink, true
 	case "b", "B", "d", "r":
-		m.bookmarkMsg = "Local bookmarks and graphs are unavailable in Knowledge"
-		next, cmd := m.startBookmarkMsgClear()
-		return next, cmd, true
+		if m.system != nil && m.loginID == "" {
+			return m, nil, true
+		}
+		if key != "B" && (m.loading || !strings.HasPrefix(m.currentURL, "mark://")) {
+			return m, nil, true
+		}
 	}
 	return m, nil, false
 }
 
-func knowledgeRequest(raw, cursor string) knowledge.Request {
-	switch {
-	case raw == "worlds":
-		return knowledge.Request{Action: "worlds"}
-	case strings.HasPrefix(raw, "/"):
-		return knowledge.Request{Action: "search", Target: strings.TrimSpace(raw[1:])}
-	case strings.HasSuffix(raw, "/") || (strings.HasPrefix(raw, "mark://") && !strings.ContainsAny(strings.TrimPrefix(raw, "mark://"), "/?#")):
-		return knowledge.Request{Action: "list", Target: raw, Cursor: cursor}
-	default:
-		return knowledge.Request{Action: "fetch", Target: raw}
+func (m *model) clearLogin() {
+	m.tabs, m.activeTab, m.recent = nil, 0, nil
+	m.closePanel()
+	m.history, m.histIdx = nil, -1
+	m.rawBody, m.loginID = "", ""
+	m.addressBar.SetValue("")
+	m.bookmarkStore, m.bookmarkMsg, m.saveErr = nil, "", nil
+	if m.graphDirty() {
+		m.pendingGraphSaves = append(m.pendingGraphSaves, finishGraphSave(m.graphStore))
 	}
+	m.graphStore = nil
+	m.graphGeneration, m.graphSavedGeneration = 0, 0
 }
 
-func knowledgePage(ctx context.Context, system knowledgeReader, req knowledge.Request) (fetch.Result, string, error) {
-	if req.LoginID == "" {
-		id, err := system.LoginID()
+func (m model) directoryPage() bool {
+	return strings.HasPrefix(m.currentURL, listPrefix) || knowledge.GeneratedDirectory(m.metadata)
+}
+
+func (r terminalReader) normalize(raw string) (string, error) {
+	if r.system != nil {
+		return knowledge.NormalizeURL(raw)
+	}
+	u, err := knowledge.DirectURL(raw)
+	if err != nil {
+		return "", err
+	}
+	return u.String(), nil
+}
+
+func fetchPage(ctx context.Context, reader terminalReader, req knowledge.Request, raw string) fetchResult {
+	if req.Action == "fetch" {
+		normalized, err := reader.normalize(req.Target)
 		if err != nil {
-			return fetch.Result{}, "", err
+			return fetchResult{err: err, loginID: req.LoginID, url: raw}
 		}
-		if id == "" {
-			return fetch.Result{}, "", fmt.Errorf("no usable session, run demarkus knowledge login %s", system.Origin())
+		raw, req.Target = normalized, normalized
+	}
+	if reader.system != nil && req.LoginID == "" {
+		id, err := knowledge.RequireLogin(reader.system)
+		if err != nil {
+			return fetchResult{err: err, url: raw}
 		}
 		req.LoginID = id
 	}
-	text, err := system.Read(ctx, req)
+	result, err := knowledge.Browse(ctx, reader, req)
 	if err != nil {
-		return fetch.Result{}, req.LoginID, err
+		if result.Kind != knowledge.Unresolved || !canShowFetch(ctx, err) {
+			return fetchResult{err: err, loginID: req.LoginID, url: raw}
+		}
+		return fetchResult{
+			result: result.Result, readAt: result.ReadAt, kind: result.Kind, loginID: req.LoginID, url: raw,
+			listWarning: "Relative links disabled\n" + singleLine(fmt.Sprintf("%.256s", err.Error())),
+		}
 	}
-	resp := protocol.Response{Status: protocol.StatusOK, Body: text}
+	var preview protocol.Response
+	if req.Action == "fetch" && result.Response.Status == protocol.StatusOK && knowledge.IncompleteDirectory(result.Response) {
+		req.Target, err = links.DirectoryBase(req.Target)
+		if err != nil {
+			return fetchResult{err: err, loginID: req.LoginID, url: raw}
+		}
+		req.Action = "list"
+		preview = result.Response
+		result.Result, err = reader.Page(ctx, req)
+	}
+	if err == nil {
+		err = formatPage(reader, req, &result.Response)
+	}
+	if err != nil && preview.Status == protocol.StatusOK {
+		if canShowFetch(ctx, err) {
+			err = withDirectoryPreview(err, req.Target, preview)
+		}
+		return fetchResult{err: err, loginID: req.LoginID, url: raw}
+	}
+	page := fetchResult{result: result.Result, readAt: result.ReadAt, kind: result.Kind, err: err, loginID: req.LoginID, url: raw}
 	if req.Action != "fetch" {
-		header, body, _ := strings.Cut(text, "\n\n")
-		meta := map[string]string{}
-		for line := range strings.Lines(strings.Clone(header)) {
-			k, v, ok := strings.Cut(strings.TrimSpace(line), ": ")
-			if ok {
-				meta[k] = v
-			}
+		return page
+	}
+	resp := result.Response
+	negative := resp.Status == protocol.StatusNotFound || resp.Status == protocol.StatusArchived
+	if negative || (err == nil && !strings.Contains(raw, "#") && resp.Metadata["current-version"] == "") {
+		page.graphURL = links.CanonicalURL(raw)
+	}
+	return page
+}
+
+func canShowFetch(ctx context.Context, err error) bool {
+	return ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, knowledge.ErrLoginChanged)
+}
+
+type directoryPreviewError struct {
+	error
+	preview string
+}
+
+func (e *directoryPreviewError) Unwrap() error { return e.error }
+
+func withDirectoryPreview(cause error, base string, resp protocol.Response) error {
+	dir, err := links.ParseMark(base)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	entries, err := listing.ParsePreview(dir.Path, resp)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	var b strings.Builder
+	for _, entry := range entries {
+		name := hiddentext.Reveal(entry.Name)
+		if strings.ContainsAny(name, "\t\r\n") {
+			name = strconv.Quote(name)
 		}
-		resp.Status, resp.Metadata, resp.Body = meta["status"], meta, body
-		switch req.Action {
-		case "worlds":
-			resp.Body, err = worldLinks(system.Origin(), body, meta["count"])
-		case "search":
-			resp.Body, err = searchLinks(body, meta["matches"])
-		case "list":
-			resp.Body, err = directoryLinks(req, resp)
+		b.WriteString("  ")
+		b.WriteString(name)
+		if entry.IsDir {
+			b.WriteByte('/')
+		}
+		b.WriteByte('\n')
+	}
+	return &directoryPreviewError{error: cause, preview: b.String()}
+}
+
+func knowledgeRequest(raw, cursor string) (knowledge.Request, error) {
+	switch {
+	case raw == "worlds":
+		return knowledge.Request{Action: "worlds"}, nil
+	case strings.HasPrefix(raw, "/"):
+		return knowledge.Request{Action: "search", Match: protocol.MatchBody, Target: strings.TrimSpace(raw[1:])}, nil
+	case strings.HasPrefix(raw, listPrefix):
+		return knowledge.Request{Action: "list", Target: strings.TrimPrefix(raw, listPrefix), Cursor: cursor}, nil
+	case cursor != "":
+		target, err := links.DirectoryBase(raw)
+		if err != nil {
+			return knowledge.Request{}, err
+		}
+		return knowledge.Request{Action: "list", Target: target, Cursor: cursor}, nil
+	default:
+		return knowledge.Request{Action: "fetch", Target: raw}, nil
+	}
+}
+
+func formatPage(reader terminalReader, req knowledge.Request, resp *protocol.Response) error {
+	if resp.Status != protocol.StatusOK && (req.Action != "search" || resp.Status != "partial") {
+		return knowledge.ResponseError(*resp)
+	}
+	var err error
+	switch {
+	case req.Action == "worlds":
+		resp.Body, err = worldLinks(reader.system.Origin(), resp.Body, resp.Metadata["count"])
+	case req.Action == "search":
+		fallback := protocol.Downgraded(req.Match, resp.Metadata["match"])
+		resp.Body, err = searchLinks(reader.scope, *resp)
+		if fallback {
+			resp.Body = "Catalog results only. Body search is unavailable.\n\n" + resp.Body
+		}
+	case req.Action == "list" || knowledge.GeneratedDirectory(resp.Metadata):
+		resp.Body, err = knowledge.DirectoryLinks(req, *resp)
+		if err == nil && resp.Metadata["next-cursor"] != "" {
+			resp.Body += "\nPress n for the next page.\n"
 		}
 	}
-	return fetch.Result{Response: resp}, req.LoginID, err
+	return err
 }
 
 func (m *model) checkLogin(id string) bool {
@@ -135,36 +272,31 @@ func (m *model) checkLogin(id string) bool {
 func worldLinks(origin, body, count string) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Knowledge\n\n%s\n\n", render.Escape(origin))
-	n := 0
-	for line := range strings.Lines(body) {
-		cells, ok := lookuptable.SplitRow(line)
-		if !ok || len(cells) != 4 || (cells[3] != "yes" && cells[3] != "no") {
-			continue
-		}
-		name := cells[0]
-		if name == "" || strings.ContainsAny(name, " /?#@:<>()[]\\\t") {
-			return "", errors.New("invalid Knowledge world name")
-		}
+	worlds, err := knowledge.Worlds(body, count)
+	if err != nil {
+		return "", err
+	}
+	for _, world := range worlds {
 		access := "read only"
-		if cells[3] == "yes" {
+		if world.Writable {
 			access = "writable"
 		}
-		fmt.Fprintf(&b, "- [%s](mark://%s/) · [index](mark://%s/index.md) · %s\n", render.Escape(name), name, name, access)
-		n++
+		fmt.Fprintf(&b, "- [%s](%s) · [index](%sindex.md) · %s\n", render.Escape(world.Name), world.URL, world.URL, access)
 	}
-	if strconv.Itoa(n) != count {
-		return "", errors.New("unexpected Knowledge worlds table")
-	}
-	if n == 0 {
+	if len(worlds) == 0 {
 		b.WriteString("No readable worlds.\n")
 	}
 	return b.String(), nil
 }
 
-func searchLinks(body, count string) (string, error) {
+func searchLinks(base string, resp protocol.Response) (string, error) {
+	matches, err := knowledge.Matches(base, resp)
+	if err != nil {
+		return "", err
+	}
 	var b strings.Builder
-	n := 0
-	for line := range strings.Lines(body) {
+	i := 0
+	for line := range strings.Lines(resp.Body) {
 		cells, ok := lookuptable.SplitRow(line)
 		if !ok || len(cells) < 4 {
 			b.WriteString(line)
@@ -173,60 +305,16 @@ func searchLinks(body, count string) (string, error) {
 		if !lookuptable.IsDataRow(cells) {
 			continue
 		}
-		loc, anchor := lookuptable.SplitLocation(cells[0])
-		u, err := url.Parse(loc)
-		if err != nil || u.Scheme != "mark" || u.Hostname() == "" || strings.ContainsAny(loc+anchor, "<>\r\n") {
-			return "", errors.New("invalid Knowledge search result")
-		}
-		u.Fragment = anchor
-		title := cells[2]
+		hit := matches[i]
+		title := hit.Title
 		if title == "" {
-			title = cells[0]
+			title = hit.URL
 		}
-		fmt.Fprintf(&b, "- [%s](<%s>)\n", title, u.String())
-		n++
+		fmt.Fprintf(&b, "- [%s](<%s>)\n", render.Escape(title), hit.URL)
+		i++
 	}
-	if strconv.Itoa(n) != count {
-		return "", errors.New("unexpected Knowledge search table")
-	}
-	if n == 0 {
+	if i == 0 {
 		b.WriteString("\nNo matches.\n")
-	}
-	return b.String(), nil
-}
-
-func directoryLinks(req knowledge.Request, resp protocol.Response) (string, error) {
-	u, err := url.Parse(req.Target)
-	if err != nil {
-		return "", err
-	}
-	dir := u.Path
-	if dir == "" {
-		dir = "/"
-	}
-	page, err := listing.ParsePage(dir, resp, "")
-	if err != nil {
-		return "", err
-	}
-	if len(page.Invalid) > 0 {
-		return "", errors.New("invalid Knowledge directory entry")
-	}
-	if !page.Complete && page.NextCursor == req.Cursor {
-		return "", errors.New("invalid Knowledge directory cursor")
-	}
-	var b strings.Builder
-	b.WriteString(render.IndexHeading(dir))
-	for _, entry := range page.Entries {
-		name := entry.Name
-		dest := url.URL{Scheme: "mark", Host: u.Host, Path: entry.Path}
-		if entry.IsDir {
-			name += "/"
-			dest.Path += "/"
-		}
-		fmt.Fprintf(&b, "- [%s](<%s>)\n", render.Escape(name), dest.String())
-	}
-	if !page.Complete {
-		b.WriteString("\nPress n for the next page.\n")
 	}
 	return b.String(), nil
 }

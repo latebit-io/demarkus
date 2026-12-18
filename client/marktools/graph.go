@@ -7,26 +7,21 @@ import (
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/docwrite"
+	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/client/merge"
 	"github.com/latebit-io/demarkus/protocol"
 )
 
-// GraphScope is the graph a call works on: one store for a stdio server, the
-// caller's tenant store behind the broker.
+// GraphScope binds graph operations to the current caller.
 type GraphScope struct {
-	Store *graphstore.Store
-	// Fetch reads documents for crawls and revalidation, under the surface's
-	// own routing and scoping rules.
-	Fetch graphstore.FetchFunc
-	// Source is where a document really lives when its NodeURL is a routing
-	// alias; observations record it, as the crawl's Fetch does. Nil is NodeURL.
-	Source func(target Target) string
-	// Seed refreshes the store from published graphs before a query; nil skips.
-	Seed func(ctx context.Context, target Target)
-	// EmptyHint follows "No backlinks found": how this surface fills its store.
-	EmptyHint string
+	Store       *graphstore.Store
+	Fetch       graphstore.FetchFunc
+	ResolveRead func(context.Context, string, fetch.Result) (graph.FetchResult, error)
+	Source      func(target Target) string
+	Seed        func(ctx context.Context, target Target)
+	EmptyHint   string
 }
 
 // graphScope returns the call's scope, or the failure to answer with.

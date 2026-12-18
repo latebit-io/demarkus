@@ -69,11 +69,10 @@ jobs:
                   plugins/codex-knowledge/.codex-plugin/plugin.json \
                   .claude-plugin/marketplace.json \
                   .cursor-plugin/marketplace.json
-          git commit -m "chore(plugins): bump managed binaries to latest release" \
-                     -m "server ${SERVER}, client ${CLIENT}, tools ${TOOLS}."
+          title="chore(plugins): update managed binary pins"
+          git commit -m "$title"
           git push --force origin "$branch"
 
-          title="chore(plugins): bump managed binaries (server ${SERVER})"
           body=$(printf '%s\n' \
             "Automated bump of the demarkus plugins' managed-binary pins (Go consts in release.go + every bootstrap's TOOLS_VERSION) to the latest releases:" \
             "" \

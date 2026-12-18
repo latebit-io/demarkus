@@ -10,14 +10,15 @@ import (
 
 // Node represents a document in the graph.
 type Node struct {
-	Observation Observation
-	URL         string
-	Title       string
-	Depth       int
-	Status      string // protocol status (e.g. "ok", "not-found"), "error", "external", or "" for undiscovered
-	LinkCount   int
-	Incomplete  bool   // outgoing observations were capped; never replace a stored source
-	Error       string // bounded fetch failure detail
+	DirectoryBase bool
+	Observation   Observation
+	URL           string
+	Title         string
+	Depth         int
+	Status        string
+	LinkCount     int
+	Incomplete    bool
+	Error         string
 }
 
 // Edge represents a directed link from one document to another.
@@ -161,6 +162,23 @@ func (g *Graph) InNeighbors(url string) []*Node {
 		}
 	}
 	return result
+}
+
+// Adjacency indexes outgoing targets and inbound counts for traversal.
+func (g *Graph) Adjacency() (outgoing map[string][]string, inbound map[string]int) {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+
+	outgoing = make(map[string][]string, len(g.nodes))
+	inbound = make(map[string]int, len(g.nodes))
+	for i := range g.edges {
+		edge := &g.edges[i]
+		if _, ok := g.nodes[edge.To]; ok {
+			outgoing[edge.From] = append(outgoing[edge.From], edge.To)
+			inbound[edge.To]++
+		}
+	}
+	return outgoing, inbound
 }
 
 // InDegrees returns a map of URL to inbound edge count for all nodes.

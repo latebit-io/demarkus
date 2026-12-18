@@ -136,6 +136,13 @@ jobs:
         run: bash scripts/test-consent-hooks.sh
       - name: First-call hooks fail open
         run: bash scripts/test-first-call-hooks.sh
+      - name: Commit message cases
+        run: bash scripts/test-check-commit-message.sh
+      - name: Pull request commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          COMMITS: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: bash scripts/check-commit-message.sh --range "$COMMITS"
       - name: Comment length check cases
         run: bash scripts/test-check-comment-length.sh
       - name: Comment length

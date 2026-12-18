@@ -173,7 +173,7 @@ func TestRememberDocumentRepresentationRejectsUnacceptedContent(t *testing.T) {
 	store.rememberDocumentRepresentation(
 		node,
 		graph.ExtractDocumentEdges(docURL, changedBody, metadata),
-		hashDocumentRepresentation(changedBody, metadata),
+		hashDocumentRepresentation(changedBody, metadata, false),
 	)
 
 	if _, exists := store.representations[docURL]; exists {
@@ -263,7 +263,7 @@ func TestDocumentRepresentationHashCompatibility(t *testing.T) {
 		{name: "chunked", body: strings.Repeat("é\x00", 2049), metadata: map[string]string{"rel-related": strings.Repeat("/target", 1025)}, want: "7c7fe65f5b7ba10af5574016478d75480dddead26e13a22de9784eccd65ea690"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := fmt.Sprintf("%x", hashDocumentRepresentation(tc.body, tc.metadata)); got != tc.want {
+			if got := fmt.Sprintf("%x", hashDocumentRepresentation(tc.body, tc.metadata, false)); got != tc.want {
 				t.Fatalf("representation hash = %s, want %s", got, tc.want)
 			}
 		})

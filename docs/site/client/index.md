@@ -12,7 +12,10 @@ If you're new, start with the CLI and confirm you can fetch a document.
 
 ## CLI (`demarkus`)
 
-The CLI supports the read/write verbs (`FETCH`, `LIST`, `VERSIONS`, `PUBLISH`, `APPEND`, `ARCHIVE`) plus `edit`, `graph`, `lookup`, `watch`, and `okf` subcommands.
+The CLI supports `FETCH`, `LIST`, `VERSIONS`, `PUBLISH`, `APPEND`, and `ARCHIVE`.
+Use `query`, `diff`, and `reads` to extract records for scripts. The CLI can
+also edit documents, browse graphs, search, and watch a Soul for changes.
+[Knowledge access](../tools/index.md#terminal-access) is read-only.
 
 ### Common commands
 
@@ -41,6 +44,92 @@ demarkus --insecure mark://localhost:6309/hello.md/v1
 ```
 
 The exit code is 0 for `ok`, `created` and `not-modified`. Any other status, a conflict or a missing document for example, still prints the response body and exits 1, so scripts can detect a refused request.
+
+### Extract data for scripts
+
+Use `demarkus query` for one document or a directory. A trailing slash
+walks that directory recursively, following LIST pagination. The default
+output is one JSON object per line for the latest visible revision of
+each document. A scan fetches document bodies to extract links and titles
+and leaves the bodies out of the output.
+
+```bash
+demarkus query mark://docs.example/guide.md
+demarkus query -where status=draft -where project=pilot mark://docs.example/
+demarkus query -format urls -where tag=go mark://docs.example/handbook/
+demarkus query -format tsv -history mark://docs.example/guide.md
+demarkus diff -from 2 -to 5 mark://docs.example/guide.md
+```
+
+For Knowledge, pass `-knowledge SYSTEM` after the subcommand or set
+`DEMARKUS_KNOWLEDGE_SYSTEM` to a joined name or an HTTPS gateway. One
+command can scan every world your login can read. The examples below
+pass the extracted records to `jq` for field selection.
+
+```bash
+export DEMARKUS_KNOWLEDGE_SYSTEM=https://knowledge.demarkus.io
+demarkus -json | jq -r '.worlds[].url'
+demarkus query -all -where topic=payments -where status=accepted
+demarkus query -all -history -since 2026-12-01 -until 2026-12-02 |
+  jq -c '{day, world, path, version, user, agent, status, topics}'
+demarkus query -all -history -links -since 2026-12-01 |
+  jq -c 'select(.change == "added") | {day, world, from, to, rel, user, agent}'
+unset DEMARKUS_KNOWLEDGE_SYSTEM
+```
+
+| Field or option | Meaning |
+| --- | --- |
+| `world`, `path`, `url` | Source world or direct authority, decoded document path, and Mark URL |
+| `version`, `modified`, `day` | Stored revision number, modification time and UTC day |
+| `user`, `agent` | Verified writer when available and the recorded agent. An empty user means the server supplied no verified person. |
+| `title`, `tags`, `metadata` | Document title, original tags and full response metadata |
+| `status`, `topics` | First `status:` tag value, plus a separate array of lowercase plain tags and `topic:` values |
+| `archived` | Current archive state. Add `-include-archived` to include archived documents. |
+| `links` | Unique outgoing target and relation pairs in the revision, including external links |
+| `-history` | Emit retained versions oldest first within each document. `changes` gives added and removed links. |
+| `-links` | Emit one row per link. `change` is `present`, or `added` and `removed` with `-history`. |
+| `-where key=value` | Require an exact metadata value. Repeat for AND. `status`, `topic` and `tag` match case-insensitively. Use `meta.tags` to match the full stored value. |
+| `-since` and `-until` | Inclusive start and exclusive end, as UTC dates or RFC3339 timestamps. Filters apply to each revision. |
+| `-format` | `jsonl`, `json` for an array, `tsv` with a header, or `urls` for documents. Historical URLs include `/vN`. |
+
+Each link row contains `world`, `from`, `to`, `rel`, `change`, `version`,
+`modified`, `day`, `user` and `agent`. The writer fields describe the
+source revision. Version 1 introduces all its links. If retention removed a predecessor,
+`changes.known` is false and the additions and removals are unknown.
+In `-history -links` mode the CLI skips those unknown changes and exits
+nonzero with a diagnostic. Repeated references to the same target and
+relation count as one link. A removed link that reappears is an addition.
+
+Scans use the existing read APIs, skip generated graph data and respect
+access limits. Date and metadata filters run on the client. Large scans
+may take time under gateway rate limits. Check the exit code before using
+the output, since an interrupted scan may already have written rows.
+In shell pipelines, `set -o pipefail` preserves a failed command's status.
+
+Use `-json` on a regular read for `status`, `metadata` and `body`, plus
+`entries`, `versions`, `matches` or `worlds` where applicable. Direct reads
+of non-UTF-8 bodies return `body_base64`. Graph JSON includes `nodes`,
+`edges` and `complete`. `demarkus diff` defaults to the last two retained
+versions and prints a unified diff. Its `-json` output includes the before
+and after metadata, so a metadata-only change remains visible.
+
+### Extract read events
+
+The Mark protocol has no per-world read counter. If you have a Demarkus
+server log, `demarkus reads` extracts FETCH events from structured text
+or JSON Lines. It accepts a log file or standard input and supports the
+same time window as `query`.
+
+```bash
+demarkus reads -since 2026-12-01 server.log
+demarkus reads - | jq -c 'select(.confirmed) | {day, world, path}'
+```
+
+Each input event needs `time`, `world`, `verb` and `path`. The optional
+`msg` field must equal `request`. Only `status=ok` sets `confirmed` to
+true. Standard request logs may record attempts without a result. These
+rows have `confirmed=false`. Health probes are excluded. Automated reads
+such as crawls and scans can appear alongside human requests.
 
 ### Watch for changes
 
@@ -95,7 +184,46 @@ demarkus edit --insecure -auth $TOKEN mark://localhost:6309/new-doc.md
 demarkus graph --insecure -depth 3 mark://localhost:6309/index.md
 ```
 
-Graph results are persisted to `~/.mark/graph.json` and accumulate across sessions. Each crawl merges new nodes and edges into the existing graph, so your map of the `mark://` network grows over time. The MCP graph tools seed the store from the connected world's verified `/graph/manifest.md` snapshot, falling back to `/graph.md` for older publishers, so backlinks answer before your first crawl; locally crawled data always takes precedence.
+`demarkus graph` exits nonzero if it cannot read the starting page. If
+only a linked page fails, it returns the partial graph and exits zero.
+With `-json`, check `complete` and the individual node errors as well as
+the exit code. This applies to direct and Knowledge crawls.
+
+The CLI, TUI and MCP tools share `~/.mark/graph.json` for direct browsing.
+Each crawl updates the graph. The MCP tools can also load a verified
+`/graph/manifest.md` snapshot or fall back to `/graph.md`. A newer source
+revision can replace older links. When an authored index is archived,
+the current directory listing supplies the live links.
+
+For an address like `mark://team/docs`, relative links can point to
+different places depending on whether `docs` is a document or a directory
+with an authored index. The clients check with `LIST` when needed. If the
+check fails, the TUI still shows the document and a warning. You can open
+absolute links, including paths starting with `/`. Relative links stay
+disabled until you reopen the page and the check succeeds.
+
+`mark_graph` reports an incomplete crawl when that check fails.
+`mark_explore` can still show the document and available backlinks, with
+a warning. None of these reads updates the document's outgoing links.
+Retry when `LIST` works, or use `mark://team/docs/` for a known directory.
+
+For large directories, the TUI requests a paginated listing. If that
+request fails, the error view shows a read-only preview of the filenames
+already fetched. The preview leaves your history and graph unchanged.
+Press `Esc` to return to the previous page.
+
+#### Upgrading or rolling back the shared graph
+
+Update `demarkus`, `demarkus-tui` and `demarkus-mcp` together. They read
+version 4 caches and write version 5 when they need to remember directory
+link bases or links from an archived index. Older clients cannot open
+version 5, even after all three binaries are rolled back.
+
+If you may need to roll back, stop all three clients and make a private
+backup of `~/.mark/graph.json` before upgrading. To roll back, stop the
+clients again, set the version 5 file aside, then restore the version 4
+backup or start with an empty cache and recrawl. Changes recorded only in
+version 5 stay in that file. The documents on the Soul are unaffected.
 
 ### Open Knowledge Format codec
 
@@ -118,19 +246,63 @@ demarkus okf export mark://localhost:6309/imported ./exported
 
 ## TUI (`demarkus-tui`)
 
-The TUI provides an interactive markdown browser with history, link navigation, and a document graph view.
+Run `demarkus-tui` to choose a configured local or remote Soul, a joined
+Knowledge system, a bookmark, or a saved recent address. Press `f` for
+a direct Mark URL. Alternatively, open a document from the shell.
 
 ```bash
-demarkus-tui --insecure mark://localhost:6309/index.md
+demarkus-tui -insecure mark://localhost:6309/index.md
+demarkus-tui -knowledge https://knowledge.demarkus.io
+demarkus-tui -knowledge https://knowledge.demarkus.io mark://payments/
 ```
+
+The same controls work inside a Soul and a Knowledge world. On a narrow
+terminal the side panels fill the screen. Esc returns to the document.
 
 ### Keyboard highlights
 
-- `Tab`: cycle links
-- `Enter`: follow selected link
-- `[` / `]`: back / forward; from a failed fetch or the bookmarks, `[` or `Esc` returns to the page they cover
-- `d`: document graph view (loads stored graph instantly, live crawl updates in background)
-- `?`: help
+| Keys | Action |
+| --- | --- |
+| Tab and Enter | Select and open links |
+| `[` and `]` | Go back and forward. Esc dismisses errors, bookmarks or panels. |
+| `f` and Ctrl+O | Edit the address or return home |
+| `e` | Browse files beside the page. Right enters a directory, Left goes up, Enter opens the selected page. |
+| `l` and `n` | List the current directory or load the next page |
+| `/` | Search the active Soul or all readable worlds. Use the arrows to preview a match, then Enter to open it. Enter without a selection opens all results. |
+| `v` and `D` | Browse retained versions and compare a selected revision with the previous retained version |
+| `R` | Show cached incoming and outgoing links beside the document |
+| `d`, `r` and `t` | Browse the graph, relations and topology |
+| `b`, `B` and `u` | Toggle a bookmark, open bookmarks or see recent pages |
+| `y` and `Y` | Copy the URL or a shell command via the terminal clipboard (OSC 52) |
+| Ctrl+T and `T` | Duplicate the current page or open the selected link in a new tab |
+| Ctrl+N, Ctrl+P and Ctrl+W | Next tab, previous tab and close tab |
+| Ctrl+S | Save tab and recent addresses for `-restore` |
+| `w` | Return to the Knowledge worlds list |
+| `?` and `q` | Show help and quit |
+
+Save explicitly with Ctrl+S and run `demarkus-tui -restore` for direct
+tabs or `demarkus-tui -knowledge SYSTEM -restore` for one Knowledge login.
+A direct restore ignores `DEMARKUS_KNOWLEDGE_SYSTEM`. The browser reopens
+the active tab first and loads the others on demand.
+The private `tabs.json` file holds addresses and the selected tab index.
+Document bodies, typed searches, URL fragments and credentials stay out
+of the file. Direct sessions use `~/.mark/`. Each Knowledge login has its
+own directory under `~/.mark/knowledge/browser/`.
+
+When logins change, the TUI makes one final attempt to save pending
+graph changes to the previous login's cache. Each save from document
+navigation waits up to three seconds for locks. If the final write
+fails, the TUI warns on standard error. Reopen the affected pages to
+rebuild their links.
+
+Home uses the local Soul and direct Mark entries in the plugin registry
+when present. An entry's self-signed TLS setting and token apply only to
+its configured host and port. For a direct URL supplied on the command
+line or typed at home, `DEMARKUS_AUTH` applies only to that host.
+For a Soul with a configured token file, `Y` copies a command with
+`-auth-file` and the absolute file path. The CLI reads the token when
+you run the command. The token stays off the clipboard. Use `-home` to
+start at home when the shell has selected a default Knowledge system.
 
 ### External links
 

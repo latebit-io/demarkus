@@ -1,7 +1,9 @@
 package main
 
 import (
+	"flag"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -255,5 +257,36 @@ func TestExitCodeForStatus(t *testing.T) {
 				t.Errorf("exitCodeForStatus(%q) = %d, want %d", tt.status, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRequestAuthFile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEMARKUS_AUTH", "ambient")
+	path := filepath.Join(t.TempDir(), "team's token")
+	if err := os.WriteFile(path, []byte("joined\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "ambient"},
+		{[]string{"-auth", "explicit"}, "explicit"},
+		{[]string{"-auth-file", path}, "joined"},
+		{[]string{"-auth-file", path, "-auth", "explicit"}, ""},
+		{[]string{"-auth", "", "-auth-file", path}, ""},
+		{[]string{"-auth-file", ""}, ""},
+		{[]string{"-auth-file", path + ".missing"}, ""},
+	} {
+		fs := flag.NewFlagSet("demarkus", flag.ContinueOnError)
+		a := requestAuthFlags(fs)
+		if err := fs.Parse(tc.args); err != nil {
+			t.Fatal(err)
+		}
+		got, err := a.resolve("team:6309")
+		if got != tc.want || (err != nil) != (tc.want == "") {
+			t.Errorf("%v: incorrect token resolution, error %v", tc.args, err)
+		}
 	}
 }

@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/outline"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/hiddentext"
 	"github.com/latebit-io/demarkus/protocol/provenance"
 )
 
@@ -24,10 +27,12 @@ type Fetcher interface {
 
 // FetchResult holds the response from a fetch operation.
 type FetchResult struct {
-	Source   string // logical source URL when graph identity is a routing alias
-	Status   string
-	Body     string
-	Metadata map[string]string // publisher metadata from the response, may be nil
+	ReadAt    time.Time
+	Directory bool
+	Source    string
+	Status    string
+	Body      string
+	Metadata  map[string]string
 }
 
 // CrawlOptions configures the graph crawler.
@@ -97,17 +102,27 @@ type ExtractedEdges struct {
 	RejectedRels  []RejectedRel // rel- values that produced no edge
 }
 
-// ExtractDocumentEdges resolves body links and typed relations against
-// docURL. Generated graph data yields no edges and is no edge's target.
+// ExtractDocumentEdges resolves links against a document URL.
 func ExtractDocumentEdges(docURL, body string, metadata map[string]string) ExtractedEdges {
-	docURL = links.CanonicalURL(docURL)
+	result := FetchResult{Body: body, Metadata: metadata}
+	doc, err := result.Resolve(docURL)
+	if err != nil {
+		log.Printf("graph extraction failed: %s", hiddentext.Reveal(err.Error()))
+		return ExtractedEdges{}
+	}
+	return doc.Edges()
+}
+
+// Edges resolves links while preserving the original source identity.
+func (d Document) Edges() ExtractedEdges {
+	docURL, base := d.url, d.base
 	if IsGeneratedURL(docURL) {
 		return ExtractedEdges{}
 	}
-	anchored := outline.AnchoredLinks(body)
+	anchored := outline.AnchoredLinks(d.result.Body)
 	extracted := ExtractedEdges{Edges: make([]Edge, 0, len(anchored))}
 	for _, link := range anchored {
-		to := links.CanonicalURL(links.Resolve(docURL, link.Dest))
+		to := links.CanonicalURL(links.Resolve(base, link.Dest))
 		if IsGeneratedURL(to) {
 			continue
 		}
@@ -115,7 +130,7 @@ func ExtractDocumentEdges(docURL, body string, metadata map[string]string) Extra
 		extracted.Edges = append(extracted.Edges, Edge{From: docURL, To: to, Label: link.Label, Anchor: link.Anchor, Count: 1})
 		extracted.Occurrences = append(extracted.Occurrences, Occurrence{To: to, Fragment: link.Fragment, Anchor: link.Anchor, Label: link.Label, Ordinal: len(extracted.Occurrences)})
 	}
-	relations := RelEdges(docURL, metadata)
+	relations := relEdges(docURL, base, d.result.Metadata)
 	extracted.RejectedRels = relations.Rejected
 	for _, relation := range relations.Refs {
 		extracted.Edges = append(extracted.Edges, Edge{From: docURL, To: relation.Target, Rel: relation.Rel, Count: 1})
@@ -137,12 +152,13 @@ type RelResult struct {
 	Rejected []RejectedRel
 }
 
-// RelEdges resolves comma-separated rel-<predicate> refs against docURL.
-// Bad values never fail a crawl (ADR 0004); they come back as Rejected.
+// RelEdges resolves typed relations against a document URL.
 func RelEdges(docURL string, metadata map[string]string) RelResult {
-	// Callers may pass a dial address; compare like with like
-	// so a self-reference is not mistaken for an edge to a different node.
-	docURL = links.CanonicalURL(docURL)
+	source := links.CanonicalURL(docURL)
+	return relEdges(source, source, metadata)
+}
+
+func relEdges(source, base string, metadata map[string]string) RelResult {
 	var result RelResult
 	keys := make([]string, 0, len(metadata))
 	for key := range metadata {
@@ -157,7 +173,7 @@ func RelEdges(docURL string, metadata map[string]string) RelResult {
 		for ref := range strings.SplitSeq(metadata[key], ",") {
 			ref = strings.TrimSpace(ref)
 			if ref == "" {
-				continue // a trailing comma, not a reference
+				continue
 			}
 			reason := ""
 			resolved := ""
@@ -169,14 +185,12 @@ func RelEdges(docURL string, metadata map[string]string) RelResult {
 				reason = "whitespace in reference"
 			default:
 				target, frag, _ := strings.Cut(ref, "#")
-				// A version path pins a document (rel-based-on); the edge
-				// lands on the document, not on a node per version.
 				if pin := provenance.ParsePin(target); pin.DocumentVersion() > 0 {
 					target = pin.Source
 				}
-				resolved, fragment = links.CanonicalURL(links.Resolve(docURL, target)), frag
+				resolved, fragment = links.CanonicalURL(links.Resolve(base, target)), frag
 				switch {
-				case resolved == docURL:
+				case resolved == source || resolved == base:
 					reason = "self reference"
 				case IsGeneratedURL(resolved):
 					reason = "generated graph data"
@@ -269,12 +283,15 @@ func (r *crawlRun) observe(ctx context.Context, item crawlItem, res *crawlFetch)
 	if res.fetched {
 		r.outcome.Fetches++
 	}
-	node := &Node{URL: item.url, Depth: item.depth, Status: res.result.Status}
-	source := res.result.Source
-	if source == "" {
-		source = item.url
+	doc, err := res.result.Resolve(item.url)
+	var node *Node
+	if err != nil {
+		res.err = errors.Join(res.err, err)
+		node = &Node{URL: item.url, Observation: res.result.Observation(item.url)}
+	} else {
+		node = doc.Node()
 	}
-	node.Observation = Observe(source, res.result.Metadata)
+	node.Depth = item.depth
 	r.classify(ctx, node, res)
 	size := int64(len(res.result.Body) + len(res.result.Status))
 	for key, value := range res.result.Metadata {
@@ -288,14 +305,17 @@ func (r *crawlRun) observe(ctx context.Context, item crawlItem, res *crawlFetch)
 	}
 	var extracted ExtractedEdges
 	if node.Status == protocol.StatusOK && !node.Incomplete {
-		extracted = ExtractDocumentEdges(item.url, res.result.Body, res.result.Metadata)
+		extracted = doc.Edges()
 		node.Title = links.ExtractTitle(res.result.Body)
 		node.LinkCount = extracted.BodyLinkCount
 		r.outcome.RejectedRels += len(extracted.RejectedRels)
 	}
 	node.Observation.Complete = SourceComplete(node)
 	if !r.reserveOutput(len(nodeSummary(node)) + 32) {
-		node = &Node{URL: item.url, Depth: item.depth, Incomplete: true}
+		node = &Node{
+			URL: item.url, Depth: item.depth, Incomplete: true,
+			Observation: Observation{AttemptedAt: node.Observation.AttemptedAt},
+		}
 		if !r.reserveOutput(len(nodeSummary(node))) {
 			return
 		}
@@ -396,6 +416,9 @@ func fetchItem(ctx context.Context, url string, fetcher Fetcher) crawlFetch {
 		return crawlFetch{err: err}
 	}
 	result, err := fetcher.Fetch(ctx, target)
+	if result.ReadAt.IsZero() {
+		result.ReadAt = time.Now().UTC()
+	}
 	return crawlFetch{result: result, err: err, fetched: true}
 }
 

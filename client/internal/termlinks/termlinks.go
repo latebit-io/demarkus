@@ -198,6 +198,34 @@ func hyperlinks(runes []rune) []hyperlink {
 	return out
 }
 
+// Disable removes blocked hyperlinks while retaining their visible text.
+func Disable(rendered string, blocked func(string) bool) string {
+	runes := []rune(rendered)
+	out := runes[:0]
+	disabled := false
+	for i := 0; i < len(runes); {
+		content, next, ok := osc(runes, i)
+		if !ok {
+			out = append(out, runes[i])
+			i++
+			continue
+		}
+		if target, link := hyperlinkURL(content); link {
+			if target != "" {
+				disabled = blocked(target)
+			}
+			if disabled {
+				disabled = target != ""
+				i = next
+				continue
+			}
+		}
+		out = append(out, runes[i:next]...)
+		i = next
+	}
+	return string(out)
+}
+
 // hyperlinkURL reads an OSC 8 payload "8;params;url"; an empty URL closes.
 func hyperlinkURL(content string) (url string, ok bool) {
 	rest, found := strings.CutPrefix(content, "8;")

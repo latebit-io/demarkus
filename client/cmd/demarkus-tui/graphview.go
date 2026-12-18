@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/client/internal/tokens"
+	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
@@ -47,6 +52,7 @@ type relationRefreshResult struct {
 }
 
 type graphSaveResult struct {
+	store      *graphstore.Store
 	err        error
 	generation uint64
 }
@@ -66,22 +72,45 @@ type graphListItem struct {
 // maxCrawlNodes caps the number of documents crawled to prevent runaway graphs.
 const maxCrawlNodes = 200
 
-// startCrawl returns a tea.Cmd that crawls outbound links from url.
+func (r terminalReader) graphFetch() graphstore.FetchFunc {
+	if r.system != nil {
+		return knowledge.GraphFetch(r.system, r.loginID)
+	}
+	r.credentials.store = tokens.LoadDefault()
+	return knowledge.Direct{Client: r.direct, Credentials: r.credentials}.GraphFetch()
+}
+
+func previewGraph(store *graphstore.Store, root string) *graph.Graph {
+	if store == nil || store.GetNode(root) == nil {
+		return nil
+	}
+	g := store.ToGraph()
+	remaining := maxCrawlNodes - 1
+	for _, edge := range g.GetEdges() {
+		if edge.From != root || !strings.HasPrefix(edge.To, "mark://") || g.GetNode(edge.To) != nil {
+			continue
+		}
+		g.AddNode(&graph.Node{URL: edge.To, Title: edge.Label, Depth: 1})
+		remaining--
+		if remaining == 0 {
+			break
+		}
+	}
+	return g
+}
+
 func (m model) startCrawl(ctx context.Context, url string) tea.Cmd {
-	seq := m.crawlSeq
-	client := m.client
-	gs := m.graphStore
-	cred := tokens.Credential{Origin: m.authOrigin}
+	seq, gs, reader := m.crawlSeq, m.graphStore, m.reader()
+	opts := graphstore.CrawlOptions{MaxDepth: 10, MaxNodes: maxCrawlNodes, Workers: 5}
+	if m.system != nil {
+		opts.Workers = 1
+	}
 	return func() tea.Msg {
-		store := tokens.LoadDefault()
-		g, err := gs.CrawlAndPersist(ctx, url, graphstore.NewFetchFunc(client, tokens.Resolver{Credential: cred, Store: store}), graphstore.CrawlOptions{
-			MaxDepth: 10,
-			MaxNodes: maxCrawlNodes,
-			Workers:  5,
-		})
+		read := reader.graphFetch()
+		g, err := gs.CrawlAndPersist(ctx, url, read, opts)
 		if gs != nil && ctx.Err() == nil {
 			if sources := gs.Backlinks(url); len(sources) > 0 {
-				_, validationErr := gs.Revalidate(ctx, sources, graphstore.NewFetchFunc(client, tokens.Resolver{Credential: cred, Store: store}))
+				_, validationErr := gs.Revalidate(ctx, sources, read)
 				err = errors.Join(err, validationErr)
 			}
 		}
@@ -99,7 +128,7 @@ func (m *model) cancelCrawl() {
 }
 
 func (m model) handleRelationsToggle() (tea.Model, tea.Cmd) {
-	url := m.currentURL
+	url := links.CanonicalURL(m.currentURL)
 	if url == "" {
 		return m, nil
 	}
@@ -117,40 +146,59 @@ func (m model) handleRelationsToggle() (tea.Model, tea.Cmd) {
 		m.graphWarning = "query relations: " + err.Error()
 	}
 	var refresh tea.Cmd
-	if m.graphStore != nil && m.client != nil {
+	if m.graphStore != nil && (m.client != nil || m.system != nil) {
 		ctx, cancel := context.WithCancel(context.Background())
 		m.crawlCancel = cancel
 		m.crawlSeq++
 		refresh = m.startRelationRefresh(ctx, url)
 	}
-	if m.ready {
-		m.viewport.SetContent(m.renderCurrentGraphSubView())
-		m.viewport.GotoTop()
-	}
+	m.showGraph()
 	return m, refresh
 }
 
 func (m model) startRelationRefresh(ctx context.Context, url string) tea.Cmd {
 	seq := m.crawlSeq
 	store := m.graphStore
-	client := m.client
-	cred := tokens.Credential{Origin: m.authOrigin}
+	reader := m.reader()
 	return func() tea.Msg {
 		urls := store.Backlinks(url)
 		if len(urls) == 0 {
 			return relationRefreshResult{url: url, seq: seq}
 		}
-		result, err := store.Revalidate(ctx, urls, graphstore.NewFetchFunc(client, tokens.Resolver{Credential: cred, Store: tokens.LoadDefault()}))
+		result, err := store.Revalidate(ctx, urls, reader.graphFetch())
 		return relationRefreshResult{url: url, summary: graphstore.ValidationSummary(result, err), seq: seq}
 	}
 }
 
-func saveGraphStore(store *graphstore.Store, generation uint64) tea.Cmd {
-	return func() tea.Msg { return graphSaveResult{err: store.Save(), generation: generation} }
+func saveGraphCache(store *graphstore.Store) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return store.SaveContext(ctx)
 }
 
-// flattenGraph builds a display list from the graph using BFS from rootURL.
-// The root appears first, followed by its neighbors, then their neighbors, etc.
+func saveGraphStore(store *graphstore.Store, generation uint64) tea.Cmd {
+	return func() tea.Msg {
+		return graphSaveResult{store: store, err: saveGraphCache(store), generation: generation}
+	}
+}
+
+type finalGraphSave struct {
+	save func()
+}
+
+func finishGraphSave(store *graphstore.Store) *finalGraphSave {
+	return &finalGraphSave{save: sync.OnceFunc(func() {
+		if err := saveGraphCache(store); err != nil {
+			fmt.Fprintln(os.Stderr, "Could not save a previous login's graph cache. Reopen the affected pages to rebuild their links.")
+		}
+	})}
+}
+
+func (job *finalGraphSave) run() tea.Msg {
+	job.save()
+	return job
+}
+
 func flattenGraph(g *graph.Graph, rootURL string) []graphListItem {
 	if g == nil {
 		return nil
@@ -160,7 +208,7 @@ func flattenGraph(g *graph.Graph, rootURL string) []graphListItem {
 		return nil
 	}
 
-	inDegrees := g.InDegrees()
+	outgoing, inDegrees := g.Adjacency()
 
 	var items []graphListItem
 	visited := map[string]bool{rootURL: true}
@@ -188,10 +236,10 @@ func flattenGraph(g *graph.Graph, rootURL string) []graphListItem {
 			observation: &n.Observation,
 		})
 
-		for _, neighbor := range g.Neighbors(url) {
-			if !visited[neighbor.URL] {
-				visited[neighbor.URL] = true
-				queue = append(queue, neighbor.URL)
+		for _, neighbor := range outgoing[url] {
+			if !visited[neighbor] {
+				visited[neighbor] = true
+				queue = append(queue, neighbor)
 			}
 		}
 	}
@@ -279,7 +327,8 @@ func topologyList(gs *graphstore.Store) []graphListItem {
 	return items
 }
 
-// renderGraphView renders the tree list as a string for the viewport.
+const graphCursor = "> "
+
 func renderGraphView(items []graphListItem, selectedIdx, width int) string {
 	if len(items) == 0 {
 		return "\n  No nodes discovered.\n"
@@ -307,7 +356,7 @@ func renderGraphView(items []graphListItem, selectedIdx, width int) string {
 
 		cursor := "  "
 		if i == selectedIdx {
-			cursor = "> "
+			cursor = graphCursor
 		}
 
 		// Backlink density indicator.
@@ -378,7 +427,7 @@ func renderBacklinksView(items []graphListItem, selectedIdx, width int) string {
 
 		cursor := "  "
 		if i == selectedIdx {
-			cursor = "> "
+			cursor = graphCursor
 		}
 
 		line := fmt.Sprintf("%s%s %s%s", cursor, icon, label, item.observation.Annotation())
@@ -442,7 +491,7 @@ func renderTopologyView(items []graphListItem, selectedIdx, width int) string {
 
 		cursor := "  "
 		if i == selectedIdx {
-			cursor = "> "
+			cursor = graphCursor
 		}
 
 		line := fmt.Sprintf("%s%s %s%s%s", cursor, icon, label, density, item.observation.Annotation())
@@ -457,28 +506,40 @@ func renderTopologyView(items []graphListItem, selectedIdx, width int) string {
 	return b.String()
 }
 
-// handleGraphKey processes key events when the graph view is active.
+func (m *model) closeGraph() {
+	m.cancelCrawl()
+	m.viewMode = viewDocument
+	m.graphData, m.graphNodes = nil, nil
+	m.graphPageCursor, m.graphPageNext, m.graphWarning = "", "", ""
+	m.graphPageBack, m.graphPageTotal, m.graphIdx = nil, 0, 0
+}
+
+func (m *model) selectedGraphURL() string {
+	if m.graphIdx >= 0 && m.graphIdx < len(m.graphNodes) {
+		return m.graphNodes[m.graphIdx].url
+	}
+	return ""
+}
+
+func (m *model) selectGraphURL(url string) {
+	m.graphIdx = 0
+	for i := range m.graphNodes {
+		if m.graphNodes[i].url == url {
+			m.graphIdx = i
+			return
+		}
+	}
+}
+
 func (m model) handleGraphKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q":
-		m.cancelCrawl()
-		m.flushGraphStore()
-		return m, tea.Quit
-	case "esc":
-		m.cancelCrawl()
-		m.viewMode = viewDocument
-		if m.histIdx >= 0 {
-			m.reshow()
-		} else if m.ready {
-			m.viewport.SetContent("\n  No document loaded.\n  Use the address bar to load a document.\n")
-		}
-		return m, nil
-	case "d":
-		if m.graphSubView != subViewLinks {
+		return m.quit()
+	case "esc", "d":
+		if msg.String() == "d" && m.graphSubView != subViewLinks {
 			return m.handleGraphToggle()
 		}
-		m.cancelCrawl()
-		m.viewMode = viewDocument
+		m.closeGraph()
 		if m.histIdx >= 0 {
 			m.reshow()
 		} else if m.ready {
@@ -492,38 +553,32 @@ func (m model) handleGraphKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.graphPageBack = nil
 		m.graphNodes = topologyList(m.graphStore)
 		m.graphIdx = 0
-		if m.ready {
-			m.viewport.SetContent(m.renderCurrentGraphSubView())
-			m.viewport.GotoTop()
-		}
+		m.showGraph()
 		return m, nil
 	case "]", "[":
 		return m.handleRelationsPageKey(msg.String())
 	case "j", "down":
 		if m.graphIdx < len(m.graphNodes)-1 {
 			m.graphIdx++
-			if m.ready {
-				m.viewport.SetContent(m.renderCurrentGraphSubView())
-			}
+			m.showGraph()
 		}
 		return m, nil
 	case "k", "up":
 		if m.graphIdx > 0 {
 			m.graphIdx--
-			if m.ready {
-				m.viewport.SetContent(m.renderCurrentGraphSubView())
-			}
+			m.showGraph()
 		}
 		return m, nil
 	case "enter":
-		if m.graphIdx >= 0 && m.graphIdx < len(m.graphNodes) {
-			m.cancelCrawl()
-			target := m.graphNodes[m.graphIdx].url
-			m.viewMode = viewDocument
-			m.addressBar.SetValue(target)
-			m.loading = true
-			cmd := m.startFetch(target) // before the return: it changes m
-			return m, cmd
+		if target := m.selectedGraphURL(); target != "" {
+			m.closeGraph()
+			if isExternalURL(target) && m.histIdx >= 0 {
+				m.reshow()
+				if m.err != nil {
+					return m, nil
+				}
+			}
+			return m.followLink(target)
 		}
 		return m, nil
 	}
@@ -536,7 +591,7 @@ func (m model) handleRelationsPageKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if key == "]" && m.graphPageNext != "" {
 		current, next := m.graphPageCursor, m.graphPageNext
-		if err := m.loadRelationsPage(m.currentURL, next); err != nil {
+		if err := m.loadRelationsPage(links.CanonicalURL(m.currentURL), next); err != nil {
 			m.graphWarning = "query relations: " + err.Error()
 		} else {
 			m.graphPageBack = append(m.graphPageBack, current)
@@ -545,21 +600,37 @@ func (m model) handleRelationsPageKey(key string) (tea.Model, tea.Cmd) {
 	if key == "[" && len(m.graphPageBack) > 0 {
 		last := len(m.graphPageBack) - 1
 		previous := m.graphPageBack[last]
-		if err := m.loadRelationsPage(m.currentURL, previous); err != nil {
+		if err := m.loadRelationsPage(links.CanonicalURL(m.currentURL), previous); err != nil {
 			m.graphWarning = "query relations: " + err.Error()
 		} else {
 			m.graphPageBack = m.graphPageBack[:last]
 		}
 	}
-	if m.ready {
-		m.viewport.SetContent(m.renderCurrentGraphSubView())
-		m.viewport.GotoTop()
-	}
+	m.showGraph()
 	return m, nil
 }
 
-// renderCurrentGraphSubView returns the rendered content for the active sub-view.
+func (m *model) showGraph() {
+	if !m.ready {
+		return
+	}
+	view := m.renderCurrentGraphSubView()
+	m.viewport.SetContent(view)
+	m.viewport.SetXOffset(0)
+	if m.graphIdx == 0 {
+		m.viewport.GotoTop()
+	}
+	if pos := strings.LastIndex(view, "\n"+graphCursor); pos >= 0 {
+		row := strings.Count(view[:pos+1], "\n")
+		offset := min(m.viewport.YOffset(), row)
+		m.viewport.SetYOffset(max(offset, row-m.viewport.Height()+1))
+	}
+}
+
 func (m model) renderCurrentGraphSubView() string {
+	if m.crawling && len(m.graphNodes) == 0 && m.graphSubView == subViewLinks {
+		return "\n  Crawling document links..."
+	}
 	prefix := ""
 	if m.graphData != nil && m.graphData.Outcome != nil {
 		prefix = m.graphData.Outcome.Summary() + "\n"
@@ -577,7 +648,5 @@ func (m model) renderCurrentGraphSubView() string {
 	default:
 		view = renderGraphView(m.graphNodes, m.graphIdx, m.width)
 	}
-	// Titles and URLs are crawled documents' own. Lines are revealed before
-	// they are cut to width, since revealing widens them; this covers the rest.
 	return hiddentext.Reveal(prefix + view)
 }

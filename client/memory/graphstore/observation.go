@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -12,33 +13,35 @@ import (
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/hiddentext"
 )
 
 type sourceRecord struct {
+	index *indexEvidence
 	Node  StoredNode   `json:"node"`
 	Edges []StoredEdge `json:"edges"`
 }
 
-// ObserveDocument merges one ordinary fetch without indexing generated graph
-// artifacts. Complete observations replace adjacency; failures age freshness.
+// ObserveDocument merges one read into the local graph.
 func (s *Store) ObserveDocument(docURL string, result graph.FetchResult) bool {
 	docURL = links.CanonicalURL(docURL)
 	if graph.IsGeneratedURL(docURL) {
 		return false
 	}
-	source := result.Source
-	if source == "" {
-		source = docURL
+	doc, err := result.Resolve(docURL)
+	if err != nil {
+		log.Printf("graph observation failed: %s", hiddentext.Reveal(err.Error()))
+		return false
 	}
-	node := &graph.Node{URL: docURL, Status: result.Status, Observation: graph.Observe(source, result.Metadata)}
+	node := doc.Node()
 	node.Observation.Complete = graph.SourceComplete(node)
-	representation := hashDocumentRepresentation(result.Body, result.Metadata)
+	representation := hashDocumentRepresentation(result.Body, result.Metadata, node.DirectoryBase)
 	if s.refreshEqualDocument(node, representation) {
 		return true
 	}
 	var extracted graph.ExtractedEdges
 	if result.Status == protocol.StatusOK {
-		extracted = graph.ExtractDocumentEdges(docURL, result.Body, result.Metadata)
+		extracted = doc.Edges()
 		node.Title = links.ExtractTitle(result.Body)
 		node.LinkCount = extracted.BodyLinkCount
 	}
@@ -115,7 +118,7 @@ func (s *Store) rememberDocumentRepresentation(node *graph.Node, extracted graph
 	s.representations[node.URL] = representation
 }
 
-func hashDocumentRepresentation(body string, metadata map[string]string) [sha256.Size]byte {
+func hashDocumentRepresentation(body string, metadata map[string]string, directoryBase bool) [sha256.Size]byte {
 	keys := make([]string, 0, len(metadata))
 	for key := range metadata {
 		if strings.HasPrefix(key, "rel-") {
@@ -137,6 +140,9 @@ func hashDocumentRepresentation(body string, metadata map[string]string) [sha256
 		}
 	}
 	writeField(body)
+	if directoryBase {
+		writeField("directory")
+	}
 	for _, key := range keys {
 		writeField(key)
 		writeField(metadata[key])
@@ -147,7 +153,7 @@ func hashDocumentRepresentation(body string, metadata map[string]string) [sha256
 
 func sameDocumentRepresentation(current *StoredNode, incoming *graph.Node) bool {
 	old, next := &current.Observation, &incoming.Observation
-	return current.Status == incoming.Status && current.Etag == next.Etag && old.Known() &&
+	return current.DirectoryBase == incoming.DirectoryBase && current.Status == incoming.Status && current.Etag == next.Etag && old.Known() &&
 		old.Source == next.Source && old.View == next.View && old.Revision == next.Revision && old.Etag == next.Etag
 }
 
@@ -209,45 +215,64 @@ func completeRecord(record *sourceRecord) bool {
 	return observedStatus(record.Node.Status) && (record.Node.Observation.Source == "" || (record.Node.Observation.Complete && record.Node.Observation.KnownView()))
 }
 
-// Revalidation may resolve operational status without a new immutable version.
-// Seed timestamps never order observations or archive state.
+func (r *sourceRecord) supersededFailure(current *StoredNode) bool {
+	return current != nil && r.Node.Observation.AttemptedAt.Before(current.Observation.AttemptedAt) && !completeRecord(r)
+}
+
+func (r *sourceRecord) retainLaterFailure(other *sourceRecord) bool {
+	current, last := &r.Node.Observation, &other.Node.Observation
+	if last.Problem != "incomplete" || !last.AttemptedAt.After(current.AttemptedAt) {
+		return false
+	}
+	if current.Source != "" && last.Source != "" && current.Source != last.Source {
+		return false
+	}
+	current.Problem, current.AttemptedAt = last.Problem, last.AttemptedAt
+	return true
+}
+
 func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRecord { //nolint:gocritic // candidates must remain independent of their stored owners
+	if incoming.supersededFailure(&previous.Node) {
+		return previous
+	}
+	if !observedStatus(previous.Node.Status) && completeRecord(&incoming) {
+		return incoming
+	}
 	old, next := previous.Node.Observation, incoming.Node.Observation
-	if graph.CompareRevision(&next, &old) == "older" {
+	order := graph.CompareRevision(&next, &old)
+	problem := incoming.indexProblem(&previous)
+	if order == "older" {
+		problem = "revision-regression"
+	}
+	if problem != "" {
 		if direct {
-			previous.Node.Observation.Problem = "revision-regression"
-			previous.Node.Observation.AttemptedAt = next.AttemptedAt
+			previous.rejectedRead(&incoming, problem)
 		}
 		return previous
 	}
 	if !completeRecord(&incoming) {
 		previous.Node.Observation.Problem = "incomplete"
 		previous.Node.Observation.AttemptedAt = next.AttemptedAt
-		retainPartialEdges(&previous, &incoming)
+		if previous.Node.DirectoryBase == incoming.Node.DirectoryBase && old.GeneratedDirectory == next.GeneratedDirectory {
+			retainPartialEdges(&previous, &incoming)
+		}
 		return previous
 	}
-	order := graph.CompareRevision(&next, &old)
 	if order == "newer" {
 		return incoming
 	}
-	if order == "equal" && differentViews(&previous, &incoming) {
-		if next.View == graph.ViewDocument {
-			return incoming
+	if preferred := preferredExtraction(&previous, &incoming, order); preferred != nil {
+		if direct && preferred == &previous {
+			refreshDirectoryValidation(&previous.Node, &incoming.Node)
 		}
-		return previous
+		return *preferred
 	}
 	if direct && next.Source != "" && (old.Source == "" || old.Source == next.Source) {
 		if next.ObservedAt.Before(old.ObservedAt) {
+			previous.retainEvidence(&incoming)
 			return previous
 		}
-		if incoming.Node.Status == "not-found" || incoming.Node.Status == "archived" {
-			incoming.Node.Observation.Revision = max(next.Revision, old.Revision)
-			if next.Etag == "" {
-				incoming.Node.Observation.Etag = old.Etag
-			}
-			return incoming
-		}
-		if !old.Known() || (order == "equal" && (sameAdjacency(&previous, &incoming) || previous.Node.Status != incoming.Node.Status)) {
+		if acceptDirect(&previous, &incoming, order) {
 			return incoming
 		}
 	}
@@ -258,9 +283,41 @@ func reconcileObservation(previous, incoming sourceRecord, direct bool) sourceRe
 	if old.Source == "" && next.Source == "" {
 		return incoming
 	}
-	previous.Node.Observation.Problem = "revision-conflict"
-	previous.Node.Observation.AttemptedAt = next.AttemptedAt
+	previous.rejectedRead(&incoming, "revision-conflict")
 	return previous
+}
+
+func (r *sourceRecord) rejectedRead(incoming *sourceRecord, problem string) {
+	o := &r.Node.Observation
+	attempt := incoming.Node.Observation.AttemptedAt
+	if attempt.Before(o.AttemptedAt) {
+		return
+	}
+	refreshDirectoryValidation(&r.Node, &incoming.Node)
+	o.Problem, o.AttemptedAt = problem, attempt
+}
+
+func (r *sourceRecord) lastRevision() *graph.Observation {
+	if r.index != nil {
+		return &r.index.Observation
+	}
+	return &r.Node.Observation
+}
+
+func acceptDirect(previous, incoming *sourceRecord, order string) bool {
+	old, next := &previous.Node.Observation, &incoming.Node.Observation
+	if next.GeneratedDirectory && incoming.Node.Status == protocol.StatusOK {
+		return true
+	}
+	if gone(incoming.Node.Status) {
+		old = previous.lastRevision()
+		next.Revision = max(next.Revision, old.Revision)
+		if next.Etag == "" {
+			next.Etag = old.Etag
+		}
+		return true
+	}
+	return !old.Known() || order == "equal" && (sameAdjacency(previous, incoming) || previous.Node.Status != incoming.Node.Status)
 }
 
 func retainPartialEdges(previous, incoming *sourceRecord) {
@@ -278,8 +335,51 @@ func retainPartialEdges(previous, incoming *sourceRecord) {
 	slices.SortFunc(previous.Edges, compareSnapshotEdges)
 }
 
-func differentViews(a, b *sourceRecord) bool {
-	return a.Node.Status == b.Node.Status && a.Node.Observation.KnownView() && b.Node.Observation.KnownView() && a.Node.Observation.View != b.Node.Observation.View
+func differentBases(a, b *StoredNode) bool {
+	return a.DirectoryBase != b.DirectoryBase && a.Status == protocol.StatusOK && b.Status == protocol.StatusOK &&
+		a.Observation.View == graph.ViewDocument && b.Observation.View == graph.ViewDocument &&
+		a.Observation.Known() && b.Observation.Known()
+}
+
+func refreshDirectoryValidation(current, incoming *StoredNode) bool {
+	if !current.DirectoryBase || !differentBases(current, incoming) || graph.CompareRevision(&current.Observation, &incoming.Observation) != "equal" {
+		return false
+	}
+	now := time.Now()
+	old, next := &current.Observation, &incoming.Observation
+	updated := false
+	if next.ObservedAt.After(old.ObservedAt) && !next.ObservedAt.After(now) {
+		old.ObservedAt = next.ObservedAt
+		updated = true
+	}
+	if next.AttemptedAt.After(old.AttemptedAt) && !next.AttemptedAt.After(now) {
+		if old.Problem == "incomplete" && next.Problem == "" {
+			old.Problem = ""
+		}
+		old.AttemptedAt = next.AttemptedAt
+		updated = true
+	}
+	return updated
+}
+
+func preferredExtraction(a, b *sourceRecord, order string) *sourceRecord {
+	if order != "equal" || a.Node.Status != b.Node.Status {
+		return nil
+	}
+	if differentBases(&a.Node, &b.Node) {
+		if b.Node.DirectoryBase {
+			return b
+		}
+		return a
+	}
+	old, next := &a.Node.Observation, &b.Node.Observation
+	if !old.KnownView() || !next.KnownView() || old.View == next.View {
+		return nil
+	}
+	if next.View == graph.ViewDocument {
+		return b
+	}
+	return a
 }
 
 func refreshValidation(current, next *graph.Observation) {
@@ -288,31 +388,43 @@ func refreshValidation(current, next *graph.Observation) {
 	}
 }
 
-func selectSources(local map[string]sourceRecord, owners map[string]map[string]sourceRecord) map[string]sourceRecord { //nolint:gocritic // selection annotates copies without mutating owner evidence
-	order := slices.Sorted(maps.Keys(owners))
+func (s *Store) localRecordLocked(key string) (sourceRecord, bool) {
+	record, found := s.localSources[key]
+	if !found {
+		return record, false
+	}
+	o := &record.Node.Observation
+	if o.Source == "" && s.sourceRevisions[key] > 0 {
+		o.Source = key
+	}
+	if highest := s.sourceRevisions[o.Source]; highest > o.Revision {
+		o.HighestRevision = max(o.HighestRevision, highest)
+	}
+	return record, true
+}
+
+func (s *Store) selectSourcesLocked() map[string]sourceRecord {
+	order := slices.Sorted(maps.Keys(s.seedGraphs))
 	selected := make(map[string]sourceRecord)
 	pick := func(key string) {
 		if _, done := selected[key]; !done {
-			selected[key], _ = selectSource(key, local, owners, order)
+			selected[key], _ = s.selectSourceLocked(key, order)
 		}
 	}
 	for _, owner := range order {
-		for key := range owners[owner] {
+		for key := range s.seedGraphs[owner] {
 			pick(key)
 		}
 	}
-	for key := range local {
+	for key := range s.localSources {
 		pick(key)
 	}
 	return selected
 }
 
-// selectSource is the record shown for key: the owners' candidates weighed
-// in order, then the local one, which is the tie-break incumbent though a
-// newer seed still wins. False when nobody holds key.
-func selectSource(key string, local map[string]sourceRecord, owners map[string]map[string]sourceRecord, order []string) (selected sourceRecord, found bool) {
+func (s *Store) selectSourceLocked(key string, order []string) (selected sourceRecord, found bool) {
 	for _, owner := range order {
-		candidate, held := owners[owner][key]
+		candidate, held := s.seedGraphs[owner][key]
 		switch {
 		case !held:
 		case !found:
@@ -321,7 +433,7 @@ func selectSource(key string, local map[string]sourceRecord, owners map[string]m
 			selected = chooseSource(selected, candidate)
 		}
 	}
-	candidate, held := local[key]
+	candidate, held := s.localRecordLocked(key)
 	switch {
 	case !held:
 		return selected, found
@@ -332,7 +444,15 @@ func selectSource(key string, local map[string]sourceRecord, owners map[string]m
 	if chosen.Node.Seeded {
 		chosen.Node.CrawledAt = candidate.Node.CrawledAt
 	}
+	chosen.retainLaterFailure(&candidate)
 	return chosen, true
+}
+
+func newerUnversionedRead(current, seed *StoredNode) bool {
+	old, next := &current.Observation, &seed.Observation
+	verified := old.GeneratedDirectory && current.Status == protocol.StatusOK || gone(current.Status)
+	return verified && !current.Seeded && seed.Seeded && old.Revision == 0 && old.Source != "" &&
+		old.Source == next.Source && old.ObservedAt.After(next.ObservedAt)
 }
 
 func chooseSource(incumbent, candidate sourceRecord) sourceRecord { //nolint:gocritic // selection annotates only the returned copy
@@ -343,7 +463,11 @@ func chooseSource(incumbent, candidate sourceRecord) sourceRecord { //nolint:goc
 		return incumbent
 	}
 	old, next := incumbent.Node.Observation, candidate.Node.Observation
+	if newerUnversionedRead(&incumbent.Node, &candidate.Node) || candidate.indexProblem(&incumbent) != "" {
+		return incumbent
+	}
 	if !old.Known() && next.Known() && (old.Source == "" || old.Source == next.Source) {
+		candidate.restoreIndexBase(incumbent.index)
 		return candidate
 	}
 	if !incumbent.Node.Seeded && old.Known() && next.Revision == 0 && (next.Source == "" || next.Source == old.Source) {
@@ -359,11 +483,8 @@ func chooseSource(incumbent, candidate sourceRecord) sourceRecord { //nolint:goc
 	if order == "older" {
 		return incumbent
 	}
-	if order == "equal" && differentViews(&incumbent, &candidate) {
-		if next.View == graph.ViewDocument {
-			return candidate
-		}
-		return incumbent
+	if preferred := preferredExtraction(&incumbent, &candidate, order); preferred != nil {
+		return *preferred
 	}
 	if order == "equal" && sameAdjacency(&incumbent, &candidate) {
 		refreshValidation(&incumbent.Node.Observation, &next)

@@ -1,10 +1,11 @@
-// Package listing validates and decodes one paginated LIST response.
+// Package listing decodes directory entries and pagination.
 package listing
 
 import (
 	"fmt"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/fetch"
@@ -30,18 +31,47 @@ type Page struct {
 	LastName   string
 }
 
-// ParsePage validates metadata, count, decoded-name ordering, and containment.
-// after is the last valid decoded child name from the preceding page.
-func ParsePage(dir string, resp protocol.Response, after string) (Page, error) {
+// ParsePage validates entries, pagination and decoded name ordering.
+func ParsePage(raw string, resp protocol.Response, after string) (Page, error) {
+	dir, err := links.ScopePath(raw)
+	if err != nil {
+		return Page{}, err
+	}
 	meta, err := fetch.ParseListPageMetadata(resp)
 	if err != nil {
 		return Page{}, err
 	}
-	dests := links.Extract(resp.Body)
-	if len(dests) != meta.Entries {
-		return Page{}, fmt.Errorf("metadata reports %d entries, body has %d", meta.Entries, len(dests))
+	return parseEntries(dir, resp.Body, meta.Entries, Page{Complete: meta.Complete, NextCursor: meta.NextCursor, LastName: after})
+}
+
+// ParsePreview validates generated FETCH entries without assuming pagination.
+func ParsePreview(raw string, resp protocol.Response) ([]Entry, error) {
+	dir, err := links.ScopePath(raw)
+	if err != nil {
+		return nil, err
 	}
-	page := Page{Complete: meta.Complete, NextCursor: meta.NextCursor, LastName: after}
+	if resp.Status != protocol.StatusOK || len(resp.Body) > protocol.MaxBodyLength || !strings.HasPrefix(resp.Body, render.IndexHeading(dir)) {
+		return nil, fmt.Errorf("invalid directory preview")
+	}
+	count, err := strconv.Atoi(resp.Metadata["entries"])
+	if err != nil || count < 1 || count > protocol.MaxListPageSize {
+		return nil, fmt.Errorf("invalid directory preview count")
+	}
+	page, err := parseEntries(dir, resp.Body, count, Page{})
+	if err != nil {
+		return nil, err
+	}
+	if len(page.Invalid) > 0 {
+		return nil, fmt.Errorf("invalid directory preview entry")
+	}
+	return page.Entries, nil
+}
+
+func parseEntries(dir, body string, count int, page Page) (Page, error) {
+	dests := links.Extract(body)
+	if len(dests) != count {
+		return Page{}, fmt.Errorf("metadata reports %d entries, body has %d", count, len(dests))
+	}
 	for _, dest := range dests {
 		entry, ok := ResolveEntry(dir, dest)
 		if !ok {

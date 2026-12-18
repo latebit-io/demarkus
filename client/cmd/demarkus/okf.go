@@ -96,6 +96,9 @@ func okfImportMain(ctx context.Context, args []string) {
 		os.Exit(2)
 	}
 
+	if !*dryRun {
+		requireDirect("okf import")
+	}
 	target, err := links.ParseMark(fs.Arg(1))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "okf import: invalid URL: %v\n", err)
@@ -178,6 +181,7 @@ func okfExportMain(ctx context.Context, args []string) {
 	}
 	host, prefix := target.DialHost(), target.Path
 	outDir := fs.Arg(1)
+	requireDirect("okf export")
 
 	token := tokens.Resolve(tokens.Credential{Explicit: *authToken, Origin: host}, host, tokens.LoadDefault())
 	client := fetch.NewClient(fetch.Options{Insecure: *insecure})

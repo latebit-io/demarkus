@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,6 +12,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/latebit-io/demarkus/client/fetch"
+	"github.com/latebit-io/demarkus/client/fetchtest"
+	"github.com/latebit-io/demarkus/client/internal/tokens"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
@@ -466,5 +472,47 @@ func TestRenderGraphViewIndentation(t *testing.T) {
 	}
 	if cIndent <= bIndent {
 		t.Errorf("expected C to be more indented than B, got B=%d C=%d", bIndent, cIndent)
+	}
+}
+
+func TestGraphLoadsCredentialsOnceInBackground(t *testing.T) {
+	src := &fetchtest.Client{FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+		body := "# Guide"
+		if r.Path == "/docs/notes.md" {
+			body += "\n\n[Guide](guide.md)"
+		}
+		return fetchtest.Head(body, 1, nil), nil
+	}}
+	m := directModel(t, src)
+	m.graphStore = graphstore.New()
+	path := tokens.DefaultPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var messages bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&messages)
+	crawl := m.startCrawl(t.Context(), m.currentURL)
+	refresh := m.startRelationRefresh(t.Context(), m.currentURL)
+	if msg := refresh().(relationRefreshResult); msg.summary != "" || messages.Len() != 0 {
+		t.Fatalf("loaded tokens before work: %v %q", msg, messages.String())
+	}
+	result := crawl().(crawlResult)
+	if result.err != nil || result.graph.NodeCount() != 2 || strings.Count(messages.String(), "tokens:") != 1 {
+		t.Fatalf("unexpected crawl: %v %q", result.err, messages.String())
+	}
+}
+
+func TestGraphPreviewVisitsOnlyReachableNodes(t *testing.T) {
+	store := graphstore.New()
+	const root = "mark://team/root.md"
+	store.ObserveDocument(root, graph.FetchResult{Status: "ok", Body: "[A](a.md) [B](b.md)", Metadata: map[string]string{"rel-uses": "a.md"}})
+	store.ObserveDocument("mark://team/other.md", graph.FetchResult{Status: "ok", Body: "[A](a.md) [C](c.md)"})
+	nodes := flattenGraph(previewGraph(store, root), root)
+	if len(nodes) != 3 || nodes[1].url != "mark://team/a.md" || nodes[1].backlinks != 3 || nodes[2].url != "mark://team/b.md" {
+		t.Fatalf("unexpected preview: %+v", nodes)
 	}
 }

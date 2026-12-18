@@ -89,9 +89,8 @@ func TestHandleBookmarkViewResetsLinkState(t *testing.T) {
 	if got.hoverIdx != -1 {
 		t.Errorf("hoverIdx = %d, want -1", got.hoverIdx)
 	}
-	// The list has no URL: it covers the history page, never replaces it.
-	if got.currentURL != "" || got.pendingBody == "" {
-		t.Errorf("currentURL = %q, pendingBody = %q; want the list shown over the history", got.currentURL, got.pendingBody)
+	if got.currentURL != "" || !got.pendingRender {
+		t.Errorf("currentURL = %q, pendingRender = %t; want the list shown over the history", got.currentURL, got.pendingRender)
 	}
 
 	// Rendered, the view owns its own link state: nothing of the stale page is left.

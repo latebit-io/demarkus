@@ -465,3 +465,31 @@ func TestSetKeepsWhatAnotherProcessWrote(t *testing.T) {
 		t.Errorf("a write over an unreadable file: err %v, store holds %q", err, second.Get("c:6309"))
 	}
 }
+
+func TestReadSoulFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "team's token")
+	if err := os.WriteFile(path, []byte("secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := ReadFile(path); err != nil || token != "secret" {
+		t.Fatalf("reading a valid file: %v", err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", "relative", dir, link, filepath.Join(dir, "missing")} {
+		if _, err := ReadFile(invalid); err == nil {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+	for _, content := range []string{"", "  ", "line\nline", "line\rline", strings.Repeat("a", 1<<16+1)} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadFile(path); err == nil {
+			t.Error("accepted invalid file")
+		}
+	}
+}

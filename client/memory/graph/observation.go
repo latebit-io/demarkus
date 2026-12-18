@@ -17,18 +17,53 @@ const (
 	ViewFederation = "federation"
 )
 
-// Observation describes source evidence, never the snapshot carrying it.
-// Problem and AttemptedAt can advance without replacing last-good evidence.
+// Observation describes source evidence.
 type Observation struct {
-	Source          string    `json:"source,omitempty"`
-	View            string    `json:"view,omitempty"`
-	Revision        int       `json:"revision,omitempty"`
-	HighestRevision int       `json:"highest_revision,omitempty"`
-	Etag            string    `json:"etag,omitempty"`
-	Complete        bool      `json:"complete,omitempty"`
-	ObservedAt      time.Time `json:"observed_at,omitzero"`
-	AttemptedAt     time.Time `json:"attempted_at,omitzero"`
-	Problem         string    `json:"problem,omitempty"`
+	GeneratedDirectory bool      `json:"-"`
+	Source             string    `json:"source,omitempty"`
+	View               string    `json:"view,omitempty"`
+	Revision           int       `json:"revision,omitempty"`
+	HighestRevision    int       `json:"highest_revision,omitempty"`
+	Etag               string    `json:"etag,omitempty"`
+	Complete           bool      `json:"complete,omitempty"`
+	ObservedAt         time.Time `json:"observed_at,omitzero"`
+	AttemptedAt        time.Time `json:"attempted_at,omitzero"`
+	Problem            string    `json:"problem,omitempty"`
+}
+
+// Document pairs a fetched source with its link resolution base.
+type Document struct {
+	result    *FetchResult
+	url, base string
+}
+
+// Resolve validates the base before extracting a fetched document.
+func (r *FetchResult) Resolve(raw string) (Document, error) {
+	source := links.CanonicalURL(raw)
+	base, err := links.ResolutionBase(source, r.Metadata, r.Directory)
+	if err != nil {
+		return Document{}, err
+	}
+	return Document{result: r, url: source, base: base}, nil
+}
+
+// Node records whether directory resolution changed the extraction base.
+func (d Document) Node() *Node {
+	return &Node{URL: d.url, Status: d.result.Status, Observation: d.result.Observation(d.url),
+		DirectoryBase: d.result.Directory && d.base != d.url}
+}
+
+// Observation distinguishes verified directory listings from unversioned documents.
+func (r *FetchResult) Observation(url string) Observation {
+	if r.Source != "" {
+		url = r.Source
+	}
+	o := Observe(url, r.Metadata)
+	if !r.ReadAt.IsZero() && o.Source != "" {
+		o.ObservedAt, o.AttemptedAt = r.ReadAt, r.ReadAt
+	}
+	o.GeneratedDirectory = r.Directory && r.Metadata["entries"] != "" && r.Metadata["version"] == ""
+	return o
 }
 
 // Observe captures a FETCH revision, including metadata-only writes.

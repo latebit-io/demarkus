@@ -209,19 +209,19 @@ reviews:
 
   pre_merge_checks:
     custom_checks:
-      - name: "Comments: one line, at most 10 words"
+      - name: "Mandatory comments only"
         mode: "error"
         instructions: |
-          Check every comment added or changed in this pull request's source
-          files. A comment is one block of consecutive comment lines, one
-          block comment, or one trailing comment. Fail if any comment spans
-          more than one line, or has more than 10 words without the comment
-          markers. Do not count compiler and tool directives (//go:,
-          //nolint, //line, shellcheck, Dockerfile syntax), but count the
-          reason after a directive. Do not count Output blocks in _test.go
-          examples. Skip files whose header says "Code generated ... DO NOT
-          EDIT". On a failure, list each comment by file and line, quoted,
-          with its line and word count.
+          Check added or changed source comments only. Fail any comment
+          unless the compiler, a tool or an explicit repository rule
+          requires it. Reject even brief optional comments and script headers.
+          Allow linter-required documentation, required explanations of
+          discarded errors and required suppression reasons. Limit required
+          prose to one line and at most 10 words per comment, counting
+          consecutive comment lines as one block. Exclude comment markers,
+          shebangs and directive syntax from the count. Skip Go example
+          output and generated files. Report each violation with its file,
+          line and reason.
     docstrings:
       mode: off
     description:
@@ -231,9 +231,11 @@ reviews:
     title:
       mode: warning
       requirements: >
-        Conventional Commits shape: type(scope): description, or
-        type: description. Any conventional type; the scope is free text
-        naming the area changed. Nothing else is required.
+        For squash merges, use a Conventional Commit title of exactly
+        five words. Count the prefix, including any scope and optional
+        exclamation mark, as one word followed by four whitespace-separated
+        words. Examples include "feat(client): unify browsing, add queries"
+        and "fix: preserve pending tab navigation".
 
 chat:
   auto_reply: true

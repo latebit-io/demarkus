@@ -10,10 +10,10 @@ import (
 	"github.com/latebit-io/demarkus/client/docwrite"
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/fetchdedup"
+	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/marktools"
 	"github.com/latebit-io/demarkus/client/mcpbind"
-	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
 )
 
@@ -60,16 +60,17 @@ func toolTarget(t links.Target) marktools.Target {
 	return marktools.Target{Host: t.DialHost(), Path: t.Path, NodeURL: t.NodeURL(), Authority: t.AuthorityURL()}
 }
 
-// graphScope is this server's one graph store, seeded from the target's host.
 func (h *handler) graphScope(context.Context) (*marktools.GraphScope, error) {
 	if h.graphStore == nil {
 		return nil, errors.New("graph store not available")
 	}
+	reader := knowledge.Direct{Client: h.client, Credentials: fetch.TokenResolverFunc(h.resolveToken)}
 	return &marktools.GraphScope{
-		Store:     h.graphStore,
-		Fetch:     graphstore.NewFetchFunc(h.client, fetch.TokenResolverFunc(h.resolveToken)),
-		Seed:      func(ctx context.Context, target marktools.Target) { h.seedGraph(ctx, target.Host) },
-		EmptyHint: "Run mark_graph to populate the graph store.",
+		Store:       h.graphStore,
+		Fetch:       reader.GraphFetch(),
+		ResolveRead: reader.GraphResult,
+		Seed:        func(ctx context.Context, target marktools.Target) { h.seedGraph(ctx, target.Host) },
+		EmptyHint:   "Run mark_graph to populate the graph store.",
 	}, nil
 }
 

@@ -299,7 +299,7 @@ func TestLoadRejectsMissingSchemaVersion(t *testing.T) {
 
 func TestLoadDropsOlderSchemaAsEmptyCache(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.json")
-	older := fmt.Appendf(nil, `{"version":%d,"nodes":[{"url":"mark://a/a.md","status":"ok"}],"edges":[]}`, schemaVersion-1)
+	older := fmt.Appendf(nil, `{"version":%d,"nodes":[{"url":"mark://a/a.md","status":"ok"}],"edges":[]}`, sharedSchema-1)
 	if err := os.WriteFile(path, older, 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}

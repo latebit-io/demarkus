@@ -48,7 +48,6 @@ func (r budgetReader) Read(p []byte) (int, error) {
 			break
 		}
 	}
-	// Reserve before I/O; outstanding reads may conservatively exhaust the budget.
 	n, err := r.reader.Read(p[:reserved])
 	r.budget.remaining.Add(reserved - int64(n))
 	r.budget.read.Add(int64(n))
@@ -60,4 +59,20 @@ func responseReader(ctx context.Context, reader io.Reader) io.Reader {
 		return budgetReader{reader: reader, budget: budget}
 	}
 	return reader
+}
+
+// BudgetResponseBody limits transport reads before decoding.
+func BudgetResponseBody(ctx context.Context, body io.ReadCloser) io.ReadCloser {
+	return struct {
+		io.Reader
+		io.Closer
+	}{responseReader(ctx, body), body}
+}
+
+// ResponseBudgetError reports exhaustion even when decoders mask read errors.
+func ResponseBudgetError(ctx context.Context) error {
+	if budget, ok := ctx.Value(responseBudgetKey{}).(*ResponseBudget); ok && budget.remaining.Load() == 0 {
+		return ErrResponseBudget
+	}
+	return nil
 }
