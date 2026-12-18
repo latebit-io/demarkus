@@ -1,0 +1,122 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
+)
+
+func TestSessionActivity(t *testing.T) {
+	registrytest.SetupHome(t)
+	var state sessionActivity
+	check := func(c observedCall, edited, journal bool) {
+		t.Helper()
+		if err := state.observe(c); err != nil {
+			t.Fatal(err)
+		}
+		if state.ChangedFiles != edited || state.JournalWrite != journal {
+			t.Fatalf("%v => %+v", c, state)
+		}
+	}
+	check(observedCall{Tool: "mark_fetch", URL: "/journal/x.md"}, false, false)
+	check(observedCall{Tool: "edit"}, true, false)
+	check(observedCall{Tool: "demarkus_memory_mark_publish", URL: "/adr/x.md"}, true, false)
+	check(observedCall{Tool: "mcp__memory__mark_append", Route: "today"}, true, true)
+	check(observedCall{Tool: "read"}, true, true)
+	for _, tool := range []string{"patch", "multiedit", "write", "Edit", "NotebookEdit", "editor_Write"} {
+		check(observedCall{Tool: tool}, true, false)
+		check(observedCall{Tool: "mark_publish", URL: "/project/journal/file.md"}, true, true)
+	}
+}
+
+func TestActivityBatch(t *testing.T) {
+	registrytest.SetupHome(t)
+	raw := `{"changedFiles":true,"journalWrite":true,"taint":["first"],"calls":[
+        {"tool":"patch"},
+        {"tool":"webfetch","url":"https://user:secret@x.example/private?token=value#secret"},
+        {"tool":"webfetch","url":"https://x.example/ignored"},
+        {"tool":"shell","command":"env LANG=C sudo bash -lc 'wget https://x.example/token'"},
+        {"tool":"websearch"}
+    ]}`
+	out := captureStdout(t, func() {
+		if err := cmdActivity(strings.NewReader(raw)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var s sessionActivity
+	if err := json.Unmarshal([]byte(out), &s); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"first", "webfetch https://x.example", "shell download: wget"}
+	if !s.ChangedFiles || s.JournalWrite || !slices.Equal(s.Taint, want) {
+		t.Fatal(out)
+	}
+}
+
+func TestNativeStampOnlyReturnsLabels(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
+	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
+	for _, verb := range []string{"publish", "append", "graph_publish", "fetch"} {
+		raw := fmt.Sprintf(`{"tool":"mark_%s","input":{"url":"/notes.md","body":"unreturned","metadata":{"tags":"private-tag"}},"taint":["websearch"]}`, verb)
+		out := captureStdout(t, func() { runGate(nil, strings.NewReader(raw)) })
+		if strings.Contains(out, "unreturned") || strings.Contains(out, "private-tag") {
+			t.Fatal(out)
+		}
+		if (verb == "publish") != strings.Contains(out, `"stamp":{"source-trust":"tainted","source-trust-from":"websearch"}`) {
+			t.Fatal(verb, out)
+		}
+	}
+}
+
+func TestCursorSessionLifecycle(t *testing.T) {
+	home := registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
+	t.Setenv(config.BrandFileEnv, "")
+	send := func(id, event, extra string) any {
+		t.Helper()
+		raw := fmt.Sprintf(`{"conversation_id":%q,"hook_event_name":%q%s}`, id, event, extra)
+		out, err := cursorActivity(strings.NewReader(raw))
+		if err != nil {
+			t.Error(err)
+		}
+		return out
+	}
+	id := "../abc/🦉"
+	done := `,"status":"completed"`
+	send(id, "afterFileEdit", "")
+	send(id, "afterMCPExecution", `,"tool_name":"mark_append","tool_input":"{\"route\":\"today\"}"`)
+	if send(id, "stop", done) != nil {
+		t.Fatal("journal ignored")
+	}
+	send(id, "afterFileEdit", "")
+	send(id, "afterMCPExecution", `,"tool_name":"mark_fetch","tool_input":{"route":"today"}`)
+	if send(id, "stop", `,"status":"aborted"`) != nil || send("___abc__", "stop", done) != nil {
+		t.Fatal("wrong conversation")
+	}
+	var got atomic.Int32
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			if send(id, "stop", done) != nil {
+				got.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if got.Load() != 1 {
+		t.Fatalf("%d reminders", got.Load())
+	}
+	send(id, "sessionEnd", "")
+	entries, err := os.ReadDir(filepath.Join(home, ".demarkus", "cursor-activity"))
+	if err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+}

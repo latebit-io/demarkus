@@ -40,7 +40,7 @@ func TestAntigravityGateDefersWarn(t *testing.T) {
 	if post != "" {
 		t.Fatalf("post printed %q; the warn should wait", post)
 	}
-	next := captureStdout(t, func() { injectPending("conv-1", "") })
+	next := captureStdout(t, func() { printJSON(injectPending("conv-1", "")) })
 	var out struct {
 		InjectSteps []struct {
 			SystemMessage struct {
@@ -54,10 +54,10 @@ func TestAntigravityGateDefersWarn(t *testing.T) {
 	if len(out.InjectSteps) != 1 || !strings.HasPrefix(out.InjectSteps[0].SystemMessage.SystemMessage, "⚠️ ") {
 		t.Errorf("next model call got %s, want one warn", next)
 	}
-	if again := captureStdout(t, func() { injectPending("conv-1", "") }); again != "{}\n" {
+	if again := captureStdout(t, func() { printJSON(injectPending("conv-1", "")) }); again != "{}\n" {
 		t.Errorf("drained twice: %q", again)
 	}
-	if other := captureStdout(t, func() { injectPending("conv-2", "recall?") }); !strings.Contains(other, `"systemMessage":"recall?"`) || strings.Contains(other, "⚠️") {
+	if other := captureStdout(t, func() { printJSON(injectPending("conv-2", "recall?")) }); !strings.Contains(other, `"systemMessage":"recall?"`) || strings.Contains(other, "⚠️") {
 		t.Errorf("another conversation got %q", other)
 	}
 }

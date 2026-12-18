@@ -1,15 +1,3 @@
-// demarkus-plugin is the shared core for every demarkus plugin (Claude Code, pi,
-// Codex, …). Each plugin is a thin per-harness adapter: it normalizes its
-// harness's hook/event into this binary's JSON contract, invokes a subcommand,
-// and translates the JSON decision back. Centralizing the logic here means a fix
-// lands once for all harnesses instead of being reimplemented per plugin.
-//
-// Usage:
-//
-//	echo '{"tool":"...","input":{...},"cwd":"..."}' | demarkus-plugin gate
-//	demarkus-plugin version
-//
-// Subcommands: gate, nudge, journal-write, guidance, update-check, registry, provision, mcp-serve, mcp, doctor.
 package main
 
 import (
@@ -22,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
@@ -32,6 +21,7 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/nudge"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/pending"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/release"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/update"
 )
 
@@ -39,14 +29,22 @@ import (
 var version = "dev"
 
 func main() {
-	// The installer fetches the token from the tools release this binary
-	// shipped in, and never re-downloads itself.
 	release.PluginVersion = version
 	if len(os.Args) < 2 {
 		printUsage()
 		os.Exit(1)
 	}
 	switch os.Args[1] {
+	case "hook":
+		if err := cmdHook(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "[demarkus-plugin] hook:", err)
+			os.Exit(2)
+		}
+	case "activity":
+		if err := cmdActivity(os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "[demarkus-plugin] activity:", err)
+			os.Exit(1)
+		}
 	case "codex":
 		if err := cmdCodex(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "[demarkus-plugin] codex:", err)
@@ -66,8 +64,8 @@ func main() {
 		cmdUpdateCheck()
 	case "registry":
 		cmdRegistry(os.Args[2:])
-	case "mcp-serve":
-		cmdMcpServe(os.Args[2:])
+	case "mcp-serve", "launch":
+		cmdMcpServe(os.Args[1], os.Args[2:])
 	case "mcp":
 		cmdMcp(os.Args[2:])
 	case "provision":
@@ -85,6 +83,9 @@ func main() {
 func printUsage() {
 	fmt.Fprintf(os.Stderr, "usage: demarkus-plugin <command>\n\n")
 	fmt.Fprintf(os.Stderr, "Commands:\n")
+	fmt.Fprintln(os.Stderr, "  hook      Handle a host's Memory or Knowledge event")
+	fmt.Fprintln(os.Stderr, "  activity  Update session signals from completed calls")
+	fmt.Fprintln(os.Stderr, "  launch    Provision and serve local memory over MCP")
 	fmt.Fprintf(os.Stderr, "  codex     Handle a Codex hook or verify an MCP endpoint\n")
 	fmt.Fprintf(os.Stderr, "  gate      Decide whether a mark_publish/mark_append should proceed (reads JSON on stdin)\n")
 	fmt.Fprintf(os.Stderr, "  consent   Refuse a consent brand's call the session has not opted into (reads JSON on stdin)\n")
@@ -170,19 +171,21 @@ func cmdNudge() {
 		in.MemoryWrite = *memoryWrite
 	}
 
-	out := evalNudge(h, hosted, &in)
+	printJSON(nudgeResponse(h, hosted, &in))
+}
+
+func nudgeResponse(h host.Host, hosted bool, in *nudge.Input) any {
+	out := evalNudge(h, hosted, in)
 	if h.Defers && in.Event == "recall" {
-		injectPending(in.ConversationID, out.Nudge)
-		return
+		return injectPending(in.ConversationID, out.Nudge)
 	}
 	if out.Nudge == "" {
-		return
+		return nil
 	}
 	if !hosted {
-		printJSON(out)
-		return
+		return out
 	}
-	emitHook(in.ConversationID, h.Nudge(in.Event, out.Nudge))
+	return hookResponse(in.ConversationID, h.Nudge(in.Event, out.Nudge))
 }
 
 // evalNudge is in's nudge; empty Nudge for none, errors logged.
@@ -224,20 +227,19 @@ func evalNudge(h host.Host, hosted bool, in *nudge.Input) nudge.Output {
 	return out
 }
 
-// emitHook prints a hook output, or queues a deferred one.
-func emitHook(conversation string, out any) {
+func hookResponse(conversation string, out any) any {
 	d, ok := out.(host.Deferred)
 	if !ok {
-		printJSON(out)
-		return
+		return out
 	}
 	if err := pending.Push(conversation, host.Note(d)); err != nil {
-		fmt.Fprintln(os.Stderr, "[demarkus-plugin] note dropped: "+err.Error())
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] note dropped:", err)
 	}
+	return nil
 }
 
 // injectPending prints deferred notes plus text as one injection.
-func injectPending(conversation, text string) {
+func injectPending(conversation, text string) any {
 	notes, err := pending.Drain(conversation)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] pending notes: "+err.Error())
@@ -245,7 +247,7 @@ func injectPending(conversation, text string) {
 	if text != "" {
 		notes = append(notes, host.Note{Text: text})
 	}
-	printJSON(host.Inject(notes))
+	return host.Inject(notes)
 }
 
 // cmdJournalWrite answers by exit status so shell adapters need no JSON
@@ -323,8 +325,14 @@ type hookSession struct {
 // readSession decodes h's hook payload; errors are logged.
 func readSession(h host.Host, r io.Reader) hookSession {
 	var s hookSession
-	raw, err := readHook(h, r)
-	if err == nil && raw != nil {
+	raw, err := hookPayload(r, 2*time.Second)
+	if errors.Is(err, io.EOF) {
+		return s
+	}
+	if err == nil {
+		raw, err = h.Payload(raw)
+	}
+	if err == nil {
 		err = json.Unmarshal(raw, &s)
 	}
 	if err != nil {
@@ -349,30 +357,36 @@ func cmdGuidance() {
 	}
 
 	h, hooked := host.ForHook(*format)
-	var session hookSession
-	// A payload-only host names the project in its payload.
-	fromPayload := h.HasPayload()
-	if *consentBrand || fromPayload {
-		session = readSession(h, os.Stdin)
+	in := guidance.Input{Surface: *surface, GuidanceFile: *guidanceFile, ProjectDir: *projectDir}
+	if *consentBrand || h.HasPayload() {
+		applySession(&in, h, os.Stdin)
 	}
-	dir := *projectDir
-	if dir == "" && fromPayload {
-		dir = session.Cwd
-	}
-	out, err := guidance.Evaluate(guidance.Input{Surface: *surface, GuidanceFile: *guidanceFile, ProjectDir: dir,
-		NoStatus: hooked && !h.ShowsStatus(), TranscriptPath: session.TranscriptPath, Chat: session.ConversationID})
+	out, err := guidanceResponse(h, hooked, &in)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance: "+err.Error())
-		return
-	}
-	if out.Context == "" && out.Status == "" {
-		return
-	}
-	if hooked {
-		printJSON(h.Guidance(out.Context, out.Status))
-		return
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] guidance:", err)
 	}
 	printJSON(out)
+}
+
+func applySession(in *guidance.Input, h host.Host, r io.Reader) {
+	session := readSession(h, r)
+	if in.ProjectDir == "" && h.HasPayload() {
+		in.ProjectDir = session.Cwd
+	}
+	in.TranscriptPath = session.TranscriptPath
+	in.Chat = session.ConversationID
+}
+
+func guidanceResponse(h host.Host, hooked bool, in *guidance.Input) (any, error) {
+	in.NoStatus = hooked && !h.ShowsStatus()
+	out, err := guidance.Evaluate(*in)
+	if err != nil || out.Context == "" && out.Status == "" {
+		return nil, err
+	}
+	if hooked {
+		return h.Guidance(out.Context, out.Status), nil
+	}
+	return out, nil
 }
 
 // cmdGate prints stdin's gate decision; see runGate on errors.
@@ -386,53 +400,72 @@ func runGate(args []string, stdin io.Reader) {
 	format := fs.String("format", "json", "output format: json {decision,reason} | claude-pre (deny/ask) | claude-post (warn) | cursor (permission; warn = allow + agent_message) | antigravity-pre (decision) | antigravity-post (deferred warn) | codex-pre (deny)")
 	consultFirst := fs.Bool("consult-first", false, "refuse a listed live source before a knowledge read; a host format prints refusals only")
 	recallFirst := fs.Bool("recall-first", false, "refuse a session's first call before a soul read; a host format prints refusals only")
-	fail := func(msg string) {
-		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: "+msg+"; deferring")
-		if *format == "json" {
-			fmt.Println(`{"decision":"allow"}`)
-		}
-	}
+	strict := fs.Bool("strict", false, "exit 2 if a write cannot be checked")
 	if err := fs.Parse(args); err != nil {
-		fail("parse flags: " + err.Error())
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate:", err)
 		return
 	}
+	var check gateCheck
+	if *consultFirst {
+		check = gate.ConsultFirst
+	}
+	if *recallFirst {
+		check = gate.RecallFirst
+	}
+	out, err := gateResponse(*format, check, stdin, *strict)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate:", err)
+		if *strict || errors.Is(err, errGateFormat) {
+			os.Exit(2)
+		}
+		if *format == "json" {
+			printJSON(gate.Decision{Decision: "allow"})
+		}
+		return
+	}
+	printJSON(out)
+}
 
-	h, phase, ok := host.ForGate(*format)
-	if !ok && *format != "json" {
-		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: unknown --format "+*format)
-		os.Exit(2)
+type gateCheck func(*gate.Input) (gate.Decision, error)
+
+var errGateFormat = errors.New("unknown gate format")
+
+func gateResponse(format string, check gateCheck, stdin io.Reader, strict bool) (any, error) {
+	h, phase, ok := host.ForGate(format)
+	if !ok && format != "json" {
+		return nil, fmt.Errorf("%w: %s", errGateFormat, format)
 	}
 	raw, err := readHook(h, stdin)
 	if err != nil {
-		fail(err.Error())
-		return
+		return nil, err
 	}
 	var in gate.Input
 	if err := json.Unmarshal(raw, &in); err != nil {
-		fail(fmt.Sprintf("parse input: %v", err))
-		return
+		return nil, fmt.Errorf("parse input: %w", err)
 	}
-	if *consultFirst || *recallFirst {
-		check, name := gate.ConsultFirst, "consult-first"
-		if *recallFirst {
-			check, name = gate.RecallFirst, "recall-first"
+	if strict {
+		tool, input := toolname.Qualify(in.ToolName, in.McpServerName), in.ToolInput
+		if format == "json" {
+			tool, input = in.Tool, in.Input
 		}
-		d, err := check(&in)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: "+name+": "+err.Error()+"; allowing")
+		if pt, ok := toolname.Parse(tool); !ok || !pt.StoreWrite() || input == nil {
+			return nil, errors.New("missing write tool or arguments")
 		}
-		if d.Decision == "block" || *format == "json" {
-			emitDecision(d, *format, &in)
-		}
-		return
+		in.Tool, in.Input = tool, input
 	}
-	in.Post = phase == host.GatePost
-	d, err := gate.Evaluate(&in)
+	first := check != nil
+	if !first {
+		in.Post = phase == host.GatePost
+		check = gate.Evaluate
+	}
+	d, err := check(&in)
 	if err != nil {
-		fail(fmt.Sprintf("evaluate: %v", err))
-		return
+		return nil, err
 	}
-	emitDecision(d, *format, &in)
+	if first && d.Decision != "block" && ok {
+		return nil, nil
+	}
+	return decisionResponse(d, format, &in), nil
 }
 
 // cmdConsent answers a PreToolUse payload; bad input exits 1.
@@ -451,7 +484,11 @@ func runConsent(args []string, stdin io.Reader) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	switch *event {
+	return consentEvent(*event, *format, stdin)
+}
+
+func consentEvent(event, format string, stdin io.Reader) error {
+	switch event {
 	case "prompt":
 		return consentPrompt(stdin)
 	case "settle":
@@ -468,7 +505,7 @@ func runConsent(args []string, stdin io.Reader) error {
 	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
 		return fmt.Errorf("parse input: %w", err)
 	}
-	emitDecision(gate.Consent(&in), *format, &in)
+	printJSON(decisionResponse(gate.Consent(&in), format, &in))
 	return nil
 }
 
@@ -492,27 +529,28 @@ func consentPrompt(stdin io.Reader) error {
 	return nil
 }
 
-func emitDecision(d gate.Decision, format string, in *gate.Input) {
+func decisionResponse(d gate.Decision, format string, in *gate.Input) any {
 	h, phase, ok := host.ForGate(format)
 	if !ok {
-		printJSON(d) // json
-		return
+		return nativeVerdict(d)
 	}
-	// A post hook only advises, and both plugins' hooks advise alike: one
-	// shows it. Pre hooks all answer, since they enforce.
 	v := host.Verdict{Decision: d.Decision, Reason: d.Reason, Updated: d.UpdatedInput, InputKey: in.InputKey}
 	if in.Post {
-		var ok bool
 		if v.Notice, ok = gate.Report(d, in); !ok {
-			return
+			return nil
 		}
 	}
-	if out, emit := h.Gate(phase, v); emit {
-		emitHook(in.ConversationID, out)
+	out, emit := h.Gate(phase, v)
+	if !emit {
+		return nil
 	}
+	return hookResponse(in.ConversationID, out)
 }
 
 func printJSON(v any) {
+	if v == nil {
+		return
+	}
 	out, err := json.Marshal(v)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate: marshal: "+err.Error())

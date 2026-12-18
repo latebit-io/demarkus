@@ -287,8 +287,8 @@ func TestRunsEveryStage(t *testing.T) {
 		`w\get https://e.example`:        "wget",
 		`'sudo' "gh" 'api' user`:         "gh api",
 	} {
-		if got := Runs(cmd, dl...); got != want {
-			t.Errorf("Runs(%q) = %q, want %q", cmd, got, want)
+		if got, err := Runs(cmd, dl...); err != nil || got != want {
+			t.Errorf("Runs(%q) = %q, %v, want %q", cmd, got, err, want)
 		}
 	}
 }

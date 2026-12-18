@@ -1,0 +1,129 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
+)
+
+func TestHookInputWithoutEOF(t *testing.T) {
+	for _, payload := range []string{"", "{", `{"conversation_id":"one"}`} {
+		t.Run(payload, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := errors.Join(r.Close(), w.Close()); err != nil {
+					t.Error(err)
+				}
+			}()
+			if _, err := w.WriteString(payload); err != nil {
+				t.Fatal(err)
+			}
+			got, err := hookPayload(r, 50*time.Millisecond)
+			if !json.Valid([]byte(payload)) {
+				if !errors.Is(err, os.ErrDeadlineExceeded) {
+					t.Fatal(err)
+				}
+			} else if err != nil || string(got) != payload {
+				t.Fatal(string(got), err)
+			}
+		})
+	}
+}
+
+func TestHookFailures(t *testing.T) {
+	registrytest.SetupHome(t)
+	t.Setenv(config.BrandFileEnv, "")
+	for _, tc := range []struct {
+		name        string
+		hook        hook
+		input, want string
+	}{
+		{"session unknown", hook{Host: host.Claude, event: "recall-first"}, `{"tool_name":"Bash","tool_input":{}}`, ""},
+		{"malformed reply", hook{Host: host.Cursor, event: "consent-prompt"}, "{", `{"continue":true}`},
+		{"invalid read", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"other","ToolName":"list","Arguments":"{"}}}`, "{}"},
+		{"invalid write", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"soul","ToolName":"mark_publish","Arguments":"{"}}}`, `{"decision":"deny"`},
+		{"unrelated", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"example","ToolName":"list","Arguments":{"body":"mark_publish"}}}}`, "{}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := strings.TrimSpace(captureStdout(t, func() {
+				if err := tc.hook.run(strings.NewReader(tc.input)); err != nil {
+					t.Fatal(err)
+				}
+			}))
+			if !strings.HasPrefix(out, tc.want) || tc.want == "" && out != "" {
+				t.Fatalf("%q, want prefix %q", out, tc.want)
+			}
+		})
+	}
+}
+
+func TestSupervisedCommandTimeout(t *testing.T) {
+	if writeBudget+killGrace >= 20*time.Second || 2*(setupBudget+killGrace) >= 650*time.Second {
+		t.Fatal("child budgets exceed hook or startup timeout")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 30 & wait")
+	cmd.Stdout = io.Discard
+	at := time.Now()
+	if err := supervise(ctx, cmd); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if time.Since(at) > killGrace+2*time.Second {
+		t.Fatal("failed to stop child group")
+	}
+	if cmd.ProcessState == nil || cmd.ProcessState.Success() {
+		t.Fatal("process not reaped")
+	}
+}
+
+func TestSupervisionPreservesExitStatus(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "exit 7")
+	var exit *exec.ExitError
+	if err := supervise(t.Context(), cmd); !errors.As(err, &exit) || exit.ExitCode() != 7 {
+		t.Fatal(err)
+	}
+}
+
+func TestStrictWriteRequiresNameAndArguments(t *testing.T) {
+	for _, tc := range []struct{ format, input string }{
+		{"cursor", "null"},
+		{"claude-pre", "{}"},
+		{"claude-pre", `{"tool_name":"mcp__demarkus-memory__mark_publish"}`},
+		{"json", `{"tool":"mark_fetch","input":{}}`},
+		{"antigravity-pre", `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"soul","ToolName":"mark_append"}}}`},
+	} {
+		if _, err := gateResponse(tc.format, nil, strings.NewReader(tc.input), true); err == nil {
+			t.Errorf("%s accepted %s", tc.format, tc.input)
+		}
+	}
+	h := hook{Host: host.Antigravity, event: "gate-pre"}
+	if _, err := h.handle(strings.NewReader(`{"toolCall":{"name":"call_mcp_tool","args":{"ToolName":"mark_append","Arguments":{"url":"/"}}}}`)); err == nil {
+		t.Fatal("accepted write without server")
+	}
+}
+
+func TestStrictCursorPrefixedWrite(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
+	payload := `{"tool_name":"MCP:mark_append","mcp_server_name":"demarkus-memory","tool_input":{"url":"/n.md","body":"hi"}}`
+	decision, err := gateResponse("cursor", nil, strings.NewReader(payload), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := decision.(map[string]any); !ok || v["permission"] != "allow" {
+		t.Fatal(decision)
+	}
+}

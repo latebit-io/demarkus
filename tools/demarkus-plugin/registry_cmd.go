@@ -73,7 +73,7 @@ func fail(msg string) {
 // bash and the mcp-config.mjs JS; the switch below is the subcommand list.
 func cmdRegistry(args []string) {
 	if len(args) == 0 {
-		fail("registry: missing subcommand (mcp|memory-join|memory-default|knowledge-join|knowledge-register|knowledge-list|knowledge-unregister|policy-mirror|promote-target|detect-promote|project)")
+		fail("registry: missing subcommand (mcp|memory-join|memory-default|knowledge-join|knowledge-register|knowledge-list|knowledge-unregister|policy-mirror|promote-target|detect-promote|detect-manual|project)")
 	}
 	switch args[0] {
 	case "mcp":
@@ -90,6 +90,12 @@ func cmdRegistry(args []string) {
 		registryKnowledge(args[0], args[1:])
 	case "promote-target":
 		registryPromoteTarget(args[1:])
+	case "detect-manual":
+		result, err := mcpconfig.ClaudeManual()
+		if err != nil {
+			fail(err.Error())
+		}
+		fmt.Println(result)
 	case "detect-promote":
 		registryDetectPromote(args[1:])
 	default:
@@ -513,11 +519,8 @@ func mcpServeEnv(base []string, token, provider string) []string {
 	return setEnv(env, "DEMARKUS_MCP_PROFILE", "lean")
 }
 
-// cmdMcpServe launches demarkus-mcp for the local memory or a joined remote one
-// (--memory <slug>), injecting DEMARKUS_AUTH from the shared state; --host-tools
-// (or DEMARKUS_HOST_TOOLS) also loads this binary's host tools into the server.
-func cmdMcpServe(args []string) {
-	fs := flag.NewFlagSet("mcp-serve", flag.ExitOnError)
+func cmdMcpServe(command string, args []string) {
+	fs := flag.NewFlagSet(command, flag.ExitOnError)
 	memory := fs.String("memory", "", "joined remote-memory slug (omit for the local managed memory)")
 	name := fs.String("name", "", "MCP server name a branded plugin registers the local memory under; recorded so gates resolve it")
 	hostTools := fs.Bool("host-tools", false, "serve mark_host and mark_host_setup beside the store's tools (local managed memory only; "+hostToolsEnv+" set does the same)")
@@ -526,8 +529,10 @@ func cmdMcpServe(args []string) {
 		os.Exit(2)
 	}
 
-	// The env is a hint for the local server; exported shell-wide it must not
-	// take a joined memory's server down, so it never applies with --memory.
+	if command == "launch" && fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] "+command+": unexpected positional arguments")
+		os.Exit(2)
+	}
 	if *memory == "" && os.Getenv(hostToolsEnv) != "" {
 		*hostTools = true
 	}
@@ -535,8 +540,18 @@ func cmdMcpServe(args []string) {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] mcp-serve: -name and -host-tools apply to the local managed memory only")
 		os.Exit(2)
 	}
+	if command == "launch" && *memory == "" {
+		if err := prepareMemory(false); err != nil {
+			fmt.Fprintln(os.Stderr, "[demarkus-plugin] launch:", err)
+			os.Exit(1)
+		}
+	}
+	serveMemory(*memory, *name, *hostTools, fs.Args())
+}
+
+func serveMemory(memory, name string, hostTools bool, extra []string) {
 	provider := ""
-	if *hostTools {
+	if hostTools {
 		self, err := os.Executable()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "[demarkus-plugin] mcp-serve: locate this binary for the host tools: "+err.Error())
@@ -554,7 +569,7 @@ func cmdMcpServe(args []string) {
 		os.Exit(1)
 	}
 
-	id := *memory
+	id := memory
 	if id == "" {
 		id = config.LocalMemoryID
 	}
@@ -572,22 +587,17 @@ func cmdMcpServe(args []string) {
 	if ep.Insecure {
 		argv = append(argv, "-insecure")
 	}
-	argv = append(argv, fs.Args()...) // forward any extra args the harness appends
+	argv = append(argv, extra...)
 
-	// Record the alias last, once startup can no longer fail short of exec: a
-	// rejected name (one a joined store uses) must not start the server, and a
-	// persisted name without a running server would strand the gates.
 	previous, token, recorded := "", "", false
-	if *memory == "" {
+	if memory == "" {
 		alias, err := config.LocalMemoryAlias()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "[demarkus-plugin] mcp-serve: read local memory alias: "+err.Error())
 			os.Exit(1)
 		}
-		// An unbranded start with no alias on disk touches nothing: the default
-		// name needs no record, and the write path stays off for plain installs.
-		if recorded = *name != "" || alias != ""; recorded {
-			if previous, token, err = catalog.SetLocalAlias(*name); err != nil {
+		if recorded = name != "" || alias != ""; recorded {
+			if previous, token, err = catalog.SetLocalAlias(name); err != nil {
 				fmt.Fprintln(os.Stderr, "[demarkus-plugin] mcp-serve: record local memory alias: "+err.Error())
 				os.Exit(1)
 			}
@@ -596,7 +606,6 @@ func cmdMcpServe(args []string) {
 	if err := syscall.Exec(mcpBin, argv, env); err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] mcp-serve: exec failed: "+err.Error())
 		if recorded {
-			// Only while our write is still the stored one: a later mcp-serve may have started.
 			if rerr := catalog.RestoreLocalAlias(previous, token); rerr != nil {
 				fmt.Fprintln(os.Stderr, "[demarkus-plugin] mcp-serve: restore local memory alias: "+rerr.Error())
 			}
