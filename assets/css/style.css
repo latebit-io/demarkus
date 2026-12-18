@@ -494,6 +494,20 @@ pre code {
     flex: none;
 }
 
+@media (max-width: 54rem) {
+    .agent-picker { flex-wrap: wrap; justify-content: center; }
+    .agent-picker a { padding: .65rem .6rem; }
+}
+
+@media (max-width: 35rem) {
+    .agent-guide { padding: 1rem; }
+    .agent-guide pre { min-width: 0; font-size: .875rem; line-height: 1.55; }
+    .agent-guide .snippet { gap: .5rem; }
+    .agent-guide .snippet + .snippet { margin-top: .8rem; }
+    .agent-guide .copy-button { padding-inline: .55rem; }
+    .agent-guide .copy-button svg { display: none; }
+}
+
 .library-preview, .recording video {
     display: block;
     width: 100%;
