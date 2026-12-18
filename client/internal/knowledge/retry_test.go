@@ -105,7 +105,7 @@ func TestReaderPreservesCooldownAcrossFailedConnections(t *testing.T) {
 			}
 			return &http.Response{
 				StatusCode: http.StatusTooManyRequests,
-				Header:     http.Header{"Retry-After": {"60"}},
+				Header:     http.Header{"Retry-After": {"4294967295"}},
 				Body:       http.NoBody,
 			}, nil
 		})
@@ -193,7 +193,17 @@ func TestRetryAfterFormats(t *testing.T) {
 	if delay, ok := retryDelay(date); !ok || delay < 8*time.Second || delay > 10*time.Second {
 		t.Errorf("date: %v %v", delay, ok)
 	}
-	for _, value := range []string{"", "-5", "invalid", "12345678901234567890"} {
+	for _, value := range []string{"60", "61", "4294967295", time.Now().UTC().Add(24 * time.Hour).Format(http.TimeFormat)} {
+		if delay, ok := retryDelay(value); !ok || delay != time.Minute {
+			t.Errorf("upper limit %q: %v %v", value, delay, ok)
+		}
+	}
+	for _, value := range []string{"0", time.Now().UTC().Add(-time.Hour).Format(http.TimeFormat)} {
+		if delay, ok := retryDelay(value); !ok || delay != time.Second {
+			t.Errorf("lower limit %q: %v %v", value, delay, ok)
+		}
+	}
+	for _, value := range []string{"", "-5", "invalid", "4294967296", "12345678901234567890"} {
 		if _, ok := retryDelay(value); ok {
 			t.Errorf("accepted %q", value)
 		}

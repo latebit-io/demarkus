@@ -513,33 +513,28 @@ func (m model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 func (m model) handleWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	m.width = msg.Width
 	m.height = msg.Height
-	headerHeight := 2 // address bar + divider
-	footerHeight := 1 // status bar
+	m.addressBar.SetWidth(max(1, m.width-3))
+	const headerHeight, footerHeight = 2, 1
 	viewportHeight := max(m.height-headerHeight-footerHeight, 1)
-
-	if !m.ready {
+	initial := !m.ready
+	if initial {
 		m.viewport = viewport.New(viewport.WithWidth(m.width), viewport.WithHeight(viewportHeight))
 		m.ready = true
-		// Defer pending content to a separate update cycle so the
-		// viewport has a chance to fully initialise before receiving
-		// content. Setting content in the same cycle as creation can
-		// leave the viewport blank until the next event (e.g. scroll).
-		if m.pendingBody != "" || m.err != nil {
-			m.addressBar.SetWidth(max(1, m.width-3))
-			return m, func() tea.Msg { return viewportReady{} }
-		}
 	} else {
 		m.viewport.SetWidth(m.width)
 		m.viewport.SetHeight(viewportHeight)
-		m.rewrapContent()
 	}
-	m.addressBar.SetWidth(max(1, m.width-3))
+	if !m.checkLogin(m.loginID) {
+		return m, nil
+	}
+	if !initial {
+		m.rewrapContent()
+	} else if m.pendingBody != "" || m.err != nil {
+		return m, func() tea.Msg { return viewportReady{} }
+	}
 	return m, nil
 }
 
-// rewrapContent re-renders the viewport content at the current width,
-// preserving the approximate scroll position and link selection. History
-// needs no refresh: an entry renders at the current width when restored.
 func (m *model) rewrapContent() {
 	switch {
 	case m.viewMode == viewGraph:
@@ -552,15 +547,12 @@ func (m *model) rewrapContent() {
 			m.viewport.SetContent("")
 		}
 	case m.showHelp:
-		// Static plain text; dismissing help restores the document at the new width.
+		return
 	case m.err != nil:
-		m.viewport.SetContent(errorView(m.err))
+		m.showError()
 	case m.rawBody != "":
 		percent := m.viewport.ScrollPercent()
 		m.viewport.SetContent(m.renderBody(m.rawBody))
-		// Use the viewport's own line count so the restored offset matches
-		// its internal maxYOffset math exactly. strings.Count(cleaned, "\n")
-		// is off-by-one for non-empty buffers without a trailing newline.
 		if maxOffset := m.viewport.TotalLineCount() - m.viewport.Height(); maxOffset > 0 {
 			m.viewport.SetYOffset(int(percent * float64(maxOffset)))
 		} else {
@@ -571,12 +563,14 @@ func (m *model) rewrapContent() {
 
 func (m model) handleViewportReady() (tea.Model, tea.Cmd) {
 	if m.pendingBody != "" {
+		if !m.checkLogin(m.loginID) {
+			return m, nil
+		}
 		m.viewport.SetContent(m.renderBody(m.pendingBody))
 		m.pendingBody = ""
 		m.viewport.GotoTop()
 	} else if m.err != nil {
-		m.viewport.SetContent(errorView(m.err))
-		m.viewport.GotoTop()
+		m.showError()
 	}
 	return m, nil
 }
@@ -594,7 +588,7 @@ func (m model) handleCrawlResult(msg crawlResult) (tea.Model, tea.Cmd) {
 		m.viewMode = viewDocument
 		m.err = msg.err
 		if m.ready {
-			m.viewport.SetContent(errorView(msg.err))
+			m.showError()
 		}
 		return m, nil
 	}
@@ -604,7 +598,6 @@ func (m model) handleCrawlResult(msg crawlResult) (tea.Model, tea.Cmd) {
 		m.graphWarning = warning.Error()
 	}
 
-	// Recompute display list for the active sub-view.
 	switch m.graphSubView {
 	case subViewBacklinks:
 		if queryErr := m.loadRelationsPage(msg.url, m.graphPageCursor); queryErr != nil {
@@ -644,6 +637,7 @@ func (m model) handleRelationRefreshResult(msg relationRefreshResult) (tea.Model
 
 func (m *model) fetchFailed(err error) {
 	if m.system != nil {
+		m.showHelp = false
 		m.focus = focusViewport
 		m.addressBar.Blur()
 		if errors.Is(err, knowledge.ErrLoginChanged) {
@@ -661,7 +655,7 @@ func (m *model) fetchFailed(err error) {
 	m.fromCache = false
 	m.leaveDocument()
 	if m.ready {
-		m.viewport.SetContent(errorView(err))
+		m.showError()
 	}
 }
 
@@ -1179,7 +1173,7 @@ func (m model) statusBarView() string {
 		return style.Render("Loading...")
 	}
 	if m.err != nil {
-		return style.Foreground(lipgloss.Color("9")).Render(hiddentext.Reveal("Error: " + m.err.Error()))
+		return style.Foreground(lipgloss.Color("9")).MaxHeight(1).Render(hiddentext.Reveal("Error: " + m.err.Error()))
 	}
 
 	// Show transient bookmark message.
@@ -1318,8 +1312,12 @@ func (m *model) renderMarkdown(body string) (string, error) {
 	return m.renderer.Render(hiddentext.Reveal(body))
 }
 
-// errorView words a failure. Its text can quote a server or a URL, so
-// hidden text is revealed before it reaches the terminal.
+func (m *model) showError() {
+	m.viewport.SetContent(lipgloss.Wrap(errorView(m.err), max(1, m.viewport.Width()), ""))
+	m.viewport.SetXOffset(0)
+	m.viewport.GotoTop()
+}
+
 func errorView(err error) string {
 	return hiddentext.Reveal(fmt.Sprintf("\n  Error: %s\n", err.Error()))
 }

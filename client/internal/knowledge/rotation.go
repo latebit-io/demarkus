@@ -30,6 +30,9 @@ func (s System) rotate(ctx context.Context, store *tokens.Store, saved session) 
 	if saved.Token.RefreshToken == "" {
 		return nil, fmt.Errorf("session expired, run demarkus knowledge login %s", s.origin)
 	}
+	if err := store.CheckWritable(ctx); err != nil {
+		return nil, fmt.Errorf("prepare Knowledge refresh: %w", err)
+	}
 	recovering := !saved.RotatingAt.IsZero()
 	remaining := rotationGrace
 	if recovering {
@@ -37,8 +40,6 @@ func (s System) rotate(ctx context.Context, store *tokens.Store, saved session) 
 		if remaining <= commitTimeout || remaining > rotationGrace {
 			return nil, fmt.Errorf("refresh recovery window expired, run demarkus knowledge login %s", s.origin)
 		}
-	} else if err := store.CheckWritable(ctx); err != nil {
-		return nil, fmt.Errorf("prepare Knowledge refresh: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -46,10 +47,9 @@ func (s System) rotate(ctx context.Context, store *tokens.Store, saved session) 
 	refresh, cancel := context.WithTimeout(context.WithoutCancel(ctx), min(exchangeTimeout, remaining-commitTimeout))
 	defer cancel()
 	next, uncertain, err := issuer.exchange(refresh, saved.Token, func(write context.Context) error {
-		if recovering {
-			return nil
+		if saved.RotatingAt.IsZero() {
+			saved.RotatingAt = time.Now()
 		}
-		saved.RotatingAt = time.Now()
 		return s.save(write, store, saved)
 	})
 	if err != nil {
@@ -118,6 +118,9 @@ func (s System) exchange(ctx context.Context, old *oauth2.Token, prepare func(co
 		return nil, false, authError(ctx, err)
 	}
 	first := authError(ctx, err)
+	if err := prepare(ctx); err != nil {
+		return nil, true, errors.Join(first, fmt.Errorf("prepare Knowledge refresh: %w", err))
+	}
 	next, err = source.Token()
 	if err != nil {
 		return nil, true, errors.Join(first, authError(ctx, err))

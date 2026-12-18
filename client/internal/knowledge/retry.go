@@ -65,12 +65,15 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func retryDelay(value string) (time.Duration, bool) {
+	var delay time.Duration
 	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
-		return max(time.Second, time.Duration(seconds)*time.Second), true
+		delay = time.Duration(seconds) * time.Second
+	} else {
+		when, err := http.ParseTime(value)
+		if err != nil {
+			return 0, false
+		}
+		delay = time.Until(when)
 	}
-	when, err := http.ParseTime(value)
-	if err != nil {
-		return 0, false
-	}
-	return max(time.Second, time.Until(when)), true
+	return min(time.Minute, max(time.Second, delay)), true
 }

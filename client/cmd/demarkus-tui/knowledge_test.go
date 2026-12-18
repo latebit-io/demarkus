@@ -260,6 +260,97 @@ func TestKnowledgeRejectsCompletedPageAfterLoginChange(t *testing.T) {
 	}
 }
 
+func TestKnowledgeRechecksLoginBeforeDeferredDisplay(t *testing.T) {
+	for _, change := range []string{"initial size", "viewport ready", "resize"} {
+		g := &terminalGateway{}
+		m := initialModel("mark://team/", browserSource{system: g}, "dark", nil)
+		m = terminalStep(t, m, m.initFetch(), false)
+		if m.pendingBody == "" || m.ready || m.loginID != "first" {
+			t.Fatalf("page not pending: %v", m.err)
+		}
+		if change == "initial size" {
+			g.login = "second"
+		}
+		first, ready := m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+		m = first.(model)
+		if change != "initial size" {
+			if ready == nil {
+				t.Fatal("expected a deferred viewport update")
+			}
+			g.login = "second"
+			if change == "resize" {
+				m = terminalStep(t, m, tea.WindowSizeMsg{Width: 90, Height: 28}, false)
+				if strings.Contains(m.viewport.View(), "a.md") {
+					t.Error("resize displayed prior account")
+				}
+			}
+			m = terminalStep(t, m, ready(), false)
+		}
+		if !errors.Is(m.err, knowledge.ErrLoginChanged) || m.pendingBody != "" || m.rawBody != "" || len(m.history) != 0 || m.addressBar.Value() != "" || strings.Contains(m.viewport.View(), "a.md") {
+			t.Fatalf("%s retained prior account: %v", change, m.err)
+		}
+		m = terminalStep(t, m, tea.KeyPressMsg{Code: 'w'}, true)
+		if m.err != nil || m.loginID != "second" || m.currentURL != "worlds" {
+			t.Fatalf("reload after account change: %v", m.err)
+		}
+	}
+}
+
+func TestKnowledgeResizeAfterLoginChange(t *testing.T) {
+	for _, state := range []string{"retry", "help"} {
+		g := &terminalGateway{}
+		m := initialModel("mark://team/", browserSource{system: g}, "dark", nil)
+		m = terminalStep(t, m, tea.WindowSizeMsg{Width: 100, Height: 24}, false)
+		m = terminalStep(t, m, m.initFetch(), false)
+		var pending tea.Msg
+		if state == "retry" {
+			m.fetchFailed(errors.New("offline"))
+			m = terminalStep(t, m, tea.KeyPressMsg{Code: 'f'}, false)
+			m.addressBar.SetValue("mark://team/a.md")
+			next, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			m, pending = next.(model), cmd()
+		} else {
+			m = terminalStep(t, m, tea.KeyPressMsg{Code: '?'}, false)
+		}
+		g.login = "second"
+		m = terminalStep(t, m, tea.WindowSizeMsg{Width: 90, Height: 28}, false)
+		if !errors.Is(m.err, knowledge.ErrLoginChanged) || strings.Contains(m.viewport.View(), "a.md") {
+			t.Errorf("resize during %s exposed the previous account: %v", state, m.err)
+		}
+		if pending != nil {
+			m = terminalStep(t, m, pending, false)
+		}
+		if !errors.Is(m.err, knowledge.ErrLoginChanged) || m.showHelp || m.loading || m.loginID != "" {
+			t.Errorf("%s kept the prior page or hid the login error: %v", state, m.err)
+		}
+		m = terminalStep(t, m, tea.KeyPressMsg{Code: 'w'}, true)
+		if m.err != nil || m.loginID != "second" {
+			t.Errorf("reload from %s failed: %v", state, m.err)
+		}
+	}
+}
+
+func TestKnowledgeRetryAdviceFitsViewport(t *testing.T) {
+	m := initialModel("", browserSource{system: &terminalGateway{}}, "dark", nil)
+	m = terminalStep(t, m, tea.WindowSizeMsg{Width: 110, Height: 24}, false)
+	m.viewport.SetContent(strings.Repeat("wide ", 80))
+	m.viewport.SetXOffset(100)
+	err := errors.New("connect to https://broker.example: transport error: failed to send request: failed to send request: Post https://broker.example/mcp: HTTP 429 Too Many Requests, retry after Fri, 18 Dec 2026 01:02:03 GMT")
+	m = terminalStep(t, m, fetchResult{seq: m.fetchSeq, err: err}, false)
+	for _, width := range []int{110, 46} {
+		if m.width != width {
+			m = terminalStep(t, m, tea.WindowSizeMsg{Width: width, Height: 24}, false)
+		}
+		body := m.viewport.View()
+		if rows := strings.Count(m.View().Content, "\n") + 1; rows != m.height {
+			t.Errorf("width %d used %d rows, want %d", width, rows, m.height)
+		}
+		if !strings.Contains(body, "429") || !strings.Contains(body, "01:02:03") || !strings.Contains(body, "GMT") {
+			t.Errorf("width %d clipped retry advice: %s", width, strings.TrimSpace(body))
+		}
+	}
+}
+
 func TestBareKnowledgeWorldPagination(t *testing.T) {
 	g := &terminalGateway{}
 	m := initialModel("mark://team", browserSource{system: g}, "dark", nil)
