@@ -296,7 +296,9 @@ func shellSource(command string) string {
 	program, err := facts.Runs(command, downloaders...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[demarkus-plugin] shell classification:", err)
-		return ""
+		if program == "" {
+			return "unclassified shell command"
+		}
 	}
 	if program != "" {
 		return "shell download: " + program

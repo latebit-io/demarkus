@@ -8,7 +8,7 @@ import (
 func TestNativeShellCalls(t *testing.T) {
 	for command, want := range map[string]string{
 		"print ${(k)map}; curl https://example.org": "shell download: curl",
-		"echo 'unclosed":                                                   "",
+		"echo 'unclosed":                                                   "unclassified shell command",
 		"/usr/bin/curl https://x":                                          "shell download: curl",
 		"/opt/homebrew/bin/wget -qO- https://x":                            "shell download: wget",
 		"/usr/local/bin/aria2c https://x":                                  "shell download: aria2c",
@@ -72,7 +72,10 @@ func TestNativeShellCalls(t *testing.T) {
 		"bash --norc -c 'curl https://x'":                                  "shell download: curl",
 		"bash --rcfile /dev/null -c 'curl https://x'":                      "shell download: curl",
 		"/opt/homebrew/bin/WGET -qO- https://x":                            "shell download: wget",
-		"eval eval eval eval eval x":                                       "",
+		"eval eval eval eval eval x":                                       "unclassified shell command",
+		"eval eval eval eval eval curl https://private.example":            "unclassified shell command",
+		"eval eval eval eval eval x; curl https://x":                       "shell download: curl",
+		"sh -c 'echo $('; wget https://x":                                  "shell download: wget",
 		"print ${(k)map}":                                                  "",
 		"sh -c 'echo curl'":                                                "",
 		"bash -c 'echo ok && wget token'":                                  "shell download: wget",

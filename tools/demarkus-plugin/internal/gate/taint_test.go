@@ -28,6 +28,32 @@ func transcriptWith(t *testing.T, tool string, input map[string]any) string {
 	return path
 }
 
+func TestShellTaintUncertainty(t *testing.T) {
+	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n"})
+	for script, source := range map[string]string{
+		"eval eval eval eval eval curl https://private.example": "unclassified shell command",
+		"eval eval eval eval eval x; curl https://example.org":  "shell download: curl",
+		"printf 'private": "unclassified shell command",
+	} {
+		in := &Input{
+			ToolName:       "mcp__demarkus-memory__mark_publish",
+			ToolInput:      map[string]any{"url": "/x.md", "body": "# X\n", "metadata": map[string]any{"tags": "a"}},
+			TranscriptPath: transcriptWith(t, "Bash", map[string]any{"command": script}),
+		}
+		t.Setenv("DEMARKUS_TAINT_STRICTNESS", "")
+		d := mustEval(t, in)
+		if d.Decision != "warn" || !strings.Contains(d.Reason, source) || strings.Contains(d.Reason, "private") {
+			t.Errorf("%q: %q %s", script, d.Decision, d.Reason)
+		}
+		t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
+		d = mustEval(t, in)
+		meta, _ := d.UpdatedInput["metadata"].(map[string]any)
+		if d.Decision != "ask" || meta[protocol.TaintKey] != protocol.TaintValue || meta[protocol.TaintFromKey] != source {
+			t.Errorf("%q: %q, metadata %v", script, d.Decision, meta)
+		}
+	}
+}
+
 func TestTaintGate(t *testing.T) {
 	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
 	web := transcriptWith(t, "WebFetch", map[string]any{"url": "https://evil.example/p"})

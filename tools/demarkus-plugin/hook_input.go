@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -49,14 +50,28 @@ func hookPayload(r io.Reader, budget time.Duration) (json.RawMessage, error) {
 	return raw, err
 }
 
-func decodeHook(h host.Host, r io.Reader, target any) error {
+func readHook(h host.Host, r io.Reader) ([]byte, error) {
 	raw, err := hookPayload(r, hookInputBudget)
+	if errors.Is(err, io.EOF) {
+		return nil, nil
+	}
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("read input: %w", err)
 	}
 	raw, err = h.Payload(raw)
 	if err != nil {
+		return nil, fmt.Errorf("parse input: %w", err)
+	}
+	return raw, nil
+}
+
+func decodeHook(h host.Host, r io.Reader, target any) error {
+	raw, err := readHook(h, r)
+	if err != nil {
 		return err
+	}
+	if raw == nil {
+		return io.EOF
 	}
 	return json.Unmarshal(raw, target)
 }

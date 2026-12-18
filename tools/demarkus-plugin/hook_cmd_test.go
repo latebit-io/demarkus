@@ -26,22 +26,67 @@ func TestHookSupportWithoutProfile(t *testing.T) {
 	}
 }
 
+func openHookPipe(t *testing.T, payload string) *os.File {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeWriter := func() {
+		if err := w.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+	stop := time.AfterFunc(4*time.Second, closeWriter)
+	t.Cleanup(func() {
+		if stop.Stop() {
+			closeWriter()
+		}
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := w.WriteString(payload); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestHookReadDeadline(t *testing.T) {
+	for name, read := range map[string]func(io.Reader) error{
+		"activity":       cmdActivity,
+		"consent prompt": consentPrompt,
+		"nudge": func(r io.Reader) error {
+			_, err := readNudgeInput(host.Claude, r)
+			return err
+		},
+		"codex": func(r io.Reader) error {
+			_, err := codexHook("memory", "Stop", r)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if err := read(openHookPipe(t, `{"calls":[`)); !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("partial input: %v", err)
+			}
+		})
+	}
+}
+
+func TestEmptyHookInput(t *testing.T) {
+	if raw, err := readHook(host.Claude, strings.NewReader(" \n")); raw != nil || err != nil {
+		t.Fatal(string(raw), err)
+	}
+	if err := consentPrompt(strings.NewReader("")); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+}
+
 func TestHookInputWithoutEOF(t *testing.T) {
 	for _, payload := range []string{"", "{", `{"conversation_id":"one"}`} {
 		t.Run(payload, func(t *testing.T) {
-			r, w, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() {
-				if err := errors.Join(r.Close(), w.Close()); err != nil {
-					t.Error(err)
-				}
-			}()
-			if _, err := w.WriteString(payload); err != nil {
-				t.Fatal(err)
-			}
-			got, err := hookPayload(r, 50*time.Millisecond)
+			got, err := hookPayload(openHookPipe(t, payload), 50*time.Millisecond)
 			if !json.Valid([]byte(payload)) {
 				if !errors.Is(err, os.ErrDeadlineExceeded) {
 					t.Fatal(err)

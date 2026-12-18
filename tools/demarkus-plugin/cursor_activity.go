@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
@@ -70,11 +69,6 @@ func (c *cursorEvent) update(path string) (out any, err error) {
 		if c.Event != "afterFileEdit" && c.Event != "afterMCPExecution" {
 			return nil, nil
 		}
-		if !config.SafeID(c.Conversation) {
-			if err := config.Sweep(filepath.Dir(path), time.Now().Add(-7*24*time.Hour)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				fmt.Fprintln(os.Stderr, "[demarkus-plugin] pruning Cursor sessions:", err)
-			}
-		}
 		if err := os.MkdirAll(path, 0o700); err != nil {
 			return nil, err
 		}
@@ -109,10 +103,6 @@ func (c *cursorEvent) update(path string) (out any, err error) {
 			return nil, err
 		}
 		return nil, os.Remove(path)
-	}
-	now := time.Now()
-	if err := root.Chtimes(".", now, now); err != nil {
-		return nil, err
 	}
 	switch c.Event {
 	case "afterFileEdit":

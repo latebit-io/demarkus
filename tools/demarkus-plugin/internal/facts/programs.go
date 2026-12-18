@@ -59,22 +59,26 @@ func (names programs) find(script string, depth int) (string, error) {
 	}
 	var found string
 	syntax.Walk(f, func(node syntax.Node) bool {
-		if err != nil || found != "" {
+		if found != "" {
 			return false
 		}
+		var issue error
 		switch n := node.(type) {
 		case *syntax.CallExpr:
 			words := make([]string, len(n.Args))
 			for i, arg := range n.Args {
 				words[i] = wordText(arg.Parts)
 			}
-			found, err = names.call(commandWords(words), depth)
+			found, issue = names.call(commandWords(words), depth)
 		case *syntax.Comment:
 			if strings.ContainsAny(n.Text, ";&|$\x60") {
-				found, err = names.find("echo "+n.Text, depth+1)
+				found, issue = names.find("echo "+n.Text, depth+1)
 			}
 		}
-		return true
+		if issue != nil && err == nil {
+			err = issue
+		}
+		return found == ""
 	})
 	return found, err
 }

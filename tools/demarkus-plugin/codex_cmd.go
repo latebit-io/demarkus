@@ -82,11 +82,7 @@ func codexHook(surface, event string, stdin io.Reader) (any, error) {
 		EventName string `json:"hook_event_name"`
 		Source    string `json:"source"`
 	}
-	raw, err := io.ReadAll(stdin)
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
+	if err := decodeHook(host.Codex, stdin, &in); err != nil {
 		return nil, err
 	}
 	if in.EventName != event {

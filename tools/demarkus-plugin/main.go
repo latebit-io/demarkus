@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/consent"
@@ -99,21 +98,6 @@ func printUsage() {
 }
 
 var sentinelSafeRe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
-
-// readHook reads a hook payload in h's snake_case fields.
-func readHook(h host.Host, r io.Reader) ([]byte, error) {
-	raw, err := io.ReadAll(r)
-	if err != nil {
-		return nil, fmt.Errorf("read input: %w", err)
-	}
-	if strings.TrimSpace(string(raw)) == "" {
-		return nil, nil
-	}
-	if raw, err = h.Payload(raw); err != nil {
-		return nil, fmt.Errorf("parse input: %w", err)
-	}
-	return raw, nil
-}
 
 // readNudgeInput decodes the payload; empty input is zero.
 func readNudgeInput(h host.Host, r io.Reader) (nudge.Input, error) {
@@ -500,10 +484,9 @@ func consentEvent(event, format string, stdin io.Reader) error {
 	return nil
 }
 
-// consentPrompt records a Cursor prompt's reply; prompts always continue.
 func consentPrompt(stdin io.Reader) error {
 	var in consent.ChatPrompt
-	if err := json.NewDecoder(stdin).Decode(&in); err != nil {
+	if err := decodeHook(host.Cursor, stdin, &in); err != nil {
 		return fmt.Errorf("parse input: %w", err)
 	}
 	b, err := config.HookBrand()

@@ -40,30 +40,6 @@ func TestSessionActivity(t *testing.T) {
 	}
 }
 
-func TestActivityInputDeadline(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := errors.Join(r.Close(), w.Close()); err != nil {
-			t.Error(err)
-		}
-	}()
-	if _, err := w.WriteString(`{"calls":[`); err != nil {
-		t.Fatal(err)
-	}
-	stop := time.AfterFunc(4*time.Second, func() {
-		if _, err := w.WriteString("]}"); err != nil {
-			t.Error(err)
-		}
-	})
-	defer stop.Stop()
-	if err := cmdActivity(r); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("partial activity: %v", err)
-	}
-}
-
 func TestActivityBatch(t *testing.T) {
 	registrytest.SetupHome(t)
 	raw := `{"changedFiles":true,"journalWrite":true,"taint":["first"],"calls":[
@@ -119,6 +95,20 @@ func TestCursorSessionLifecycle(t *testing.T) {
 	id := "../abc/🦉"
 	done := `,"status":"completed"`
 	send(id, "afterFileEdit", "")
+	dir := filepath.Join(home, ".demarkus", "cursor-activity")
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	earlier := time.Now().Add(-30 * 24 * time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, entries[0].Name()), earlier, earlier); err != nil {
+		t.Fatal(err)
+	}
+	send("different/chat", "afterFileEdit", "")
+	send("different/chat", "sessionEnd", "")
+	if _, err := os.Stat(filepath.Join(dir, entries[0].Name(), "changed")); err != nil {
+		t.Fatalf("idle conversation lost its edit: %v", err)
+	}
 	send(id, "afterMCPExecution", `,"tool_name":"mark_append","tool_input":"{\"route\":\"today\"}"`)
 	if send(id, "stop", done) != nil {
 		t.Fatal("journal ignored")
@@ -142,7 +132,7 @@ func TestCursorSessionLifecycle(t *testing.T) {
 		t.Fatalf("%d reminders", got.Load())
 	}
 	send(id, "sessionEnd", "")
-	entries, err := os.ReadDir(filepath.Join(home, ".demarkus", "cursor-activity"))
+	entries, err = os.ReadDir(dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatal(entries, err)
 	}
