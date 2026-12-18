@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
@@ -313,5 +315,53 @@ func TestBrowserAddressesRejectTraversalBeforeNormalization(t *testing.T) {
 		if _, err := NormalizeURL(raw); err == nil {
 			t.Errorf("gateway accepted %s", raw)
 		}
+	}
+}
+
+type directoryProbe func(Request) (fetch.Result, error)
+
+func (read directoryProbe) Page(_ context.Context, req Request) (fetch.Result, error) {
+	return read(req)
+}
+
+func TestFailedDirectoryProbePreservesNewerRead(t *testing.T) {
+	const root = "mark://team/docs"
+	for _, failure := range []string{"transport", "status", "metadata"} {
+		t.Run(failure, func(t *testing.T) {
+			store := graphstore.New()
+			var newer graph.Observation
+			reader := directoryProbe(func(req Request) (fetch.Result, error) {
+				if req.Action == "fetch" {
+					return fetch.Result{Response: protocol.Response{
+						Status: protocol.StatusOK, Body: "[Old](old.md)", Metadata: map[string]string{"version": "1", "etag": "old"},
+					}}, nil
+				}
+				if req.Action != "list" || req.Target != root+"/" {
+					t.Errorf("unexpected probe: %+v", req)
+				}
+				store.ObserveDocument(root, graph.FetchResult{
+					Status: protocol.StatusOK, Body: "[New](new.md)", Directory: true, Metadata: map[string]string{"version": "2", "etag": "new"},
+				})
+				newer = store.GetNode(root).Observation
+				switch failure {
+				case "transport":
+					return fetch.Result{}, errors.New("offline")
+				case "status":
+					return fetch.Result{Response: protocol.Response{Status: protocol.StatusServerError, Body: "offline"}}, nil
+				default:
+					return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK}}, nil
+				}
+			})
+			g, err := store.CrawlAndPersist(t.Context(), root, graphRead(reader, ""), graphstore.CrawlOptions{})
+			if !errors.Is(err, graph.ErrIncomplete) || g.GetNode(root).Error == "" {
+				t.Fatalf("missing failure: %v", err)
+			}
+			if got := store.GetNode(root).Observation; got != newer || got.Freshness() != "fresh" {
+				t.Fatalf("probe changed newer read: %+v, want %+v", got, newer)
+			}
+			if len(store.Backlinks(root+"/new.md")) != 1 || store.EdgeCount() != 1 {
+				t.Fatal("failed probe changed the current links")
+			}
+		})
 	}
 }

@@ -47,7 +47,7 @@ func (d Direct) GraphResult(ctx context.Context, raw string, result fetch.Result
 	req := Request{Action: "fetch", Target: raw}
 	page, err := resolvePage(ctx, d, req, result)
 	if err != nil {
-		return graph.FetchResult{}, err
+		return graph.FetchResult{ReadAt: page.ReadAt}, err
 	}
 	return page.graphResult(req)
 }

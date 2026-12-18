@@ -1094,7 +1094,7 @@ func NewEtagFetcher(fetchFunc FetchFunc) *EtagFetcher {
 func (f *EtagFetcher) Fetch(ctx context.Context, target links.Target) (graph.FetchResult, error) {
 	res, err := f.fetchFunc(ctx, target)
 	if err != nil {
-		return graph.FetchResult{}, err
+		return graph.FetchResult{ReadAt: res.ReadAt}, err
 	}
 	if etag := res.Metadata["etag"]; etag != "" {
 		url := target.NodeURL()

@@ -75,9 +75,10 @@ func resolvePage(ctx context.Context, b PageReader, req Request, result fetch.Re
 	if req.Action != "fetch" || result.Response.Status != protocol.StatusOK {
 		return page, nil
 	}
+	failed := BrowserPage{ReadAt: page.ReadAt}
 	u, err := DirectURL(req.Target)
 	if err != nil {
-		return BrowserPage{}, err
+		return failed, err
 	}
 	if GeneratedDirectory(result.Response.Metadata) || strings.HasSuffix(u.Path, "/") {
 		page.Kind = Directory
@@ -94,16 +95,16 @@ func resolvePage(ctx context.Context, b PageReader, req Request, result fetch.Re
 	probe := Request{Action: "list", Target: u.String() + "/", Limit: 1, LoginID: req.LoginID}
 	list, err := b.Page(ctx, probe)
 	if err != nil {
-		return BrowserPage{}, fmt.Errorf("check directory %s: %w", probe.Target, err)
+		return failed, fmt.Errorf("check directory %s: %w", probe.Target, err)
 	}
 	if list.Response.Status == protocol.StatusNotFound {
 		return page, nil
 	}
 	if err := ResponseError(list.Response); err != nil {
-		return BrowserPage{}, fmt.Errorf("check directory %s: %w", probe.Target, err)
+		return failed, fmt.Errorf("check directory %s: %w", probe.Target, err)
 	}
 	if _, err := fetch.ParseListPageMetadata(list.Response); err != nil {
-		return BrowserPage{}, err
+		return failed, err
 	}
 	page.Kind = Directory
 	return page, nil
@@ -244,7 +245,7 @@ func graphRead(b PageReader, loginID string) graphstore.FetchFunc {
 		req := Request{Action: "fetch", Target: target.NodeURL(), LoginID: loginID}
 		result, err := Browse(ctx, b, req)
 		if err != nil {
-			return graph.FetchResult{}, errors.Join(fetch.ResponseBudgetError(ctx), err)
+			return graph.FetchResult{ReadAt: result.ReadAt}, errors.Join(fetch.ResponseBudgetError(ctx), err)
 		}
 		return result.graphResult(req)
 	}
@@ -253,12 +254,12 @@ func graphRead(b PageReader, loginID string) graphstore.FetchFunc {
 func (p *BrowserPage) graphResult(req Request) (graph.FetchResult, error) {
 	resp := p.Response
 	if resp.Status != protocol.StatusOK && resp.Status != protocol.StatusNotFound && resp.Status != protocol.StatusArchived {
-		return graph.FetchResult{}, ResponseError(resp)
+		return graph.FetchResult{ReadAt: p.ReadAt}, ResponseError(resp)
 	}
 	if resp.Status == protocol.StatusOK && GeneratedDirectory(resp.Metadata) {
 		body, err := DirectoryLinks(req, resp)
 		if err != nil {
-			return graph.FetchResult{}, err
+			return graph.FetchResult{ReadAt: p.ReadAt}, err
 		}
 		resp.Body = body
 	}
