@@ -184,3 +184,20 @@ func TestFetchConditional(t *testing.T) {
 		t.Fatalf("status = %q body = %q, want ok with body", r.Response.Status, r.Response.Body)
 	}
 }
+
+func TestEndpointTLSExceptionIsHostScoped(t *testing.T) {
+	addr := startTestServer(t, func(protocol.Request) protocol.Response {
+		return protocol.Response{Status: protocol.StatusOK}
+	})
+	c := NewClient(Options{Endpoints: map[string]Endpoint{
+		"local:6309": {DialAddress: addr, Insecure: true},
+		"other:6309": {DialAddress: addr},
+	}})
+	defer c.Close()
+	if _, err := c.Fetch(t.Context(), FetchRequest{Host: "local:6309", Path: "/"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Fetch(t.Context(), FetchRequest{Host: "other:6309", Path: "/"}); err == nil {
+		t.Fatal("skipped TLS checks on another host")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/docframe"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
@@ -20,6 +21,7 @@ type Request struct {
 	Action, Target, Cursor, Match, Scope, Filter string
 	LoginID                                      string
 	Limit                                        int
+	IncludeArchived, Verbose                     bool
 }
 
 func (r Request) tool() (name string, args map[string]any, err error) {
@@ -27,7 +29,21 @@ func (r Request) tool() (name string, args map[string]any, err error) {
 	switch r.Action {
 	case "worlds":
 		return "mark_worlds", args, nil
-	case "search":
+	case "search", "lookup":
+		name = "mark_lookup_all"
+		if r.Verbose {
+			args["verbose"] = true
+		}
+		if r.Action == "lookup" {
+			target, err := worldURL(r.Scope, false)
+			if err != nil {
+				return "", nil, err
+			}
+			args["url"], args["verbose"] = target.String(), true
+			name = "mark_lookup"
+		} else if r.Scope != "" {
+			args["scope"] = r.Scope
+		}
 		if strings.TrimSpace(r.Target) == "" {
 			return "", nil, errors.New("enter a search query")
 		}
@@ -44,21 +60,32 @@ func (r Request) tool() (name string, args map[string]any, err error) {
 			}
 			args["match"] = r.Match
 		}
-		if r.Scope != "" {
-			args["scope"] = r.Scope
-		}
 		if r.Filter != "" {
 			args["filter"] = r.Filter
 		}
-		return "mark_lookup_all", args, nil
+		return name, args, nil
 	case "fetch", "versions", "list":
 		target, err := worldURL(r.Target, r.Action == "fetch")
 		if err != nil {
 			return "", nil, err
 		}
 		args["url"] = target.String()
-		if r.Action == "list" && r.Cursor != "" {
-			args["cursor"] = r.Cursor
+		switch r.Action {
+		case "fetch":
+			args["force"] = true
+		case "list":
+			if r.Cursor != "" {
+				args["cursor"] = r.Cursor
+			}
+			if r.IncludeArchived {
+				args["include_archived"] = true
+			}
+			if r.Limit != 0 {
+				if r.Limit < 1 || r.Limit > protocol.MaxListPageSize {
+					return "", nil, fmt.Errorf("page-size must be between 1 and %d", protocol.MaxListPageSize)
+				}
+				args["page_size"] = r.Limit
+			}
 		}
 		return "mark_" + r.Action, args, nil
 	default:
@@ -74,6 +101,9 @@ func worldURL(raw string, section bool) (*url.URL, error) {
 	if u.Path == "" {
 		u.Path = "/"
 	}
+	if _, err := links.ScopePath(u.Path); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -85,6 +115,18 @@ func readPage(ctx context.Context, c *client.Client, tool string, args map[strin
 		}
 		return document(ctx, c, target)
 	}
+	text, err := callTool(ctx, c, tool, args)
+	if err != nil {
+		return "", err
+	}
+	status, _, _ := strings.Cut(text, "\n")
+	if status != "status: ok" && (tool != "mark_lookup_all" || status != "status: partial") {
+		return "", fmt.Errorf("%s: %s", tool, hiddentext.Reveal(strings.TrimSpace(text)))
+	}
+	return text, nil
+}
+
+func callTool(ctx context.Context, c *client.Client, tool string, args map[string]any) (string, error) {
 	var req mcp.CallToolRequest
 	req.Params.Name = tool
 	req.Params.Arguments = args
@@ -102,11 +144,16 @@ func readPage(ctx context.Context, c *client.Client, tool string, args map[strin
 	if result.IsError {
 		return "", errors.New(hiddentext.Reveal(content.Text))
 	}
-	status, _, _ := strings.Cut(content.Text, "\n")
-	if status != "status: ok" && (tool != "mark_lookup_all" || status != "status: partial") {
-		return "", fmt.Errorf("%s: %s", tool, hiddentext.Reveal(strings.TrimSpace(content.Text)))
-	}
 	return content.Text, nil
+}
+
+func localSection(u *url.URL) string {
+	if u.EscapedFragment() == u.Fragment {
+		return ""
+	}
+	anchor := u.Fragment
+	u.Fragment = ""
+	return anchor
 }
 
 func document(ctx context.Context, c *client.Client, target string) (string, error) {
@@ -114,11 +161,7 @@ func document(ctx context.Context, c *client.Client, target string) (string, err
 	if err != nil {
 		return "", err
 	}
-	localAnchor := ""
-	if u.EscapedFragment() != u.Fragment {
-		localAnchor = u.Fragment
-		u.Fragment = ""
-	}
+	localAnchor := localSection(u)
 	target = u.String()
 	var req mcp.ReadResourceRequest
 	req.Params.URI = target
@@ -141,6 +184,9 @@ func resourceText(raw, anchor string) (string, error) {
 	if ok && strings.HasPrefix(open, "<doc-") && docframe.HasFrame(open) {
 		closeTag := "</" + open[1:] + "\n"
 		if text, flags, ok := strings.CutLast(body, closeTag); ok {
+			if unpadded, ok := strings.CutSuffix(text, "\n"); ok && flags == "" && docframe.Frame(unpadded) == raw {
+				text = unpadded
+			}
 			return resourceSection(text, flags, anchor)
 		}
 	}

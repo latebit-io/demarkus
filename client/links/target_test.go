@@ -8,6 +8,7 @@ func TestParseMark(t *testing.T) {
 		dial, authority, node, path string
 	}{
 		{"default port filled for dial only", "mark://world/Index.md", "world:6309", "mark://world", "mark://world/Index.md", "/Index.md"},
+		{"mixed case scheme", "MaRk://TEAM/Guide.md", "team:6309", "mark://team", "mark://team/Guide.md", "/Guide.md"},
 		{"default port stripped from identity", "mark://world:6309/x.md", "world:6309", "mark://world", "mark://world/x.md", "/x.md"},
 		{"other port kept", "mark://world:7000", "world:7000", "mark://world:7000", "mark://world:7000/", "/"},
 		{"ipv6", "mark://[2001:db8::1]/index.md", "[2001:db8::1]:6309", "mark://[2001:db8::1]", "mark://[2001:db8::1]/index.md", "/index.md"},
@@ -111,6 +112,19 @@ func TestAuthorityURL(t *testing.T) {
 	for _, tt := range tests {
 		if got := AuthorityURL(tt.host); got != tt.want {
 			t.Errorf("AuthorityURL(%q) = %q, want %q", tt.host, got, tt.want)
+		}
+	}
+}
+
+func TestSectionAddresses(t *testing.T) {
+	const body = "# Intro\n\n## Café\n\nText.\n\n## Outro\n\nMore.\n"
+	section, err := Section("mark://host/guide.md#caf%C3%A9", body)
+	if err != nil || section != "## Café\n\nText.\n\n" {
+		t.Fatalf("section %q: %v", section, err)
+	}
+	for _, raw := range []string{"mark://host/#missing", "mark://host/#token=private"} {
+		if _, err := Section(raw, body); err == nil {
+			t.Errorf("invalid section %q", raw)
 		}
 	}
 }

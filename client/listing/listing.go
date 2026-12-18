@@ -30,9 +30,12 @@ type Page struct {
 	LastName   string
 }
 
-// ParsePage validates metadata, count, decoded-name ordering, and containment.
-// after is the last valid decoded child name from the preceding page.
-func ParsePage(dir string, resp protocol.Response, after string) (Page, error) {
+// ParsePage validates entries, pagination and decoded name ordering.
+func ParsePage(raw string, resp protocol.Response, after string) (Page, error) {
+	dir, err := links.ScopePath(raw)
+	if err != nil {
+		return Page{}, err
+	}
 	meta, err := fetch.ParseListPageMetadata(resp)
 	if err != nil {
 		return Page{}, err

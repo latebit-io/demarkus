@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/internal/bookmarks"
 	"github.com/latebit-io/demarkus/client/internal/cache"
+	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/client/internal/tokens"
 	"github.com/latebit-io/demarkus/client/joinurl"
 	"github.com/latebit-io/demarkus/client/links"
@@ -32,6 +34,12 @@ import (
 
 const quicBufferWarningEnv = "QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING"
 
+func requireDirect(command string) {
+	if os.Getenv(knowledge.SystemEnv) != "" {
+		fatalRequest(fmt.Errorf("%s is direct-only, unset %s first", command, knowledge.SystemEnv))
+	}
+}
+
 func main() {
 	if err := suppressQUICBufferWarning(); err != nil {
 		log.Fatal(err)
@@ -39,11 +47,21 @@ func main() {
 	ctx, stop := interruptContext()
 	defer stop()
 	if len(os.Args) > 1 {
+		if slices.Contains([]string{"edit", "watch", "ping"}, os.Args[1]) {
+			requireDirect(os.Args[1])
+		}
 		switch os.Args[1] {
+		case "query", "diff", "reads":
+			run := map[string]func(context.Context, []string, io.Writer, io.Writer) error{
+				"query": queryCommand, "diff": diffCommand, "reads": readsCommand,
+			}[os.Args[1]]
+			if err := run(ctx, os.Args[2:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
+				fatalRequest(err)
+			}
+			return
 		case "knowledge":
 			if err := knowledgeCommand(ctx, os.Args[2:], os.Stdout, os.Stderr); err != nil {
-				fmt.Fprintln(os.Stderr, hiddentext.Reveal(err.Error()))
-				os.Exit(1)
+				fatalRequest(err)
 			}
 			return
 		case "edit":
@@ -103,11 +121,16 @@ func suppressQUICBufferWarning() error {
 
 func requestUsage() {
 	fmt.Fprintf(os.Stderr, "usage: demarkus [-v] [-X VERB] [-body TEXT] [-auth TOKEN] mark://host:port/path\n")
+	fmt.Fprintf(os.Stderr, "       demarkus -knowledge SYSTEM [-v] [-X FETCH|LIST|VERSIONS] [mark://world/path]\n")
+	fmt.Fprintln(os.Stderr, "       demarkus query [-knowledge SYSTEM] [-history] [-links] [-where KEY=VALUE] mark://host/path")
+	fmt.Fprintln(os.Stderr, "       demarkus query -knowledge SYSTEM -all [-since DATE] [-until DATE]")
+	fmt.Fprintln(os.Stderr, "       demarkus reads [server.log | -]")
+	fmt.Fprintln(os.Stderr, "       demarkus diff [-knowledge SYSTEM] [-from N] [-to N] mark://host/doc.md")
 	fmt.Fprintf(os.Stderr, "       demarkus edit [-auth TOKEN] [-insecure] mark://host:port/path.md\n")
-	fmt.Fprintf(os.Stderr, "       demarkus graph [-depth N] [-insecure] mark://host:port/path\n")
-	fmt.Fprintf(os.Stderr, "       demarkus info [-insecure] mark://host:port\n")
-	fmt.Fprintf(os.Stderr, "       demarkus bookmark <add|list|remove>\n")
-	fmt.Fprintf(os.Stderr, "       demarkus lookup [-query SUBJECT] [-filter K=V,...] [-limit N] [-match body|similar] mark://host:port/scope/\n")
+	fmt.Fprintf(os.Stderr, "       demarkus graph [-depth N] [-insecure] mark://host:port/path\n       demarkus graph -knowledge SYSTEM [-depth N] mark://world/path\n")
+	fmt.Fprintf(os.Stderr, "       demarkus info [-insecure] mark://host:port\n       demarkus info -knowledge SYSTEM mark://world/\n")
+	fmt.Fprintf(os.Stderr, "       demarkus bookmark <add|list|remove> [-knowledge SYSTEM]\n")
+	fmt.Fprintf(os.Stderr, "       demarkus lookup [-query SUBJECT] [-filter K=V,...] [-limit N] [-match body|similar] mark://host:port/scope/\n       demarkus lookup -knowledge SYSTEM -query SUBJECT [-filter K=V,...] [-limit N] [-match catalog|body] mark://world/scope/\n")
 	fmt.Fprintf(os.Stderr, "       demarkus watch [-since CURSOR] [-auth TOKEN] mark://host:port/prefix/\n       demarkus ping [-insecure] mark://host:port\n")
 	fmt.Fprintf(os.Stderr, "       demarkus knowledge <systems|login|logout|worlds|search|list|fetch|versions>\n")
 	fmt.Fprintf(os.Stderr, "       demarkus join 'mark://host[:port]#token=...'\n")
@@ -117,6 +140,8 @@ func requestUsage() {
 }
 
 func requestMain(ctx context.Context) {
+	broker := knowledgeFlag(flag.CommandLine)
+	structured := jsonFlag(flag.CommandLine)
 	verb := flag.String("X", protocol.VerbFetch, "request verb (FETCH, LIST, VERSIONS, PUBLISH, ARCHIVE, APPEND)")
 	body := flag.String("body", "", "request body (for PUBLISH/APPEND); reads stdin if omitted")
 	authToken := flag.String("auth", "", "auth token for all requests including reads on private paths (env: DEMARKUS_AUTH)")
@@ -136,7 +161,7 @@ func requestMain(ctx context.Context) {
 	flag.Usage = requestUsage
 	flag.Parse()
 
-	if flag.NArg() < 1 {
+	if flag.NArg() > 1 || (flag.NArg() == 0 && !broker.selected) {
 		flag.Usage()
 		os.Exit(1)
 	}
@@ -146,16 +171,23 @@ func requestMain(ctx context.Context) {
 		log.Fatal(err)
 	}
 
-	target := mustTarget(flag.Arg(0))
-	host, path := target.DialHost(), target.Path
-
-	opts := fetch.Options{Insecure: *insecure}
-	if !*noCache {
-		opts.Cache = cache.New(*cacheDir)
+	if *structured && isWriteVerb(*verb) {
+		fatalRequest(errors.New("-json is available for read requests only"))
 	}
+	if broker.selected {
+		result, err := broker.request(ctx, *verb, fetch.ListRequest{Cursor: *listCursor, IncludeArchived: *includeArchived, PageSize: *listPageSize})
+		if err != nil {
+			fatalRequest(err)
+		}
+		readOutput{*verbose, *structured}.write(result, actionName(*verb, flag.Arg(0)), flag.Arg(0))
+		return
+	}
+	target := mustTarget(flag.Arg(0))
+	host := target.DialHost()
 
-	ts := tokens.LoadDefault()
-	token := tokens.Resolve(tokens.Credential{Explicit: *authToken, Origin: host}, host, ts)
+	opts := directOptions(*insecure, *noCache, *cacheDir)
+
+	token := tokens.Resolve(tokens.Credential{Explicit: *authToken, Origin: host}, host, tokens.LoadDefault())
 	// Confirm destructive metadata before resolveBody so the prompt runs while
 	// stdin is still untouched (resolveBody may consume stdin for the body).
 	// Only PUBLISH/APPEND transmit metadata, so only they can prune.
@@ -171,7 +203,7 @@ func requestMain(ctx context.Context) {
 
 	if isWriteVerb(*verb) {
 		outcome, err := runWrite(ctx, &cliWrite{
-			verb: *verb, doc: directDoc(client, host, path, token), body: reqBody,
+			verb: *verb, doc: directDoc(client, host, target.Path, token), body: reqBody,
 			expectedVersion: givenInt("expected-version", expectedVersion),
 			force:           *force, onConflict: *onConflict, meta: metaMap(meta),
 		})
@@ -187,15 +219,26 @@ func requestMain(ctx context.Context) {
 	}
 
 	result, err := readVerb(ctx, client, *verb, &fetch.ListRequest{
-		Host: host, Path: path, Token: token,
+		Host: host, Path: target.Path, Token: token,
 		IncludeArchived: *includeArchived,
 		Cursor:          *listCursor,
 		PageSize:        *listPageSize,
 	})
-	if err != nil {
-		log.Fatal(err)
+	if err == nil && *verb == protocol.VerbFetch && result.Response.Status == protocol.StatusOK {
+		result.Response.Body, err = links.Section(flag.Arg(0), result.Response.Body)
 	}
-	printResult(result, *verbose)
+	if err != nil {
+		fatalRequest(err)
+	}
+	readOutput{*verbose, *structured}.write(result, actionName(*verb, flag.Arg(0)), flag.Arg(0))
+}
+
+func directOptions(insecure, noCache bool, dir string) fetch.Options {
+	opts := fetch.Options{Insecure: insecure}
+	if !noCache {
+		opts.Cache = cache.New(dir)
+	}
+	return opts
 }
 
 // readVerb sends FETCH, LIST or VERSIONS for the document r names; the
@@ -320,63 +363,83 @@ func removeEditFile(name string) {
 }
 
 func graphMain(ctx context.Context, args []string) {
-	// Handle "graph export" subcommand before flag parsing.
 	if len(args) > 0 && args[0] == "export" {
 		graphExportMain(args[1:])
 		return
 	}
 
 	fs := flag.NewFlagSet("graph", flag.ExitOnError)
+	broker := knowledgeFlag(fs)
+	structured := jsonFlag(fs)
 	depth := fs.Int("depth", 2, "maximum crawl depth (link hops from start)")
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification")
 	noCache := fs.Bool("no-cache", false, "disable caching")
 	cacheDir := fs.String("cache-dir", cache.DefaultDir(), "cache directory (env: DEMARKUS_CACHE_DIR)")
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: demarkus graph [-depth N] [-insecure] mark://host:port/path\n")
-		fmt.Fprintf(os.Stderr, "       demarkus graph export [-o file.md]\n\n")
+		fmt.Fprintf(os.Stderr, "usage: demarkus graph [-depth N] [-insecure] mark://host:port/path\n       demarkus graph -knowledge SYSTEM [-depth N] mark://world/path\n")
+		fmt.Fprintf(os.Stderr, "       demarkus graph export [-knowledge SYSTEM] [-o file.md]\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		log.Fatal(err)
 	}
 
-	if fs.NArg() < 1 {
+	if fs.NArg() != 1 {
 		fs.Usage()
 		os.Exit(1)
 	}
 
 	rawURL := fs.Arg(0)
-
-	opts := fetch.Options{Insecure: *insecure}
-	if !*noCache {
-		opts.Cache = cache.New(*cacheDir)
+	if broker.selected {
+		rawURL = knowledgeURL(rawURL)
 	}
-	client := fetch.NewClient(opts)
-	defer client.Close()
-
-	ts := tokens.LoadDefault()
-	// A bad URL leaves the origin empty; the crawl reports the parse error itself.
-	cred := tokens.Credential{}
-	if target, parseErr := links.ParseMark(rawURL); parseErr == nil {
-		cred.Origin = target.DialHost()
+	profile, err := broker.profile("depth", "no-cache", "json")
+	if err != nil {
+		fatalRequest(err)
+	}
+	var read graphstore.FetchFunc
+	opts := graphstore.CrawlOptions{
+		MaxDepth: *depth,
+	}
+	if profile.reader != nil {
+		opts.Workers = 1
+		read = knowledge.GraphFetch(profile.reader, profile.loginID)
+	} else {
+		client := fetch.NewClient(directOptions(*insecure, *noCache, *cacheDir))
+		defer client.Close()
+		target := mustTarget(rawURL)
+		rawURL = target.NodeURL()
+		cred := tokens.Credential{Origin: target.DialHost()}
+		read = knowledge.Direct{Client: client, Credentials: tokens.Resolver{Credential: cred, Store: tokens.LoadDefault()}}.GraphFetch()
 	}
 
-	gs, err := graphstore.Load(graphstore.DefaultPath())
+	gs, err := graphstore.Load(profile.files.Graph)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: graph store unavailable, results will not be persisted: %v\n", err)
 	}
-
-	fmt.Printf("Crawling %s (depth %d)...\n", rawURL, *depth)
-
-	g, err := gs.CrawlAndPersist(ctx, rawURL, graphstore.NewFetchFunc(client, tokens.Resolver{Credential: cred, Store: ts}), graphstore.CrawlOptions{
-		MaxDepth: *depth,
-		OnNode:   func(n *graph.Node) { fmt.Println(crawlNodeLine(n)) },
-	})
-	if err != nil && g == nil {
-		log.Fatal(err)
+	if !*structured {
+		opts.OnNode = func(n *graph.Node) { fmt.Println(crawlNodeLine(n)) }
+		fmt.Printf("Crawling %s (depth %d)...\n", hiddentext.Reveal(rawURL), *depth)
 	}
-	if warning := graph.CrawlWarning(err, g.Outcome); warning != nil {
-		fmt.Fprintf(os.Stderr, "warning: %v\n", warning)
+	g, err := gs.CrawlAndPersist(ctx, rawURL, read, opts)
+	closeErr := profile.close()
+	if g == nil {
+		fatalRequest(errors.Join(err, closeErr))
+	}
+	warning := graph.CrawlWarning(err, g.Outcome)
+	if broker.selected {
+		if failure := errors.Join(graphRootError(g), closeErr); failure != nil {
+			fatalRequest(errors.Join(failure, warning))
+		}
+	}
+	if warning != nil {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", hiddentext.Reveal(warning.Error()))
+	}
+	if *structured {
+		if err := graphJSON(os.Stdout, g); err != nil {
+			fatalRequest(err)
+		}
+		return
 	}
 	fmt.Printf("\nGraph: %d nodes, %d edges\n%s\n", g.NodeCount(), g.EdgeCount(), g.Outcome.Summary())
 	if g.EdgeCount() > 0 {
@@ -387,12 +450,27 @@ func graphMain(ctx context.Context, args []string) {
 	}
 }
 
-// crawlNodeLine and crawlEdgeLine word the crawl log. Titles and URLs come
-// from crawled documents, so hidden text is revealed before it reaches a terminal.
+func graphRootError(g *graph.Graph) error {
+	root := g.GetNode(g.Outcome.StartURL)
+	if root == nil || root.Status == "" {
+		return fmt.Errorf("cannot read graph root %s: %w", g.Outcome.StartURL, g.Outcome)
+	}
+	if root.Error != "" {
+		return fmt.Errorf("cannot read graph root %s: %s", root.URL, root.Error)
+	}
+	if root.Status != protocol.StatusOK {
+		return fmt.Errorf("cannot read graph root %s: %s", root.URL, root.Status)
+	}
+	return nil
+}
+
 func crawlNodeLine(n *graph.Node) string {
 	title := n.Title
 	if title == "" {
 		title = n.URL
+	}
+	if n.Error != "" {
+		title += ": " + n.Error
 	}
 	return hiddentext.Reveal(fmt.Sprintf("  [%s] %s (%d links)%s", n.Status, title, n.LinkCount, n.Observation.Annotation()))
 }
@@ -410,9 +488,10 @@ func nodeLabel(g *graph.Graph, url string) string {
 
 func graphExportMain(args []string) {
 	fs := flag.NewFlagSet("graph export", flag.ExitOnError)
+	broker := knowledgeFlag(fs)
 	outFile := fs.String("o", "", "output file (default: stdout)")
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: demarkus graph export [-o file.md]\n\nExport the stored graph as a publishable markdown document.\n\n")
+		fmt.Fprintf(os.Stderr, "usage: demarkus graph export [-knowledge SYSTEM] [-o file.md]\n\nExport the stored graph as a publishable markdown document.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -423,15 +502,18 @@ func graphExportMain(args []string) {
 		os.Exit(2)
 	}
 
-	gs, err := graphstore.Load(graphstore.DefaultPath())
+	profile, err := broker.profile("o")
 	if err != nil {
+		fatalRequest(err)
+	}
+	gs, err := graphstore.Load(profile.files.Graph)
+	if err := errors.Join(err, profile.close()); err != nil {
 		log.Fatalf("failed to load graph store: %v", err)
 	}
-
 	md := gs.Export()
 
 	if *outFile != "" {
-		if err := os.WriteFile(*outFile, []byte(md), 0o644); err != nil { //nolint:gosec // a publishable export the user asked for
+		if err := writeGraphExport(*outFile, md, broker.selected); err != nil {
 			log.Fatalf("failed to write %s: %v", *outFile, err)
 		}
 		fmt.Fprintf(os.Stderr, "Exported graph (%d nodes, %d edges) to %s\n", gs.NodeCount(), gs.EdgeCount(), *outFile)
@@ -440,11 +522,31 @@ func graphExportMain(args []string) {
 	}
 }
 
+func writeGraphExport(path, md string, private bool) error {
+	if !private {
+		return os.WriteFile(path, []byte(md), 0o644) //nolint:gosec // publishable direct export
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".demarkus-graph-*")
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.WriteString(md)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	return nil
+}
+
 func infoMain(ctx context.Context, args []string) {
 	fs := flag.NewFlagSet("info", flag.ExitOnError)
+	broker := knowledgeFlag(fs)
+	structured := jsonFlag(fs)
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification")
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: demarkus info [-insecure] mark://host:port\n\n")
+		fmt.Fprintf(os.Stderr, "usage: demarkus info [-insecure] mark://host:port\n       demarkus info -knowledge SYSTEM mark://world/\n\n")
 		fmt.Fprintf(os.Stderr, "Fetch the agent manifest from a Mark Protocol server.\n\n")
 		fs.PrintDefaults()
 	}
@@ -452,31 +554,39 @@ func infoMain(ctx context.Context, args []string) {
 		log.Fatal(err)
 	}
 
-	if fs.NArg() < 1 {
+	if fs.NArg() != 1 {
 		fs.Usage()
 		os.Exit(1)
 	}
 
-	host, err := links.DialHost(fs.Arg(0))
+	var result fetch.Result
+	var err error
+	if broker.selected {
+		raw := knowledgeURL(fs.Arg(0))
+		result, err = broker.page(ctx, knowledge.Request{Action: "fetch", Target: links.Resolve(raw, protocol.WellKnownManifestPath)}, "json")
+	} else {
+		host := mustTarget(fs.Arg(0)).DialHost()
+		client := fetch.NewClient(fetch.Options{Insecure: *insecure})
+		defer client.Close()
+		result, err = client.Fetch(ctx, fetch.FetchRequest{Host: host, Path: protocol.WellKnownManifestPath})
+	}
 	if err != nil {
-		log.Fatalf("invalid URL: %v", err)
+		log.Fatal(hiddentext.Reveal(err.Error()))
 	}
 
-	client := fetch.NewClient(fetch.Options{Insecure: *insecure})
-	defer client.Close()
-
-	result, err := client.Fetch(ctx, fetch.FetchRequest{Host: host, Path: protocol.WellKnownManifestPath})
-	if err != nil {
-		log.Fatal(err)
+	if *structured {
+		readOutput{structured: true}.write(result, "info", fs.Arg(0))
+		return
 	}
-
 	if result.Response.Status == protocol.StatusNotFound {
 		fmt.Fprintln(os.Stderr, "No agent manifest found at "+protocol.WellKnownManifestPath)
 		os.Exit(1)
 	}
-
 	fmt.Println(hiddentext.Reveal(statusLine(result.Response.Status, result.Response.Metadata)))
 	fmt.Print(display(result.Response.Body))
+	if result.Response.Status != protocol.StatusOK {
+		fatalRequest(fmt.Errorf("demarkus: %s", result.Response.Status))
+	}
 }
 
 func tokenMain(args []string) {
@@ -566,86 +676,100 @@ func joinMain(args []string) {
 }
 
 func bookmarkMain(ctx context.Context, args []string) {
-	if len(args) < 1 {
-		fmt.Fprintf(os.Stderr, "usage: demarkus bookmark <add|list|remove>\n")
-		fmt.Fprintf(os.Stderr, "  add    [-insecure] mark://host:port/path  Bookmark a document\n")
-		fmt.Fprintf(os.Stderr, "  remove mark://host:port/path              Remove a bookmark\n")
-		fmt.Fprintf(os.Stderr, "  list                                      List all bookmarks\n")
+	const usage = "usage: demarkus bookmark add|remove|list [-knowledge SYSTEM] [mark://host/path]"
+	if len(args) == 0 || !slices.Contains([]string{"add", "remove", "list"}, args[0]) {
+		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(1)
 	}
-
-	switch args[0] {
+	action := args[0]
+	fs := flag.NewFlagSet("bookmark "+action, flag.ExitOnError)
+	broker := knowledgeFlag(fs)
+	var insecure, structured bool
+	if action == "list" {
+		fs.BoolVar(&structured, "json", false, "write bookmarks as JSON")
+	}
+	if action == "add" {
+		fs.BoolVar(&insecure, "insecure", false, "skip TLS certificate verification")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		log.Fatal(err)
+	}
+	if action == "list" && fs.NArg() != 0 || action != "list" && fs.NArg() != 1 {
+		log.Fatal(usage)
+	}
+	raw := fs.Arg(0)
+	if broker.selected && action != "list" {
+		raw = knowledgeURL(raw)
+	}
+	profile, err := broker.profile("json")
+	if err != nil {
+		fatalRequest(err)
+	}
+	bs, err := bookmarks.Load(profile.files.Bookmarks)
+	var title string
+	if err == nil && action == "add" {
+		title, err = profile.bookmarkTitle(ctx, raw, insecure)
+	}
+	if err := errors.Join(err, profile.close()); err != nil {
+		fatalRequest(err)
+	}
+	switch action {
 	case "add":
-		fs := flag.NewFlagSet("bookmark add", flag.ExitOnError)
-		insecure := fs.Bool("insecure", false, "skip TLS certificate verification")
-		if err := fs.Parse(args[1:]); err != nil {
-			log.Fatal(err)
-		}
-		if fs.NArg() < 1 {
-			log.Fatal("usage: demarkus bookmark add [-insecure] mark://host:port/path")
-		}
-		rawURL := fs.Arg(0)
-		target, err := links.ParseMark(rawURL)
-		if err != nil {
-			log.Fatalf("invalid URL: %v", err)
-		}
-		host, path := target.DialHost(), target.Path
-
-		// Fetch the document to extract the title.
-		title := path
-		client := fetch.NewClient(fetch.Options{Insecure: *insecure})
-		defer client.Close()
-
-		token := tokens.Resolve(tokens.Credential{Origin: host}, host, tokens.LoadDefault())
-		result, err := client.Fetch(ctx, fetch.FetchRequest{Host: host, Path: path, Token: token})
-		if err == nil && result.Response.Status == protocol.StatusOK {
-			if t := links.ExtractTitle(result.Response.Body); t != "" {
-				title = t
-			}
-		}
-
-		bs, err := bookmarks.Load(bookmarks.DefaultPath())
-		if err != nil {
-			log.Fatalf("load bookmarks: %v", err)
-		}
-		if bs.Has(rawURL) {
+		if bs.Has(raw) {
 			fmt.Fprintln(os.Stderr, "Already bookmarked.")
 			return
 		}
-		if err := bs.Add(rawURL, title); err != nil {
+		if err := bs.Add(raw, title); err != nil {
 			log.Fatalf("add bookmark: %v", err)
 		}
-		// The title is the fetched document's: revealed like any other read.
-		fmt.Fprintln(os.Stderr, hiddentext.Reveal(fmt.Sprintf("Bookmarked: [%s](%s)", title, rawURL)))
-
+		fmt.Fprintln(os.Stderr, hiddentext.Reveal(fmt.Sprintf("Bookmarked: [%s](%s)", title, raw)))
 	case "remove":
-		if len(args) < 2 {
-			log.Fatal("usage: demarkus bookmark remove mark://host:port/path")
-		}
-		rawURL := args[1]
-		bs, err := bookmarks.Load(bookmarks.DefaultPath())
-		if err != nil {
-			log.Fatalf("load bookmarks: %v", err)
-		}
-		if err := bs.Remove(rawURL); err != nil {
+		if err := bs.Remove(raw); err != nil {
 			log.Fatalf("remove bookmark: %v", err)
 		}
-		fmt.Fprintf(os.Stderr, "Bookmark removed: %s\n", rawURL)
-
+		fmt.Fprintf(os.Stderr, "Bookmark removed: %s\n", hiddentext.Reveal(raw))
 	case "list":
-		bs, err := bookmarks.Load(bookmarks.DefaultPath())
-		if err != nil {
-			log.Fatalf("load bookmarks: %v", err)
+		if structured {
+			if err := bookmarksJSON(os.Stdout, bs); err != nil {
+				fatalRequest(err)
+			}
+			return
 		}
 		if len(bs.List()) == 0 {
 			fmt.Println("No bookmarks.")
 			return
 		}
 		fmt.Print(hiddentext.Reveal(bs.Render()))
-
-	default:
-		log.Fatalf("unknown bookmark command: %s", strconv.Quote(args[0]))
 	}
+}
+
+func (p *browserProfile) bookmarkTitle(ctx context.Context, raw string, insecure bool) (string, error) {
+	target, err := links.ParseMark(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL: %w", err)
+	}
+	var result fetch.Result
+	if p.reader != nil {
+		result, err = p.reader.Page(ctx, knowledge.Request{Action: "fetch", Target: raw, LoginID: p.loginID})
+		if err != nil {
+			return "", err
+		}
+	} else {
+		client := fetch.NewClient(fetch.Options{Insecure: insecure})
+		defer client.Close()
+		host := target.DialHost()
+		token := tokens.Resolve(tokens.Credential{Origin: host}, host, tokens.LoadDefault())
+		result, err = client.Fetch(ctx, fetch.FetchRequest{Host: host, Path: target.Path, Token: token})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Could not read bookmark title:", hiddentext.Reveal(err.Error()))
+		}
+	}
+	if result.Response.Status == protocol.StatusOK {
+		if title := links.ExtractTitle(result.Response.Body); title != "" {
+			return title, nil
+		}
+	}
+	return target.Path, nil
 }
 
 // resolveBody returns the request body from the flag or stdin for write verbs.
@@ -705,6 +829,8 @@ func editorCommand(fields []string, file string) (name string, args []string) {
 
 func lookupMain(ctx context.Context, args []string) {
 	fs := flag.NewFlagSet("lookup", flag.ExitOnError)
+	broker := knowledgeFlag(fs)
+	structured := jsonFlag(fs)
 	query := fs.String("query", "", "subject to look up; matched against document tags and titles (required unless -match similar, where it only names the report)")
 	filter := fs.String("filter", "", "comma-separated key=value predicates (e.g. project=broker,modified-after=2025-01-01)")
 	limit := fs.Int("limit", 0, "maximum results (0 = server default)")
@@ -713,7 +839,7 @@ func lookupMain(ctx context.Context, args []string) {
 	insecure := fs.Bool("insecure", false, "skip TLS certificate verification")
 	verbose := fs.Bool("v", false, "show status and metadata header before the results table")
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: demarkus lookup [-query SUBJECT] [-filter K=V,...] [-limit N] [-match body|similar] [-auth TOKEN] mark://host:port/scope/\n\n")
+		fmt.Fprintf(os.Stderr, "usage: demarkus lookup [-query SUBJECT] [-filter K=V,...] [-limit N] [-match body|similar] [-auth TOKEN] mark://host:port/scope/\n       demarkus lookup -knowledge SYSTEM -query SUBJECT [-filter K=V,...] [-limit N] [-match catalog|body] mark://world/scope/\n\n")
 		fmt.Fprintf(os.Stderr, "Look up documents by subject against the server's catalog. Use / as the scope\n")
 		fmt.Fprintf(os.Stderr, "to search everything, or a subtree like /docs/ to narrow it. -match body also\n")
 		fmt.Fprintf(os.Stderr, "matches section text; a server without body match answers from the catalog.\n")
@@ -726,12 +852,24 @@ func lookupMain(ctx context.Context, args []string) {
 		log.Fatal(err)
 	}
 
-	if fs.NArg() < 1 {
+	if fs.NArg() != 1 {
 		fs.Usage()
 		os.Exit(1)
 	}
 	if *query == "" && *match != fetch.MatchSimilar {
 		log.Fatal("lookup requires -query")
+	}
+	if broker.selected {
+		if *match == fetch.MatchSimilar {
+			fatalRequest(errors.New("use -match catalog or body with -knowledge"))
+		}
+		req := knowledge.Request{Action: "lookup", Scope: fs.Arg(0), Target: *query, Match: *match, Filter: *filter, Limit: *limit}
+		result, err := broker.page(ctx, req, "query", "match", "filter", "limit", "v", "json")
+		if err != nil {
+			fatalRequest(err)
+		}
+		readOutput{*verbose, *structured}.write(result, "lookup", fs.Arg(0))
+		return
 	}
 	var draft string
 	if *match == fetch.MatchSimilar {
@@ -762,7 +900,7 @@ func lookupMain(ctx context.Context, args []string) {
 		fmt.Fprintln(os.Stderr, "note: server answered from the catalog (no body match); an empty table is not evidence of absence")
 	}
 
-	printResult(result, *verbose)
+	readOutput{*verbose, *structured}.write(result, "lookup", fs.Arg(0))
 }
 
 // readDraft reads a similar-mode draft up to the protocol's body limit; a
@@ -906,7 +1044,7 @@ func confirmRetention(meta map[string]string, yes bool, in *os.File, out io.Writ
 func validateVerb(verb string) error {
 	switch verb {
 	case protocol.VerbLookup:
-		return errors.New("use 'demarkus lookup [-query SUBJECT] [-match body|similar] mark://host/scope/' for LOOKUP requests")
+		return errors.New("use 'demarkus lookup' for LOOKUP requests, see 'demarkus lookup -h'")
 	case protocol.VerbWatch:
 		return errors.New("use 'demarkus watch mark://host/prefix/' for WATCH requests")
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/quic-go/quic-go"
@@ -20,8 +21,14 @@ import (
 
 // Result holds a response and metadata about how it was served.
 type Result struct {
-	Response  protocol.Response
-	FromCache bool
+	Response     protocol.Response
+	FromCache    bool
+	BinaryNotice bool
+}
+
+// Binary identifies non-UTF-8 bytes or a transport's replacement notice.
+func (r Result) Binary() bool {
+	return r.BinaryNotice || !utf8.ValidString(r.Response.Body)
 }
 
 // Endpoint separates a logical Mark authority from its network route.
@@ -29,6 +36,7 @@ type Result struct {
 type Endpoint struct {
 	DialAddress string
 	ServerName  string
+	Insecure    bool
 }
 
 // ResponseCache holds cacheable reads, keyed by host, path and verb. A miss is
@@ -489,6 +497,7 @@ func (c *Client) getConnContext(ctx context.Context, host string) (*quic.Conn, e
 
 	// Clone TLS config and set ServerName for routing and certificate validation.
 	tlsConf := c.tlsConf.Clone()
+	tlsConf.InsecureSkipVerify = tlsConf.InsecureSkipVerify || endpoint.Insecure
 	tlsConf.ServerName = endpoint.ServerName
 	if tlsConf.ServerName == "" {
 		tlsConf.ServerName = AuthorityHostname(host)

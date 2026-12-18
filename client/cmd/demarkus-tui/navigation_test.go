@@ -149,14 +149,12 @@ func TestHelpDismissReusesTheRenderInHand(t *testing.T) {
 	}
 }
 
-// A page shown on a ready viewport clears an earlier page still waiting for
-// the ready message, which would otherwise replace it.
 func TestShownDocumentDropsAnEarlierPendingBody(t *testing.T) {
 	m := model{ready: true, width: 60, height: 24, styleName: "dark", linkIdx: -1, hoverIdx: -1,
-		pendingBody: "# Earlier\n", viewport: viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))}
+		pendingRender: true, rawBody: "# Earlier\n", viewport: viewport.New(viewport.WithWidth(60), viewport.WithHeight(20))}
 	m.showDocument(&historyEntry{url: "mark://host/new.md", rawBody: "# New\n", status: "ok"})
-	if m.pendingBody != "" {
-		t.Fatalf("pendingBody = %q, want it dropped", m.pendingBody)
+	if m.pendingRender {
+		t.Fatal("earlier page still pending")
 	}
 	out, _ := m.handleViewportReady()
 	if got := out.(model); !strings.Contains(got.rendered, "New") || strings.Contains(got.rendered, "Earlier") {

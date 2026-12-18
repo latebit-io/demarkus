@@ -60,6 +60,12 @@ func (s System) Read(ctx context.Context, r Request) (text string, err error) {
 
 // Read reuses the session while its credential remains valid.
 func (b *Reader) Read(ctx context.Context, r Request) (string, error) {
+	return b.run(ctx, r, readPage)
+}
+
+type readFunc func(context.Context, *client.Client, string, map[string]any) (string, error)
+
+func (b *Reader) run(ctx context.Context, r Request, read readFunc) (string, error) {
 	tool, args, err := r.tool()
 	if err != nil {
 		return "", err
@@ -87,7 +93,7 @@ func (b *Reader) Read(ctx context.Context, r Request) (string, error) {
 	if err := b.connect(ctx, token); err != nil {
 		return "", err
 	}
-	text, err := readPage(ctx, b.conn, tool, args)
+	text, err := read(ctx, b.conn, tool, args)
 	if !errors.Is(err, transport.ErrSessionTerminated) {
 		return text, err
 	}
@@ -97,7 +103,7 @@ func (b *Reader) Read(ctx context.Context, r Request) (string, error) {
 	if err := b.connect(ctx, token); err != nil {
 		return "", err
 	}
-	return readPage(ctx, b.conn, tool, args)
+	return read(ctx, b.conn, tool, args)
 }
 
 func (b *Reader) connect(ctx context.Context, token string) error {

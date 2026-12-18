@@ -13,8 +13,9 @@ See `knowledge/cmd/demarkus-knowledge/MCP-API.md` for the full tool contract and
 ## Terminal access
 
 Run `demarkus knowledge systems` to list joined slugs with a URL in
-`~/.demarkus/knowledge-urls`. Use a slug or an HTTPS gateway URL with
-either client. Signing in with a URL works without an agent plugin.
+`~/.demarkus/knowledge-urls`. For scripts, `demarkus knowledge systems -json`
+returns each `slug` and its HTTPS `origin`. Use a slug or an HTTPS gateway
+URL with either client. Signing in with a URL works without an agent plugin.
 Open the verification page and enter the code printed by the CLI.
 
 ```sh
@@ -25,31 +26,102 @@ demarkus knowledge search -limit 5 -match body "$system" "payment retries"
 demarkus-tui -knowledge "$system"
 ```
 
-The world column gives the name to use in a document address. For example,
-if `payments` is a world on your system, you can browse its files, read a
-section, or inspect a document's version history.
+Choose a name from the world column. Use it as the host in a regular
+`mark://` address and select the system with `-knowledge`. For example,
+if your system has a `payments` world, open it with either client.
 
 ```sh
-demarkus knowledge list "$system" mark://payments/
-demarkus knowledge fetch "$system" 'mark://payments/index.md#decisions'
-demarkus knowledge versions "$system" mark://payments/index.md
+demarkus -knowledge "$system" mark://payments/
 demarkus-tui -knowledge "$system" mark://payments/
 ```
 
-For another directory page, pass `-cursor 'VALUE'` before the system in
-`knowledge list`, using the previous response's `next-cursor`. A partial
-search includes the worlds that failed. The default `-match catalog`
-searches titles and tags. Use `-match body` to include section text.
-Run `demarkus knowledge --help` for scope and filter options.
+A world or directory opens its authored `index.md` when present. Otherwise
+you see a generated directory. Relative links and links to other worlds
+stay on the selected gateway. Set `DEMARKUS_KNOWLEDGE_SYSTEM` to the
+slug or HTTPS origin to select it for the shell. An explicit `-knowledge`
+takes precedence. With neither set, a Mark URL opens a direct Soul.
+Unset `DEMARKUS_KNOWLEDGE_SYSTEM` before direct operations such as
+`edit`, `watch` or importing and exporting OKF bundles.
 
-In the TUI, press `/` and type a query, then Enter. Tab selects a link and
-Enter opens it. Use `n` for the next directory page, `[` and `]` for history,
-`f` to edit the address, `w` for worlds, `?` for help and `q` to quit.
-Mark links stay on the selected gateway. The TUI keeps Knowledge pages
-out of the direct server cache, bookmarks and graph. If the CLI replaces
-your login, the TUI discards any page still loading and clears the old
-history when you navigate or a response arrives. Press `w` to load worlds
-under the new login.
+### Reading from the CLI
+
+The CLI writes the page to standard output. Add `-v` to see status and
+metadata on standard error. A bare `demarkus -knowledge "$system"` shows
+the worlds table. The gateway returns text, including a notice for binary
+documents, and makes hidden characters visible.
+
+```sh
+demarkus -knowledge "$system" -v mark://payments/
+demarkus -knowledge "$system" 'mark://payments/index.md#decisions'
+demarkus -knowledge "$system" -X LIST -page-size 20 -v mark://payments/
+demarkus -knowledge "$system" -X VERSIONS mark://payments/index.md
+demarkus lookup -knowledge "$system" -query "payment retries" mark://payments/
+demarkus info -knowledge "$system" mark://payments/
+demarkus bookmark add -knowledge "$system" mark://payments/
+demarkus bookmark list -knowledge "$system"
+demarkus graph -knowledge "$system" -depth 1 mark://payments/
+```
+
+For another LIST page, add `-cursor 'VALUE'` using the previous
+`next-cursor`. Keep the same directory and `-include-archived` setting.
+The existing `knowledge list`, `knowledge fetch` and `knowledge versions`
+commands still work.
+
+Use `lookup` to search one world and `knowledge search` to search across
+worlds. A partial search lists the worlds that failed. The default
+`-match catalog` searches titles and tags. Use `-match body` to include
+section text. Run `demarkus knowledge --help` for scope and filter options.
+
+### Extracting records
+
+```sh
+export DEMARKUS_KNOWLEDGE_SYSTEM="$system"
+demarkus -json
+demarkus query -where status=accepted mark://payments/
+demarkus query -all -history -since 2026-12-01
+demarkus query -all -history -links -since 2026-12-01
+demarkus diff -json mark://payments/index.md
+unset DEMARKUS_KNOWLEDGE_SYSTEM
+```
+
+`query` streams JSON Lines with the source world, document path, revision,
+UTC timestamp, verified user when available, agent, tags, metadata and links.
+`-history` emits each retained revision. Add `-links` to emit individual
+link additions and removals. See [Extract data for scripts](../client/index.md#extract-data-for-scripts)
+for field definitions, filters and output formats. Read events require a
+[supplied log](../client/index.md#extract-read-events).
+
+### Browsing in the TUI
+
+Start with `demarkus-tui -knowledge "$system"`. Press Tab to select a world
+and Enter to open it. The usual document shortcuts work inside the world.
+
+| Keys | Action |
+| --- | --- |
+| Tab and Enter | Select and follow a link |
+| `[` and `]` | Go back and forward |
+| `f` | Edit the address |
+| `b` and `B` | Toggle a bookmark and view bookmarks |
+| `d` and `r` | Open the document graph or cached relations |
+| `t` | Show topology in the graph |
+| `l` and `n` | List the current directory and load its next page |
+| `e` and `R` | Browse files or related documents beside the current page |
+| `v` and `D` | Browse versions or compare changes |
+| `/` then Enter | Search all worlds. Use ↑ or ↓ before Enter to open a previewed result. |
+| Ctrl+O | Return to home to choose a Soul or another system |
+| `w` | Return to worlds |
+| `?` and `q` | Show help and quit |
+
+See [keyboard highlights](../client/index.md#keyboard-highlights) for tabs,
+saved sessions and clipboard shortcuts.
+
+The CLI and TUI share private bookmarks and a graph for each system and
+login under `~/.mark/knowledge/browser/`. These files can include titles,
+addresses and link labels. They stay separate from direct soul data.
+The TUI keeps the pages themselves in memory. When the login changes,
+the TUI discards pending results and clears the previous login's history
+and views. Press `w` to load worlds under the new login. A fresh sign-in
+starts with new browser files. Previous files remain on disk.
 
 ### Credentials and logout
 

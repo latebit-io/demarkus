@@ -76,3 +76,10 @@ func TestCrawlExternalRootWithoutFetcher(t *testing.T) {
 		t.Fatalf("external crawl = %+v", g.Outcome)
 	}
 }
+
+func TestMixedCaseMarkRootRequiresFetcher(t *testing.T) {
+	g, err := New().CrawlAndPersist(t.Context(), "MaRk://TEAM/", nil, CrawlOptions{})
+	if g != nil || err == nil || !strings.Contains(err.Error(), "fetchFunc is required") {
+		t.Fatalf("unvalidated root: %v, %v", g, err)
+	}
+}

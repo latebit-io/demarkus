@@ -31,6 +31,10 @@ func TestSystems(t *testing.T) {
 	}
 	write("knowledge-systems", "# joined\nteam\nlegacy\ndev\n")
 	write("knowledge-urls", "dev\thttp://localhost:8080\nold\thttps://old.example\nteam\thttps://TEAM.example/mcp/\n")
+	choices, err := Systems()
+	if err == nil || len(choices) != 1 || choices["team"].Origin() != "https://team.example" {
+		t.Fatalf("valid sources lost: %v, %v", choices, err)
+	}
 	s, err := Resolve("team")
 	if err != nil || s.Origin() != "https://team.example" {
 		t.Fatalf("resolve %v %v", s, err)

@@ -507,3 +507,33 @@ func TestCrawlLeavesGeneratedGraphDataOut(t *testing.T) {
 		t.Errorf("crawl from the export = %v, %v after %d fetches, want a refusal before any fetch", g, err, len(f.calls)-calls)
 	}
 }
+
+func TestHistoricalSourceKeepsIdentityAndResolvesFromDocument(t *testing.T) {
+	const raw = "mark://team/docs/notes%20one.md/v2"
+	resp := FetchResult{Body: "[Guide](guide.md)", Metadata: map[string]string{"version": "2", "current-version": "4", "rel-uses": "related.md"}}
+	edges := resp.Edges(raw).Edges
+	if len(edges) != 2 || edges[0].To != "mark://team/docs/guide.md" || edges[1].To != "mark://team/docs/related.md" {
+		t.Fatalf("wrong targets: %+v", edges)
+	}
+	if edges[0].From != raw || edges[1].From != raw {
+		t.Fatal("lost historical source")
+	}
+	delete(resp.Metadata, "current-version")
+	if got := resp.Edges(raw).Edges[0].To; got != "mark://team/docs/notes%20one.md/guide.md" {
+		t.Fatal("rewrote an ordinary path")
+	}
+}
+
+func TestDirectoryEdgesUseCanonicalDecodedScope(t *testing.T) {
+	r := FetchResult{Directory: true, Body: "[Guide](guide.md)", Metadata: map[string]string{"rel-uses": "notes.md"}}
+	for _, alias := range []string{"fixture/%2E/adr//", "fixture/adr%2F", "fixture%2Fadr/", "fixture%2fadr", "fixture/adr/"} {
+		raw := "mark://team/" + alias
+		got := r.Edges(raw).Edges
+		if len(got) != 2 || got[0].From != raw || got[0].To != "mark://team/fixture/adr/guide.md" || got[1].From != raw || got[1].To != "mark://team/fixture/adr/notes.md" {
+			t.Errorf("edges for %s: %+v", raw, got)
+		}
+		if r.Node(raw).DirectoryBase != (alias != "fixture/adr/") {
+			t.Errorf("incorrect extraction identity for %s", raw)
+		}
+	}
+}

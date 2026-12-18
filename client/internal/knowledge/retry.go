@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"sync/atomic"
 	"time"
+
+	"github.com/latebit-io/demarkus/client/fetch"
 )
 
 type retryTransport struct {
@@ -16,6 +19,9 @@ type retryTransport struct {
 }
 
 func (t *retryTransport) wait(ctx context.Context) error {
+	if err := fetch.ResponseBudgetError(ctx); err != nil {
+		return err
+	}
 	until := t.retryAt.Load()
 	if until == nil || !time.Now().Before(*until) {
 		return ctx.Err()
@@ -43,6 +49,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
+		resp.Body = fetch.BudgetResponseBody(req.Context(), resp.Body)
 		if resp.StatusCode != http.StatusTooManyRequests || req.Method != http.MethodPost || req.GetBody == nil {
 			return resp, nil
 		}
@@ -52,7 +59,8 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		until := time.Now().Add(delay)
 		t.retryAt.Store(&until)
-		if err := resp.Body.Close(); err != nil {
+		_, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		if err := errors.Join(readErr, resp.Body.Close()); err != nil {
 			return nil, err
 		}
 		body, err := req.GetBody()

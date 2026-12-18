@@ -52,11 +52,9 @@ func Resolve(baseURL, dest string) string {
 	return base.ResolveReference(ref).String()
 }
 
-// CanonicalURL returns the graph-identity form of a mark:// URL: the authority
-// with the default port removed (ADR 0005). A dial address keeps its port; an
-// identity does not. Anything else is returned unchanged.
+// CanonicalURL returns graph identity for Mark URLs.
 func CanonicalURL(raw string) string {
-	if !strings.HasPrefix(raw, markScheme) {
+	if len(raw) < len(markScheme) || !strings.EqualFold(raw[:len(markScheme)], markScheme) {
 		return raw
 	}
 	target, err := ParseMark(raw)

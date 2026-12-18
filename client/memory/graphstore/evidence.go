@@ -7,23 +7,17 @@ import (
 	"github.com/latebit-io/demarkus/client/memory/graph"
 )
 
-// sourceEvidence is the occurrence index of one locally observed source at
-// one revision: each link and rel- value with its fragment and section.
-// Derived from the body and never seeded; no wire format carries it.
 type sourceEvidence struct {
-	Revision    int                `json:"revision"`
-	Etag        string             `json:"etag,omitempty"`
-	Occurrences []graph.Occurrence `json:"occurrences"`
+	DirectoryBase bool               `json:"directory_base,omitempty"`
+	Revision      int                `json:"revision"`
+	Etag          string             `json:"etag,omitempty"`
+	Occurrences   []graph.Occurrence `json:"occurrences"`
 }
 
-// current reports whether the evidence describes the node as selected now.
 func (e *sourceEvidence) current(node *StoredNode) bool {
-	return node != nil && !node.Seeded && node.Observation.Revision == e.Revision && node.Observation.Etag == e.Etag
+	return node != nil && !node.Seeded && node.DirectoryBase == e.DirectoryBase && node.Observation.Revision == e.Revision && node.Observation.Etag == e.Etag
 }
 
-// recordEvidence keeps the occurrences of a complete document-view read the
-// store accepted cleanly as the local record. A rejected read (older revision,
-// conflict) keeps earlier evidence while it matches the accepted revision.
 func (s *Store) recordEvidence(node *graph.Node, occurrences []graph.Occurrence) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -35,8 +29,8 @@ func (s *Store) recordEvidence(node *graph.Node, occurrences []graph.Occurrence)
 	}
 	selected := &accepted.Node.Observation
 	if node.Status != "ok" || !observation.Complete || observation.View != graph.ViewDocument ||
-		selected.Problem != "" || selected.Revision != observation.Revision || selected.Etag != observation.Etag {
-		if current, ok := s.evidence[node.URL]; !ok || current.Revision != selected.Revision || current.Etag != selected.Etag {
+		selected.Problem != "" || accepted.Node.DirectoryBase != node.DirectoryBase || selected.Revision != observation.Revision || selected.Etag != observation.Etag {
+		if prior, ok := s.evidence[node.URL]; !ok || !prior.current(&accepted.Node) {
 			delete(s.evidence, node.URL)
 		}
 		return
@@ -44,18 +38,16 @@ func (s *Store) recordEvidence(node *graph.Node, occurrences []graph.Occurrence)
 	if s.evidence == nil {
 		s.evidence = make(map[string]sourceEvidence)
 	}
-	s.evidence[node.URL] = sourceEvidence{Revision: observation.Revision, Etag: observation.Etag, Occurrences: slices.Clone(occurrences)}
+	s.evidence[node.URL] = sourceEvidence{DirectoryBase: node.DirectoryBase, Revision: observation.Revision, Etag: observation.Etag, Occurrences: slices.Clone(occurrences)}
 }
 
-// pruneEvidenceLocked drops the evidence of each url whose local record
-// moved on or is gone; only a merged source can have.
 func (s *Store) pruneEvidenceLocked(urls []string) {
 	for _, url := range urls {
 		e, held := s.evidence[url]
 		if !held {
 			continue
 		}
-		if accepted, exists := s.localSources[url]; !exists || accepted.Node.Observation.Revision != e.Revision || accepted.Node.Observation.Etag != e.Etag {
+		if accepted, exists := s.localSources[url]; !exists || !e.current(&accepted.Node) {
 			delete(s.evidence, url)
 		}
 	}
@@ -79,7 +71,7 @@ func (s *Store) edgeOccurrencesLocked(edge *StoredEdge, source *StoredNode) []gr
 func (s *Store) loadEvidence(doc *document) {
 	for url, e := range doc.Evidence {
 		url = links.CanonicalURL(url)
-		if accepted, exists := s.localSources[url]; exists && accepted.Node.Observation.Revision == e.Revision && accepted.Node.Observation.Etag == e.Etag {
+		if accepted, exists := s.localSources[url]; exists && e.current(&accepted.Node) {
 			if s.evidence == nil {
 				s.evidence = make(map[string]sourceEvidence)
 			}

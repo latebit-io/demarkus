@@ -17,18 +17,34 @@ const (
 	ViewFederation = "federation"
 )
 
-// Observation describes source evidence, never the snapshot carrying it.
-// Problem and AttemptedAt can advance without replacing last-good evidence.
+// Observation describes source evidence.
 type Observation struct {
-	Source          string    `json:"source,omitempty"`
-	View            string    `json:"view,omitempty"`
-	Revision        int       `json:"revision,omitempty"`
-	HighestRevision int       `json:"highest_revision,omitempty"`
-	Etag            string    `json:"etag,omitempty"`
-	Complete        bool      `json:"complete,omitempty"`
-	ObservedAt      time.Time `json:"observed_at,omitzero"`
-	AttemptedAt     time.Time `json:"attempted_at,omitzero"`
-	Problem         string    `json:"problem,omitempty"`
+	GeneratedDirectory bool      `json:"-"`
+	Source             string    `json:"source,omitempty"`
+	View               string    `json:"view,omitempty"`
+	Revision           int       `json:"revision,omitempty"`
+	HighestRevision    int       `json:"highest_revision,omitempty"`
+	Etag               string    `json:"etag,omitempty"`
+	Complete           bool      `json:"complete,omitempty"`
+	ObservedAt         time.Time `json:"observed_at,omitzero"`
+	AttemptedAt        time.Time `json:"attempted_at,omitzero"`
+	Problem            string    `json:"problem,omitempty"`
+}
+
+// Node records whether directory resolution changed the extraction base.
+func (r *FetchResult) Node(url string) *Node {
+	return &Node{URL: url, Status: r.Status, Observation: r.Observation(url),
+		DirectoryBase: r.Directory && links.DirectoryBase(url) != url}
+}
+
+// Observation distinguishes verified directory listings from unversioned documents.
+func (r *FetchResult) Observation(url string) Observation {
+	if r.Source != "" {
+		url = r.Source
+	}
+	o := Observe(url, r.Metadata)
+	o.GeneratedDirectory = r.Directory && r.Metadata["entries"] != "" && r.Metadata["version"] == ""
+	return o
 }
 
 // Observe captures a FETCH revision, including metadata-only writes.

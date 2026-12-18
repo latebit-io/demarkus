@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/storefmt"
 )
 
 // Target is a parsed mark:// URL. Dialing needs a port and identity omits the
@@ -98,4 +99,29 @@ func DialHost(raw string) (string, error) {
 		return "", err
 	}
 	return target.DialHost(), nil
+}
+
+// ScopePath validates a decoded path before normalizing its scope.
+func ScopePath(raw string) (string, error) {
+	if err := protocol.ValidateRequestPath(raw); err != nil {
+		return "", err
+	}
+	if storefmt.ContainsDotDot(raw) {
+		return "", fmt.Errorf("invalid path %q: traversal", raw)
+	}
+	return storefmt.ScopePath(raw), nil
+}
+
+// DirectoryBase resolves children from a canonical directory path.
+func DirectoryBase(raw string) string {
+	target, err := ParseMark(raw)
+	if err != nil {
+		return raw
+	}
+	scope, err := ScopePath(target.Path)
+	if err != nil {
+		return raw
+	}
+	dir := url.URL{Path: strings.TrimSuffix(scope, "/") + "/"}
+	return target.AuthorityURL() + dir.EscapedPath()
 }

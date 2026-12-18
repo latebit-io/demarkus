@@ -32,14 +32,15 @@ const schemaVersion = 4
 
 // StoredNode is a graph node with persistence metadata.
 type StoredNode struct {
-	Observation graph.Observation `json:"observation,omitzero"`
-	URL         string            `json:"url"`
-	Title       string            `json:"title"`
-	Status      string            `json:"status"`
-	LinkCount   int               `json:"link_count"`
-	Etag        string            `json:"etag,omitempty"`
-	CrawledAt   time.Time         `json:"crawled_at"`
-	Seeded      bool              `json:"seeded,omitempty"`
+	DirectoryBase bool              `json:"directory_base,omitempty"`
+	Observation   graph.Observation `json:"observation,omitzero"`
+	URL           string            `json:"url"`
+	Title         string            `json:"title"`
+	Status        string            `json:"status"`
+	LinkCount     int               `json:"link_count"`
+	Etag          string            `json:"etag,omitempty"`
+	CrawledAt     time.Time         `json:"crawled_at"`
+	Seeded        bool              `json:"seeded,omitempty"`
 	// GoneAt is when a local read first found the document absent or
 	// archived; the record is dropped once nothing needs it past deadRetention.
 	GoneAt time.Time `json:"gone_at,omitzero"`
@@ -390,14 +391,16 @@ func (s *Store) takeLocked(other *Store) {
 	s.patchLocked(s.sweepDeadLocked(time.Now().UTC()))
 }
 
-// readLater reports theirs as the better record of one source: a newer
-// revision, else the later read.
 func readLater(theirs, ours *StoredNode) bool {
 	switch graph.CompareRevision(&theirs.Observation, &ours.Observation) {
 	case "newer":
 		return true
 	case "older":
 		return false
+	case "equal":
+		if differentBases(theirs, ours) {
+			return theirs.DirectoryBase
+		}
 	}
 	return theirs.CrawledAt.After(ours.CrawledAt)
 }
@@ -490,7 +493,7 @@ func (s *Store) Merge(g *graph.Graph, etags map[string]string) int {
 	nodes := make([]StoredNode, 0, g.NodeCount())
 	for _, n := range g.AllNodes() {
 		nodeURL := links.CanonicalURL(n.URL)
-		node := StoredNode{URL: nodeURL, Title: n.Title, Status: n.Status,
+		node := StoredNode{URL: nodeURL, Title: n.Title, Status: n.Status, DirectoryBase: n.DirectoryBase,
 			LinkCount: n.LinkCount, CrawledAt: now, Observation: n.Observation, Etag: n.Observation.Etag}
 		if node.Etag == "" {
 			node.Etag = etags[nodeURL]
@@ -965,11 +968,12 @@ func (s *Store) ToGraph() *graph.Graph {
 	g := graph.New()
 	for _, n := range s.nodes {
 		g.AddNode(&graph.Node{
-			URL:         n.URL,
-			Title:       n.Title,
-			Status:      n.Status,
-			LinkCount:   n.LinkCount,
-			Observation: n.Observation,
+			URL:           n.URL,
+			Title:         n.Title,
+			Status:        n.Status,
+			LinkCount:     n.LinkCount,
+			Observation:   n.Observation,
+			DirectoryBase: n.DirectoryBase,
 		})
 	}
 	for _, e := range s.edges {
@@ -1070,14 +1074,13 @@ func (s *Store) CrawlAndPersist(
 	return g, err
 }
 
-// crawlGraph validates inputs and crawls; callers decide when to merge and save.
 func crawlGraph(
 	ctx context.Context,
 	startURL string,
 	fetchFunc FetchFunc,
 	opts CrawlOptions,
 ) (*graph.Graph, map[string]string, error) {
-	// Validate before wrapping a nil fetch function in a non-nil interface.
+	startURL = links.CanonicalURL(startURL)
 	if strings.HasPrefix(startURL, "mark://") && fetchFunc == nil {
 		return nil, nil, fmt.Errorf("crawl %s: fetchFunc is required", startURL)
 	}

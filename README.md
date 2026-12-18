@@ -74,10 +74,16 @@ demarkus knowledge search "$system" "payment retries"
 demarkus-tui -knowledge "$system"
 ```
 
-Press `/` to search, Tab to select a link, Enter to open it, and `w` to
-return to the worlds list. Both clients support read-only access.
-See [terminal access](docs/site/tools/index.md#terminal-access) for joined
-systems, document history, and session storage.
+Select a world with Tab and Enter. In both Souls and Knowledge, press
+`/` to search, `e` to browse files, `v` to see versions and `D` to compare
+changes. Press `w` to return to worlds or Ctrl+O to choose another source.
+
+For scripts, read one page with `demarkus -knowledge "$system" mark://payments/`
+or extract JSON Lines across readable worlds with
+`demarkus query -knowledge "$system" -all -history`. Add `-links` for
+individual link changes. Knowledge access is read-only.
+See [extract data for scripts](docs/site/client/index.md#extract-data-for-scripts)
+and [terminal access](docs/site/tools/index.md#terminal-access).
 
 ## How it works
 
