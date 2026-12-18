@@ -37,20 +37,14 @@ bash scripts/check-identical-copies.sh
 echo "Checking for tracked binaries..."
 bash scripts/check-no-binaries.sh
 
-echo "Checking session start hooks..."
-bash scripts/test-session-start-hooks.sh
-
-echo "Checking hook commands under a spaced plugin root..."
+echo "Checking plugin hooks..."
 bash scripts/test-hook-commands.sh
-
-echo "Checking Codex plugins..."
 bash scripts/test-codex-plugins.sh
-
-echo "Checking consent hooks..."
-bash scripts/test-consent-hooks.sh
-
-echo "Checking first-call hooks..."
-bash scripts/test-first-call-hooks.sh
+if command -v node >/dev/null && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)'; then
+  node --test scripts/test-plugin-*.mjs
+else
+  echo "Adapter and package version checks require Node 24 and run in CI."
+fi
 
 echo "Checking generated plugin prompts..."
 (cd tools && go run ./plugin-prompts check)

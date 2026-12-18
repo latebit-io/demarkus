@@ -4,19 +4,18 @@ Use a local or remote soul for project decisions, context and journals. Codex sh
 
 ## Install
 
-Use the Codex CLI on macOS or Linux with Bash, curl, tar, install and either sha256sum or shasum. Tested with Codex CLI 0.177.4. This checkout needs Go for the first build. Run these commands from the repository root.
+Run these commands in a terminal on macOS or Linux. Skip the first command if you already added the Demarkus marketplace for Knowledge.
 
 ```bash
-bash scripts/build-codex-helper.sh
-codex plugin marketplace add "$PWD"
-bash plugins/codex-memory/scripts/install.sh
+codex plugin marketplace add latebit-io/demarkus
+codex plugin add demarkus-memory@demarkus
 ```
 
-The installer downloads the shared helper and provisions local memory before enabling the plugin. This keeps downloads outside the MCP startup timeout. If setup fails, fix the reported error and rerun the installer. Start Codex, open `/hooks`, review and trust the Demarkus hooks, then start a new session. Run `$demarkus-memory:soul-status` to verify setup.
+Open `/hooks` in Codex and review the Demarkus hooks. Once you trust them, start a new thread and run `$demarkus-memory:soul-status` to check the connection.
 
-The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. A hook runs this build when the shared helper is missing, predates Codex, or cannot confirm that hook and this build can. The bundled `demarkus-memory` MCP server runs the shared helper with `mcp-serve`. It reads credentials from the Demarkus configuration.
+The first launch downloads the helper, verifies its checksum and sets up local memory. It can take a few minutes. Codex uses Git for the marketplace. Setup uses Bash, curl, tar, install and either sha256sum or shasum. If setup fails, check the startup error, fix the cause and restart Codex to retry.
 
-For a manual installation, back up `~/.codex/config.toml` first. Remove the old Demarkus hooks, their trust records and the duplicate server. Preserve unrelated settings even inside the old installer markers.
+If you previously configured Demarkus by hand, back up `~/.codex/config.toml` before removing duplicate Demarkus hooks, trust records and server entries. Keep unrelated settings.
 
 ## Use
 
@@ -42,4 +41,15 @@ A session's first tool call is refused once when the soul has not been read yet;
 
 The helper reads completed Codex events directly from the transcript for untrusted-read checks and the journal reminder. A missing transcript limits these checks. Edits made solely through shell commands may not trigger a reminder. The Stop hook can request one follow-up per session.
 
-After updating the checkout, rebuild the helper, rerun `bash plugins/codex-memory/scripts/install.sh`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/). Run `bash scripts/test-codex-plugins.sh` from the repository root to test both plugins. The test uses jq.
+## Update
+
+```bash
+codex plugin marketplace upgrade demarkus
+codex plugin add demarkus-memory@demarkus
+```
+
+If you registered a local checkout, pull its latest changes in place of the marketplace upgrade. Review changed hooks in `/hooks` and start a new thread.
+
+## Development
+
+To test a checkout, run `codex plugin marketplace add "$PWD"` from its root in a separate Codex profile. For unreleased hook support, `bash scripts/build-codex-helper.sh` builds a Go fallback at `~/.demarkus/bin/demarkus-plugin-codex`. Run `bash scripts/test-codex-plugins.sh` to test both plugins with Go and jq. Edit prompts in [prompt-source](../prompt-source/).

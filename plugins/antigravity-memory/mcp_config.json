@@ -2,7 +2,7 @@
   "mcpServers": {
     "demarkus-memory": {
       "command": "bash",
-      "args": ["${PLUGIN_ROOT}/scripts/mcp-launch.sh", "mcp-serve"]
+      "args": ["${PLUGIN_ROOT}/hooks/run.sh", "antigravity", "memory", "mcp-serve"]
     }
   }
 }

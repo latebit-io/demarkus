@@ -13,7 +13,7 @@ Join an organizational [demarkus](https://github.com/latebit-io/demarkus) **know
 ## Requirements
 
 - pi 0.99 or later, whose built-in MCP support provides the HTTP and OAuth transport. On an older pi, install [`pi-mcp-adapter`](https://www.npmjs.com/package/pi-mcp-adapter) first (`pi install npm:pi-mcp-adapter`). Where the adapter is installed, on any version, the plugin leaves the connection to it. A server of the same name in pi's own `mcp.json` overrides the plugin's; when it points somewhere else, the plugin warns and registers nothing under that name.
-- `bash`, `curl`, `node` on PATH (used by `scripts/bootstrap.sh`).
+- Bash, curl, tar, install and either sha256sum or shasum for the first helper download.
 
 ## Install
 
@@ -40,21 +40,24 @@ The system connects on your next prompt; sign in with `/mcp login <slug>`. With 
 
 ## Architecture
 
-Pi adapter CI typechecks this adapter; the built-in MCP wiring (`src/native.ts`, identical to pi-memory's) is tested in pi-memory. Generated prompt artifacts and shared helper behavior are checked separately.
+Knowledge checks the helper on session start and leaves broker sign-in to pi. It runs without a local memory server.
 
-- `src/*.ts`: the Pi adapter that maps events and MCP registration onto the shared helper's gate, nudge, and guidance decisions.
-- `scripts/bootstrap.sh`: installs the shared helper, which validates the broker URL, writes the registry and registers the broker as an HTTP/OAuth MCP server.
-- `commands/*.md`, `context/`, and `skills/`: generated distribution artifacts. Edit the monorepo's `plugins/prompt-source/`, then run `cd tools && go run ./plugin-prompts write`.
+- `scripts/bootstrap.sh` installs the shared helper and verifies its checksum.
+- `src/plugin.ts` maps pi events and commands. `src/native.ts` handles built-in MCP registration.
+- `src/runtime.ts` sends requests to `demarkus-plugin` for guidance, reminders, write decisions and activity checks. A resumed branch replays structured calls without sending tool results.
+- Edit commands, skills and guidance in the monorepo’s `plugins/prompt-source/`. Run `go -C tools run ./plugin-prompts write` to refresh them.
+
+Run `npm run typecheck` and `npm test` in this package to check the adapter.
 
 ### Behavior mapping (Claude Code → pi)
 
 | Claude Code hook | pi |
 |---|---|
-| `SessionStart` (guidance / one-time join hint) | `before_agent_start`, first turn |
+| `SessionStart` (guidance / one-time join hint) | `session_start` loads guidance, `before_agent_start` delivers it once |
 | `UserPromptSubmit` recall-nudge | `before_agent_start`, on matching `event.prompt` |
 | `PreToolUse` publish gate | `tool_call` returning `{ block, reason }` |
 | publish gate `warn` (PostToolUse) | `tool_call` allows + injects a reminder message |
-| `claude mcp add --transport http` | `mcp-config.mjs add-http` → `{url, auth: "oauth"}` |
+| `claude mcp add --transport http` | `/knowledge-join` records an OAuth MCP endpoint through the helper |
 
 ## Syncing changes back to the standalone repo
 

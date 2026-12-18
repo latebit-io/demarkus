@@ -2,11 +2,11 @@
   "version": 1,
   "hooks": {
     "sessionStart": [
-      { "command": "./hooks/session-start.sh", "timeout": 600 }
+      { "command": "./hooks/run.sh cursor knowledge session-start", "timeout": 600 }
     ],
     "beforeMCPExecution": [
-      { "command": "./hooks/gate.sh", "matcher": "mark_publish|mark_append|mark_archive|mark_curate|mark_promote|mark_graph_publish", "timeout": 20, "failClosed": true },
-      { "command": "./hooks/consult.sh", "timeout": 20 }
+      { "command": "./hooks/run.sh cursor knowledge gate-pre", "matcher": "(^|[_:])mark_(publish|append|archive|curate|promote|graph_publish)$", "timeout": 26, "failClosed": true },
+      { "command": "./hooks/run.sh cursor knowledge consult-first", "timeout": 20 }
     ]
   }
 }

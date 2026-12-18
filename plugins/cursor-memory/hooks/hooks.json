@@ -2,27 +2,27 @@
   "version": 1,
   "hooks": {
     "sessionStart": [
-      { "command": "./hooks/session-start.sh", "timeout": 900 }
+      { "command": "./hooks/run.sh cursor memory session-start", "timeout": 900 }
     ],
     "sessionEnd": [
-      { "command": "./hooks/mark-activity.sh", "timeout": 10 }
+      { "command": "./hooks/run.sh cursor memory activity", "timeout": 10 }
     ],
     "beforeMCPExecution": [
-      { "command": "./hooks/gate.sh", "matcher": "mark_publish|mark_append|mark_archive|mark_curate|mark_promote|mark_graph_publish", "timeout": 20, "failClosed": true },
-      { "command": "./hooks/promote-nudge.sh", "matcher": "mark_publish", "timeout": 20 },
-      { "command": "./hooks/recall.sh", "matcher": "mark_lookup|mark_fetch|mark_explore|mark_discover", "timeout": 20 }
+      { "command": "./hooks/run.sh cursor memory gate-pre", "matcher": "(^|[_:])mark_(publish|append|archive|curate|promote|graph_publish)$", "timeout": 26, "failClosed": true },
+      { "command": "./hooks/run.sh cursor memory promote", "matcher": "mark_publish", "timeout": 20 },
+      { "command": "./hooks/run.sh cursor memory recall-first", "matcher": "mark_lookup|mark_fetch|mark_explore|mark_discover", "timeout": 20 }
     ],
     "preToolUse": [
-      { "command": "./hooks/recall.sh", "timeout": 20 }
+      { "command": "./hooks/run.sh cursor memory recall-first", "timeout": 20 }
     ],
     "afterMCPExecution": [
-      { "command": "./hooks/mark-activity.sh", "matcher": "mark_publish|mark_append", "timeout": 10 }
+      { "command": "./hooks/run.sh cursor memory activity", "matcher": "mark_publish|mark_append", "timeout": 10 }
     ],
     "afterFileEdit": [
-      { "command": "./hooks/mark-activity.sh", "timeout": 10 }
+      { "command": "./hooks/run.sh cursor memory activity", "timeout": 10 }
     ],
     "stop": [
-      { "command": "./hooks/stop-nudge.sh", "timeout": 20, "loop_limit": 1 }
+      { "command": "./hooks/run.sh cursor memory activity", "timeout": 20, "loop_limit": 1 }
     ]
   }
 }

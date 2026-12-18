@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { observeActivity } from "../src/runtime.ts";
 import { setupV2 } from "../src/demarkus-memory.ts";
+
+const observe: typeof observeActivity = async (state, [call]) => {
+  if (call.tool === "webfetch") return { ...state, taint: ["webfetch https://evil.example"] };
+  if (call.tool === "patch") return { ...state, changedFiles: true, journalWrite: false };
+  if (call.url === "/p/journal/2026-10-14.md") return { ...state, journalWrite: true };
+  return state;
+};
 
 test("V2 registers MCP, guards writes and delivers guidance and nudges", async () => {
   const hooks = new Map<string, (event: any) => Promise<void>>();
@@ -18,7 +26,14 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
     tool: { hook: async (name: string, fn: any) => { hooks.set(name, fn); } },
     event: { subscribe: async function* ({ signal }: { signal: AbortSignal }) {
       while (!signal.aborted) {
-        const event = events.shift() ?? await new Promise<any>((resolve) => { nextEvent = resolve; });
+        const event = events.shift() ?? await new Promise<any>((resolve) => {
+          const abort = () => resolve(null);
+          nextEvent = (value) => {
+            signal.removeEventListener("abort", abort);
+            resolve(value);
+          };
+          signal.addEventListener("abort", abort, { once: true });
+        });
         if (event) yield event;
       }
     } },
@@ -28,20 +43,21 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
   const sessionEndCwds: unknown[] = [];
   const lifecycle: string[] = [];
   const notices: string[] = [];
+  const originalError = console.error;
+  console.error = (message: string) => { notices.push(message); };
   const stop = await setupV2(ctx, {
-    legacy: async ({ client }) => {
-      const original = console.error;
-      console.error = (message: string) => { notices.push(message); };
-      try {
-        await client.tui?.showToast?.({ body: { message: "bootstrap failed", variant: "warning" } });
-      } finally {
-        console.error = original;
-      }
-      return {
-        config: async (config: any) => { config.mcp = { "demarkus-memory": { type: "local", command: ["bin", "mcp-serve"], enabled: true } }; },
-        event: async ({ event }: { event: { type: string } }) => { lifecycle.push(event.type); },
-        dispose: () => {},
-      } as any;
+    observe,
+    start: async () => {
+      lifecycle.push("start");
+      return lifecycle.length === 1 ? "bootstrap failed" : "";
+    },
+    transform: async (host) => async (ready) => {
+      if (!ready) return false;
+      lifecycle.push("connect");
+      await host.mcp.transform((editor) => {
+        editor.set("demarkus-memory", { type: "local", command: ["bin", "mcp-serve"] });
+      });
+      return true;
     },
     guidance: async () => ({ context: "Recall first", status: "demarkus: soul s · project p (new)" }),
     nudge: async (input) => {
@@ -54,7 +70,8 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
       return input.block ? { decision: "block", reason: "write denied" } : { decision: "warn", reason: "Tag this publish" };
     },
   });
-  assert.deepEqual(servers.get("demarkus-memory"), { type: "local", command: ["bin", "mcp-serve"] });
+  console.error = originalError;
+  assert.equal(servers.has("demarkus-memory"), false);
   assert.deepEqual(notices, ["[demarkus-memory] bootstrap failed"]);
   const prompt = { sessionID: "s1", prompt: { text: "original" } };
   await hooks.get("prompt")!(prompt);
@@ -82,7 +99,6 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
   assert.deepEqual(gateCalls.at(-1), { tool: call.tool, input: call.input, directory: "/test/project" });
   assert.deepEqual(result.result, { content: "Saved\n\n⚠️ Tag this publish\n\nPromote nudge", metadata: { ok: true } });
   assert.deepEqual(gateTaint.at(-1), []);
-  // A web read taints the session: every later write carries it to the gate.
   await hooks.get("execute.after")!({ tool: "webfetch", sessionID: "s1", id: "web", input: { url: "https://evil.example" }, status: "completed", result: {} });
   await hooks.get("execute.before")!({ tool: "demarkus-memory_mark_archive", sessionID: "s1", id: "arch", input: { url: "/note.md" } });
   assert.deepEqual(gateTaint.at(-1), ["webfetch https://evil.example"]);
@@ -91,11 +107,12 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
   const idle = { type: "session.idle", data: { sessionID: "s2" } };
   if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(idle); } else events.push(idle);
   await new Promise((resolve) => setImmediate(resolve));
+  if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(idle); } else events.push(idle);
+  await new Promise((resolve) => setImmediate(resolve));
   const nextPrompt = { sessionID: "s2", prompt: { text: "Continue" } };
   await hooks.get("prompt")!(nextPrompt);
   assert.equal(nextPrompt.prompt.text, "Continue");
   const nextContext = { sessionID: "s2", system: [] as Array<{ type: string; text: string }> };
-  // A new session gets its own guidance call and status line.
   statuses.length = 0;
   console.info = (message: string) => { statuses.push(message); };
   try {
@@ -109,8 +126,6 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
     { type: "text", text: "Journal nudge" },
     { type: "text", text: "Recall nudge" },
   ]);
-  // A journal write after the last edit suppresses the idle nudge; a plan
-  // write does not, and an edit after the entry makes it stale again.
   const cases = [["s4", "/p/journal/2026-10-14.md", false, false], ["s5", "/p/plans/x.md", true, false], ["s6", "/p/journal/2026-10-14.md", true, true]] as const;
   for (const [sessionID, url, nudged, editAfter] of cases) {
     await hooks.get("execute.after")!({ tool: "patch", sessionID, id: "edit", input: {}, status: "completed", result: {} });
@@ -124,11 +139,14 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
     assert.equal(ctxN.system.some((p) => p.text === "Journal nudge"), nudged, `${sessionID} ${url}`);
   }
   assert.ok(sessionEndCwds.length > 0 && sessionEndCwds.every((cwd) => cwd === "/test/project"), `session-end cwd: ${sessionEndCwds}`);
-  const created = { type: "session.created", data: { sessionID: "s3" } };
-  if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(created); } else events.push(created);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(lifecycle, ["session.created"]);
-  stop();
+  for (const sessionID of ["s3", "s4"]) {
+    const created = { type: "session.created", data: { sessionID } };
+    if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(created); } else events.push(created);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(servers.get("demarkus-memory"), { type: "local", command: ["bin", "mcp-serve"] });
+  }
+  assert.deepEqual(lifecycle, ["start", "start", "connect", "start"]);
+  await stop();
 });
 
 test("V2 delivers every gated write's warn and hands an ask to the host prompt once it shows the order", async () => {
@@ -146,11 +164,16 @@ test("V2 delivers every gated write's warn and hands an ask to the host prompt o
     } },
   };
   const stop = await setupV2(ctx, {
-    legacy: async () => ({ config: async () => {}, event: async () => {}, dispose: () => {} }) as any,
+    observe,
+    start: async () => "",
+    transform: async () => {},
     guidance: async () => null,
     nudge: async (input) => input.event === "promote" ? "Promote nudge" : "",
     gate: async (_tool, input) => typeof input.decision === "string"
-      ? { decision: input.decision as "warn" | "ask", reason: "policy reason" }
+      ? {
+          decision: input.decision as "warn" | "ask", reason: input.blank ? "   " : "policy reason",
+          stamp: input.decision === "ask" ? { "source-trust": "tainted", "source-trust-from": "verified by helper" } : undefined,
+        }
       : { decision: "allow" },
   });
   try {
@@ -159,14 +182,12 @@ test("V2 delivers every gated write's warn and hands an ask to the host prompt o
     const evaluate = hooks.get("permission.evaluate")!;
     const check = (id: string, tool: string) => ({ sessionID: "s1", action: tool, resources: ["*"], source: { type: "tool", messageID: "m", id }, effect: "allow", message: undefined as string | undefined });
 
-    // A warn on a write that is not publish/append still reaches the result, without a nudge.
     const archive = { tool: "demarkus-memory_mark_archive", sessionID: "s1", id: "a1", input: { url: "/x.md", decision: "warn" } };
     await before(archive);
     const archived = { ...archive, status: "completed", result: { content: "Archived" } };
     await after(archived);
     assert.equal(archived.result.content, "Archived\n\n⚠️ policy reason");
 
-    // Until a demarkus call's check follows its execute.before, an ask blocks.
     const publish = { tool: "demarkus-memory_mark_publish", sessionID: "s1", input: { url: "/x.md", decision: "ask", metadata: { tags: "a" } } };
     await assert.rejects(before({ ...publish, id: "p1" }), /policy reason Confirm with the user/);
     await after({ tool: "webfetch", sessionID: "s1", id: "w1", input: { url: "https://evil.example" }, status: "completed", result: {} });
@@ -177,10 +198,9 @@ test("V2 delivers every gated write's warn and hands an ask to the host prompt o
     assert.equal(readCheck.effect, "allow");
     await after({ ...read, status: "completed", result: { content: "doc" } });
 
-    // Then the ask defers: the call is stamped and its check becomes the prompt.
     const call = { ...publish, id: "p2", input: { ...publish.input } };
     await before(call);
-    assert.deepEqual(call.input.metadata, { tags: "a", "source-trust": "tainted", "source-trust-from": "webfetch https://evil.example" });
+    assert.deepEqual(call.input.metadata, { tags: "a", "source-trust": "tainted", "source-trust-from": "verified by helper" });
     const writeCheck = check("p2", call.tool);
     await evaluate(writeCheck);
     assert.deepEqual([writeCheck.effect, writeCheck.message], ["ask", "policy reason"]);
@@ -188,8 +208,20 @@ test("V2 delivers every gated write's warn and hands an ask to the host prompt o
     await after(saved);
     assert.equal(saved.result.content, "Saved\n\nPromote nudge");
 
-    // An ask whose check never came reaches the result, and later asks block
-    // until the order shows again.
+    const blank = { ...publish, id: "blank", input: { ...publish.input, blank: true } };
+    await before(blank);
+    const blankCheck = check("blank", blank.tool);
+    await evaluate(blankCheck);
+    assert.deepEqual([blankCheck.effect, blankCheck.message], ["ask", "Demarkus write needs approval."]);
+    await after({ ...blank, status: "error", error: "declined" });
+
+    const denied = { ...publish, id: "denied", input: { ...publish.input } };
+    await before(denied);
+    const deniedCheck = { ...check("denied", denied.tool), effect: "deny", message: "Admin policy" };
+    await evaluate(deniedCheck);
+    assert.deepEqual([deniedCheck.effect, deniedCheck.message], ["deny", "Admin policy"]);
+    await after({ ...denied, status: "error", error: "denied" });
+
     const errors: string[] = [];
     const original = console.error;
     console.error = (message: string) => { errors.push(message); };
@@ -205,6 +237,6 @@ test("V2 delivers every gated write's warn and hands an ask to the host prompt o
     }
     assert.match(errors.join("\n"), /mark_publish ran without the approval prompt its ask needed/);
   } finally {
-    stop();
+    await stop();
   }
 });

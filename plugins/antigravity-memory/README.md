@@ -4,7 +4,7 @@ Local, versioned project memory for the [Antigravity](https://antigravity.google
 
 ## What it does
 
-- **Zero-config provisioning.** The bundled `mcp_config.json` starts `scripts/mcp-launch.sh`, which installs the pinned demarkus binaries, generates a `0600` capability token, spawns a managed local `demarkus-server`, then runs `demarkus-plugin mcp-serve`. Antigravity names the server `demarkus-memory_demarkus-memory`.
+- **Zero-config provisioning.** The bundled `mcp_config.json` calls `hooks/run.sh` to install the helper. `demarkus-plugin launch` installs the pinned binaries, generates a private capability token, starts a managed `demarkus-server` and serves MCP. Antigravity names the server `demarkus-memory_demarkus-memory`.
 - **Standing guidance.** "Recall first, record as you go" guidance is injected into every conversation at `SessionStart`.
 - **Publish tag-gate.** A tagless `mark_publish` is invisible to `mark_lookup` forever; the gate makes that loud at write time (`warn` by default, `block` and `ask` available).
 - **Destination gate.** When a repo is bound to a specific soul, a write aimed at a different soul is denied (default `block`).
@@ -25,7 +25,7 @@ git clone https://github.com/latebit-io/demarkus
 agy plugin install "$PWD/demarkus/plugins/antigravity-memory"
 ```
 
-The install copies the plugin to `~/.gemini/config/plugins/demarkus-memory`. The first conversation provisions the memory. Use `/soul-status` to diagnose and `/soul-init` to reconfigure (adopt an existing server, switch modes).
+The install copies the plugin to `~/.gemini/config/plugins/demarkus-memory`. Start a new conversation and run `/soul-status` to check the connection. Use `/soul-init` to adopt an existing server or switch modes.
 
 ### Update
 
@@ -33,7 +33,7 @@ The install copies the plugin to `~/.gemini/config/plugins/demarkus-memory`. The
 
 ## Architecture
 
-- `hooks.json` and `hooks/*.sh`: zero-logic bash shims. Each pipes Antigravity's hook payload to `~/.demarkus/bin/demarkus-plugin` with `--format antigravity` (`antigravity-pre` and `antigravity-post` for the gate) and prints the binary's JSON, or `{}` when it has nothing to say. They pass when the binary is absent; a gate that crashes or hangs denies the call. `hooks/test.sh` is their contract test (a fake binary records the calls).
+- `hooks.json` routes Antigravity events through `hooks/run.sh` to `demarkus-plugin`. The [hook tests](../../scripts/test-hook-commands.sh) exercise both plugins.
 - `scripts/bootstrap.sh`: installs the pinned `demarkus-plugin` binary; byte-identical across every plugin.
 - `mcp_config.json`: the local soul's server. Joined souls and knowledge systems are registered with `agy mcp add`, which writes `~/.gemini/config/mcp_config.json`.
 - `skills/` and `context/`: generated distribution artifacts. Edit the monorepo's `plugins/prompt-source/`, then run `cd tools && go run ./plugin-prompts write`.

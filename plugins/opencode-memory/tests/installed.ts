@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const entry = pathToFileURL(process.env.DEMARKUS_TEST_PLUGIN!);
 const exported = await import(entry.href);
+const { setupV2 } = await import(new URL("./src/demarkus-memory.ts", entry).href);
 const plugin = exported.default;
 const home = homedir();
 const bin = join(home, ".demarkus", "bin");
@@ -28,7 +29,8 @@ let text = "";
 process.stdin.on("data", chunk => { text += chunk; });
 process.stdin.on("end", () => {
   const input = JSON.parse(text);
-  if (command === "gate") console.log(JSON.stringify({decision: input.input?.decision || "block", reason: "policy gate"}));
+  if (command === "activity") { console.log(JSON.stringify({changedFiles: false, journalWrite: false, taint: []})); return; }
+  if (command === "gate" && process.argv[3] === "--strict") console.log(JSON.stringify({decision: input.input?.decision || "block", reason: "policy gate"}));
   else if (command === "nudge") console.log("{}");
   else process.exit(1);
 });
@@ -66,11 +68,16 @@ test("package entrypoint registers generated commands, skill, MCP and policy hoo
   assert.deepEqual(Object.keys(exported), ["default"]);
   assert.equal(plugin.id, "demarkus-memory");
   const h = harness("/packed-memory");
+  const souls = join(home, ".demarkus", "souls");
+  writeFileSync(souls, "work\thttps://work.test\n");
+  t.after(() => rmSync(souls));
   const stop = await plugin.setup(h.ctx);
   t.after(stop);
-  const deadline = Date.now() + 5_000;
-  while (!readFileSync(calls, "utf8").includes('["provision"]') && Date.now() < deadline) await delay(10);
-  assert.match(readFileSync(calls, "utf8"), /\["provision"\]/, "bundled bootstrap reaches provisioning");
+  assert.deepEqual(h.servers.get("work"), { type: "remote", url: "https://work.test/mcp" });
+  assert.equal(h.servers.has("demarkus-memory"), false);
+  const deadline = Date.now() + 5000;
+  while (!h.servers.has("demarkus-memory") && Date.now() < deadline) await delay(10);
+  assert.match(readFileSync(calls, "utf8"), /\["provision"\]/, "V2 connects after provisioning");
   assert.deepEqual(h.servers.get("demarkus-memory"), { type: "local", command: [join(bin, "demarkus-plugin"), "mcp-serve"] });
   assert.equal(h.commands.has("soul-status"), false, "preserve user commands");
   const mention = { start: 0, end: 3, text: "arg" };
@@ -94,8 +101,11 @@ test("package entrypoint registers generated commands, skill, MCP and policy hoo
 });
 
 test("V1 adapter delivers every gated write's warn and blocks an ask", async (t) => {
+  writeFileSync(calls, "");
   const legacy = await plugin.server({ client: {}, directory: "/v1-memory" });
   t.after(() => legacy.dispose());
+  await legacy.config({});
+  assert.match(readFileSync(calls, "utf8"), /\["provision"\]/, "V1 connects after provisioning");
   const call = { tool: "demarkus-memory_mark_archive", sessionID: "s1", callID: "c1", args: { url: "/x.md" } };
   await legacy["tool.execute.before"](call, { args: { url: "/x.md", decision: "warn" } });
   const output = { output: "Archived" };
@@ -130,6 +140,59 @@ test("package detects old script installs without deleting user files", async ()
   } finally {
     rmSync(file);
   }
+});
+
+test("a disposed plugin cannot register local MCP after setup finishes", async () => {
+  const h = harness("/stopped-memory");
+  let finish!: (warning: string) => void;
+  const pending = new Promise<string>((resolve) => { finish = resolve; });
+  const stop = await setupV2(h.ctx, { start: () => pending });
+  await stop();
+  finish("");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.servers.size, 0);
+});
+
+test("V1 disposal interrupts config before commands or servers are added", async () => {
+  const warnings: unknown[] = [];
+  const client = { tui: { showToast: async (message: unknown) => { warnings.push(message); } } };
+  const legacy = await plugin.server({ client, directory: "/closing-v1" });
+  const config = {};
+  const pending = legacy.config(config);
+  legacy.dispose();
+  await pending;
+  await legacy.config(config);
+  assert.deepEqual(config, {});
+  assert.deepEqual(warnings, []);
+});
+
+test("late MCP callbacks cannot publish servers after disposal", async () => {
+  const h = harness("/closing-v2");
+  const transform = h.ctx.mcp.transform;
+  let register!: (edit: any) => void;
+  const registration = new Promise<any>((resolve) => { register = resolve; });
+  h.ctx.mcp.transform = async (edit) => { register(edit); };
+  const stop = await setupV2(h.ctx, { start: async () => "" });
+  const edit = await registration;
+  await stop();
+  await transform(edit);
+  assert.equal(h.servers.size, 0);
+});
+
+test("local setup failure leaves usable joined souls connected", async (t) => {
+  const h = harness("/remote-memory");
+  const souls = join(home, ".demarkus", "souls");
+  const mcp = join(bin, "demarkus-mcp");
+  writeFileSync(souls, "broker\thttps://gateway.test\nteam\tteam.example:6309\n");
+  writeFileSync(mcp, "", { mode: 0o755 });
+  t.after(() => { rmSync(souls); rmSync(mcp); });
+  const notices = t.mock.method(console, "error", () => {});
+  const stop = await setupV2(h.ctx, { start: async () => "local setup failed" });
+  t.after(stop);
+  assert.equal(notices.mock.callCount(), 1);
+  assert.equal(h.servers.has("demarkus-memory"), false);
+  assert.deepEqual(h.servers.get("broker"), { type: "remote", url: "https://gateway.test/mcp" });
+  assert.deepEqual(h.servers.get("team"), { type: "local", command: [join(bin, "demarkus-plugin"), "mcp-serve", "--memory", "team"] });
 });
 
 test("partial setup failure releases memory gate ownership", async () => {

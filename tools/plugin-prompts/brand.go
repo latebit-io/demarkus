@@ -373,7 +373,6 @@ func brandArtifacts(root string, b *brand, base, t *target) ([]artifact, error) 
 // readMatcher is every memory read and write, resources included.
 const readMatcher = "mcp__.*__mark_.*|ListMcpResourcesTool|ReadMcpResourceTool"
 
-// consentHook is the PreToolUse entry running hooks/consent-pre.sh.
 type consentHook struct {
 	Matcher string `json:"matcher"`
 	Hooks   []struct {
@@ -383,7 +382,6 @@ type consentHook struct {
 	} `json:"hooks"`
 }
 
-// addConsentHook adds the consent check and the dialog-answer hook.
 func addConsentHook(raw []byte, surface string) ([]byte, error) {
 	var doc struct {
 		Hooks struct {
@@ -401,12 +399,12 @@ func addConsentHook(raw []byte, surface string) ([]byte, error) {
 	if surface == "memory" {
 		matcher = readMatcher
 	}
-	for _, h := range []struct{ event, matcher, script string }{
-		{"PreToolUse", matcher, "consent-pre.sh"},
-		{"PostToolUse", "AskUserQuestion", "consent-post.sh"},
-		{"Stop", "", "consent-stop.sh"},
+	for _, h := range []struct{ event, matcher, action string }{
+		{"PreToolUse", matcher, "consent-pre"},
+		{"PostToolUse", "AskUserQuestion", "consent"},
+		{"Stop", "", "consent-stop"},
 	} {
-		entry, err := hookEntry(h.matcher, h.script)
+		entry, err := hookEntry(h.matcher, surface, h.action)
 		if err != nil {
 			return nil, err
 		}
@@ -429,8 +427,7 @@ func addConsentHook(raw []byte, surface string) ([]byte, error) {
 // hooksOpen opens a Claude manifest's hook events.
 const hooksOpen = `"hooks": {`
 
-// hookEntry is a hook list entry running hooks/script.
-func hookEntry(matcher, script string) (string, error) {
+func hookEntry(matcher, surface, action string) (string, error) {
 	m := ""
 	if matcher != "" {
 		quoted, err := json.Marshal(matcher)
@@ -445,8 +442,8 @@ func hookEntry(matcher, script string) (string, error) {
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/` + script + `",
-            "timeout": 20
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude ` + surface + " " + action + `",
+            "timeout": 26
           }
         ]
       }`, nil
@@ -458,7 +455,6 @@ var cursorHooksFile = filepath.Join("hooks", "hooks.json")
 // cursorReadMatcher is every memory tool, reads included.
 const cursorReadMatcher = "mark_"
 
-// addCursorConsentHooks adds the prompt question and the call check.
 func addCursorConsentHooks(out []artifact, path, surface string) error {
 	i := slices.IndexFunc(out, func(a artifact) bool { return a.Path == path })
 	if i < 0 {
@@ -488,10 +484,10 @@ func addCursorConsentHooks(out []artifact, path, surface string) error {
 	}
 	for _, h := range []struct{ open, entry string }{
 		{`"beforeMCPExecution": [`, `
-      { "command": "./hooks/consent.sh", "matcher": ` + string(quoted) + `, "timeout": 20, "failClosed": true },`},
+      { "command": "./hooks/run.sh cursor ` + surface + ` consent-pre", "matcher": ` + string(quoted) + `, "timeout": 26, "failClosed": true },`},
 		{`"hooks": {`, `
     "beforeSubmitPrompt": [
-      { "command": "./hooks/consent-prompt.sh", "timeout": 20 }
+      { "command": "./hooks/run.sh cursor ` + surface + ` consent-prompt", "timeout": 20 }
     ],`},
 	} {
 		if strings.Count(text, h.open) != 1 {

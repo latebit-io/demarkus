@@ -1,6 +1,6 @@
 {
   "name": "demarkus-memory",
-  "version": "0.13.296",
+  "version": "0.13.297",
   "description": "Local, versioned memory for Claude via demarkus. Zero-config install: spawns a local demarkus-server, auto-generates a token, wires MCP tools for fetch/publish/append/graph/lookup, injects standing guidance so sessions self-document to your soul, and enforces a publish tag-gate so documents stay findable via lookup.",
   "author": {
     "name": "latebit",
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-start.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude memory session-start",
             "timeout": 900
           }
         ]
@@ -22,12 +22,12 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)",
+        "matcher": "^mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)$",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/gate-pre.sh",
-            "timeout": 20
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude memory gate-pre",
+            "timeout": 26
           }
         ]
       },
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/recall-pre.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude memory recall-first",
             "timeout": 20
           }
         ]
@@ -44,11 +44,11 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)",
+        "matcher": "^mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)$",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/gate-post.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude memory gate-post",
             "timeout": 20
           }
         ]
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/promote-nudge.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude memory promote",
             "timeout": 10
           }
         ]
@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-journal-nudge.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude memory session-end",
             "timeout": 10
           }
         ]
@@ -80,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/recall-nudge.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude memory recall",
             "timeout": 10
           }
         ]

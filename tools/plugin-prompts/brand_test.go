@@ -122,7 +122,7 @@ func TestRenderAllBrandsCursorBase(t *testing.T) {
 			t.Fatalf("brand.json lacks the taint level: %s", content)
 		}
 	}
-	for _, want := range []string{".cursor-plugin/plugin.json", "hooks/gate.sh", "scripts/bootstrap.sh", "README.md"} {
+	for _, want := range []string{".cursor-plugin/plugin.json", "hooks/run.sh", "scripts/bootstrap.sh", "README.md"} {
 		if !seen[want] {
 			t.Fatalf("cursor brand lacks %s", want)
 		}

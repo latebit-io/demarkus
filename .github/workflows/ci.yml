@@ -81,6 +81,9 @@ jobs:
               - 'scripts/test-install-update-stack.sh'
               - 'scripts/test-install-uninstall.sh'
             agent_plugins:
+              - '.github/workflows/ci.yml'
+              - '.github/scripts/bump-plugin-pins.sh'
+              - '.github/workflows/plugin-pin-bump.yml'
               - '.claude-plugin/**'
               - 'plugins/prompt-source/**'
               - 'plugins/claude-code/**'
@@ -93,6 +96,8 @@ jobs:
               - 'plugins/cursor-knowledge/**'
               - '.cursor-plugin/**'
               - 'scripts/test-codex-plugins.sh'
+              - 'scripts/test-hook-commands.sh'
+              - 'scripts/test-plugin-*.mjs'
               - 'scripts/build-codex-helper.sh'
               - '.agents/plugins/marketplace.json'
               - 'plugins/codex-memory/**'
@@ -128,14 +133,6 @@ jobs:
         run: bash scripts/check-identical-copies.sh
       - name: No tracked binaries
         run: bash scripts/check-no-binaries.sh
-      - name: Session start hooks report failures
-        run: bash scripts/test-session-start-hooks.sh
-      - name: Hook commands start under a spaced plugin root
-        run: bash scripts/test-hook-commands.sh
-      - name: Consent hooks honour the opt-in
-        run: bash scripts/test-consent-hooks.sh
-      - name: First-call hooks fail open
-        run: bash scripts/test-first-call-hooks.sh
       - name: Commit message cases
         run: bash scripts/test-check-commit-message.sh
       - name: Pull request commit messages
@@ -449,61 +446,24 @@ jobs:
           cd tools
           go test -race ./plugin-prompts ./demarkus-plugin/...
           go run ./plugin-prompts check
-      - name: Install plugin development dependencies
-        # No audit or fund calls in CI, and a short fetch timeout: a hung
-        # registry request otherwise waits npm's 5-minute default per install.
+      - name: Exercise plugin hook manifests
+        run: bash scripts/test-hook-commands.sh
+      - name: Check host decisions and package versions
+        run: node --test scripts/test-plugin-*.mjs
+      - name: Check the Codex plugins
+        run: bash scripts/test-codex-plugins.sh
+      - name: Typecheck and test pi and OpenCode packages
         env:
           NPM_CONFIG_AUDIT: "false"
           NPM_CONFIG_FUND: "false"
           NPM_CONFIG_FETCH_TIMEOUT: "60000"
           NPM_CONFIG_FETCH_RETRIES: "1"
         run: |
-          npm ci --prefix plugins/pi-memory
-          npm ci --prefix plugins/pi-knowledge
-          npm ci --prefix plugins/opencode-memory
-          npm ci --prefix plugins/opencode-knowledge
-      - name: Typecheck adapters
-        run: |
-          npm run typecheck --prefix plugins/pi-memory
-          npm run typecheck --prefix plugins/pi-knowledge
-          npm run typecheck --prefix plugins/opencode-memory
-          npm run typecheck --prefix plugins/opencode-knowledge
-      - name: Test adapters and packed OpenCode packages
-        run: |
-          npm test --prefix plugins/pi-memory
-          npm test --prefix plugins/opencode-memory
-          npm test --prefix plugins/opencode-knowledge
-      - name: Check helper bootstraps
-        run: |
-          bash -n plugins/opencode-memory/scripts/bootstrap.sh
-          bash -n plugins/opencode-knowledge/scripts/bootstrap.sh
-          shellcheck -S warning plugins/opencode-memory/scripts/bootstrap.sh
-          shellcheck -S warning plugins/opencode-knowledge/scripts/bootstrap.sh
-      - name: Check the Cursor plugins
-        run: |
-          jq empty .cursor-plugin/marketplace.json
-          for p in cursor-memory cursor-knowledge; do
-            for f in plugins/$p/hooks/*.sh plugins/$p/scripts/bootstrap.sh; do bash -n "$f"; done
-            shellcheck -S warning plugins/$p/hooks/*.sh plugins/$p/scripts/bootstrap.sh
-            for f in plugins/$p/.cursor-plugin/plugin.json plugins/$p/hooks/hooks.json; do
-              jq empty "$f"
-            done
-            bash plugins/$p/hooks/test.sh
+          for package in plugins/{pi,opencode}-{memory,knowledge}; do
+            npm ci --prefix "$package"
+            npm run typecheck --prefix "$package"
+            npm test --prefix "$package"
           done
-          jq empty plugins/cursor-memory/mcp.json
-      - name: Check the Codex plugins
-        run: bash scripts/test-codex-plugins.sh
-      - name: Check the Antigravity plugins
-        run: |
-          for p in antigravity-memory antigravity-knowledge; do
-            for f in plugins/$p/hooks/*.sh plugins/$p/scripts/*.sh; do bash -n "$f"; done
-            shellcheck -S warning plugins/$p/hooks/*.sh plugins/$p/scripts/*.sh
-            jq empty plugins/$p/plugin.json plugins/$p/hooks.json
-            bash plugins/$p/hooks/test.sh
-          done
-          jq empty plugins/antigravity-memory/mcp_config.json
-      - name: Check the Claude Code memory plugin manifests
-        run: jq empty plugins/claude-code/.claude-plugin/plugin.json plugins/claude-code/.mcp.json
 
   # release.yml stages goreleaser build output by id; a rename on either side
   # would otherwise only surface at release time.

@@ -45,7 +45,7 @@ This plugin runs no local demarkus server. It bootstraps the shared `demarkus-pl
 
 ## Architecture
 
-- `hooks.json` and `hooks/*.sh`: zero-logic bash shims, the same contract as the memory plugin's (`hooks/test.sh` tests them).
+- `hooks.json` routes Antigravity events through `hooks/run.sh` to `demarkus-plugin`. The [hook tests](../../scripts/test-hook-commands.sh) exercise both plugins.
 - `scripts/bootstrap.sh`: installs the pinned `demarkus-plugin` binary; byte-identical across every plugin.
 - No bundled `mcp_config.json`: joined systems are remote HTTP servers registered per machine in `~/.gemini/config/mcp_config.json` by `/knowledge-join`.
 - `skills/` and `context/`: generated distribution artifacts. Edit the monorepo's `plugins/prompt-source/`, then run `cd tools && go run ./plugin-prompts write`.

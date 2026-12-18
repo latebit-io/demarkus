@@ -58,11 +58,9 @@ Use the exact configured target if pinned. Removing the plugin leaves your soul,
 
 ## Architecture
 
-- `index.ts`: package entrypoint; exports only the plugin definition.
-- `src/demarkus-memory.ts`: host adapter. Gate, nudge, guidance and provisioning logic lives in the shared `demarkus-plugin` binary.
-- `src/package.ts`: generated-prompt registration, shared byte-for-byte with the knowledge package and checked by `scripts/check-identical-copies.sh`.
-- `scripts/bootstrap.sh`: pinned binary installer, reused verbatim from the Claude Code plugin (single source of truth for provisioning).
-- `commands/*.md`, `context/`, and `skills/`: generated distribution artifacts from `plugins/prompt-source/`; run `cd tools && go run ./plugin-prompts write` after editing canonical prompts.
+`index.ts` exports the plugin definition. `src/demarkus-memory.ts` wires local memory and joined souls. `src/opencode.ts` registers V1 and V2 events, `src/sessions.ts` tracks active sessions and `src/host-ask.ts` connects approvals to the host.
+
+The installer in `scripts/bootstrap.sh` verifies the helper download. `src/runtime.ts` sends requests to `demarkus-plugin` for setup, guidance, reminders, write decisions and activity checks. The [plugin maintenance guide](../README.md) covers shared files, prompt generation and tests.
 
 Branding remains governed by [the brand generator](../brands/README.md). OpenCode is not a brandable base; package installation does not introduce another prompt source or branding mechanism.
 
@@ -70,7 +68,7 @@ Branding remains governed by [the brand generator](../brands/README.md). OpenCod
 
 | Claude Code hook | OpenCode |
 |---|---|
-| `SessionStart` provisioning | plugin init, fire-and-forget |
+| `SessionStart` provisioning | OpenCode V2 connects available servers immediately. It connects the rest as setup finishes and retries failed setup on the next session. |
 | `SessionStart` guidance | V2 model-only `session.context`; V1 `chat.message` |
 | `UserPromptSubmit` recall-nudge | V2 `session.prompt` observes text, then `session.context` injects privately; V1 `chat.message` |
 | `PreToolUse` publish/dest gate | V2 `tool.hook("execute.before")`; V1 `tool.execute.before` |
