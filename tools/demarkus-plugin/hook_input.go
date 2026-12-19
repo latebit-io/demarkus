@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	hookInputBudget      = 2 * time.Second
-	firstCallInputBudget = 20 * time.Second
+	hookInputBudget       = 2 * time.Second
+	invocationInputBudget = 10 * time.Second
+	firstCallInputBudget  = 20 * time.Second
 )
 
 type hookPipe struct {

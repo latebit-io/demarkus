@@ -99,10 +99,13 @@ func printUsage() {
 
 var sentinelSafeRe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
-// readNudgeInput decodes the payload; empty input is zero.
 func readNudgeInput(h host.Host, r io.Reader) (nudge.Input, error) {
 	var in nudge.Input
-	raw, err := readHook(h, r, hookInputBudget)
+	budget := hookInputBudget
+	if h.Defers {
+		budget = invocationInputBudget
+	}
+	raw, err := readHook(h, r, budget)
 	if err != nil || raw == nil {
 		return in, err
 	}

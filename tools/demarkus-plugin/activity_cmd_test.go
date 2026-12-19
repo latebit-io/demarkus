@@ -141,6 +141,41 @@ func TestCursorSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestCursorStopSurvivesGuardCleanupFailure(t *testing.T) {
+	home := registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
+	t.Setenv(config.BrandFileEnv, "")
+	t.Setenv("TMPDIR", t.TempDir())
+	c := cursorEvent{Event: "afterFileEdit", Conversation: "cleanup", Status: "completed"}
+	path := filepath.Join(os.TempDir(), "chat")
+	if _, err := c.update(path); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".demarkus", "cursor-locks")
+	lock := filepath.Join(dir, c.key())
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	c.Event = "stop"
+	reminder, err := c.update(path)
+	if restoreErr := os.Chmod(dir, 0o700); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if reminder == nil || err != nil && !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("lost reminder: %v, %v", reminder, err)
+	}
+	if _, statErr := os.Stat(lock); statErr == nil && err == nil {
+		t.Error("cleanup failure hidden")
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal(statErr)
+	}
+	if again, err := c.update(path); again != nil || err != nil {
+		t.Fatal("duplicate reminder", again, err)
+	}
+}
+
 func TestCursorEditsDuringStop(t *testing.T) {
 	for _, event := range []string{"afterMCPExecution", "sessionEnd"} {
 		t.Run(event, func(t *testing.T) { cursorDuringStop(t, event) })

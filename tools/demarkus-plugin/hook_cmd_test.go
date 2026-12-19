@@ -8,11 +8,13 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/pending"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
 )
 
@@ -56,6 +58,35 @@ func hookStream(t *testing.T, payload string) (reader, writer *os.File) {
 		t.Fatal(err)
 	}
 	return r, w
+}
+
+func TestDelayedInvocationDeliversPendingWarning(t *testing.T) {
+	registrytest.SetupHome(t)
+	t.Setenv(config.BrandFileEnv, "")
+	if err := pending.Push("slow", host.Note{Text: "queued warning"}); err != nil {
+		t.Fatal(err)
+	}
+	r, w := hookStream(t, `{"conversationId":"slow",`)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		time.Sleep(hookInputBudget + 200*time.Millisecond)
+		if _, err := w.WriteString(`"invocationNum":2}`); err != nil {
+			t.Error(err)
+		}
+	})
+	h := hook{Host: host.Antigravity, surface: "memory", event: "recall"}
+	got := captureStdout(t, func() {
+		if err := h.run(r); err != nil {
+			t.Error(err)
+		}
+	})
+	wg.Wait()
+	if !strings.Contains(got, "queued warning") {
+		t.Fatalf("missing warning: %s", got)
+	}
+	if notes, err := pending.Drain("slow"); err != nil || len(notes) != 0 {
+		t.Fatal("warning left for next invocation", notes, err)
+	}
 }
 
 func TestHookReadDeadline(t *testing.T) {

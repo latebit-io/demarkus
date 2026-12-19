@@ -128,16 +128,15 @@ func (c *cursorEvent) record(root *os.Root, info os.FileInfo) (out any, err erro
 			return os.Remove(root.Name())
 		case "stop":
 			if flags.pending() {
+				if err := setFlag(root, cursorNudged); err != nil {
+					return err
+				}
 				out = reminder
-				return setFlag(root, cursorNudged)
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
+	return out, err
 }
 
 func cursorOwner(info os.FileInfo) bool {
