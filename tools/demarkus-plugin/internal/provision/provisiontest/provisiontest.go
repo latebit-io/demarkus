@@ -1,4 +1,3 @@
-// Package provisiontest provides lifecycle test fixtures.
 package provisiontest
 
 import (

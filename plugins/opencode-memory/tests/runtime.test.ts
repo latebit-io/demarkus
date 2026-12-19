@@ -55,7 +55,9 @@ test("a broken helper cannot forge a verdict or clear untrusted reads", async (t
   writeFileSync(bin, "#!/bin/sh\nexit 1\n");
   const signal = await observeActivity({ changedFiles: true, journalWrite: true, taint: ["remote"] },
     [{ tool: "bash", command: "x".repeat(1024 * 1024) }], bin);
-  assert.deepEqual(signal, { changedFiles: true, journalWrite: false, taint: ["remote", "unverified tool activity"] });
+  assert.deepEqual(signal, { changedFiles: true, journalWrite: true, taint: ["remote", "unverified tool activity"] });
+  const edited = await observeActivity(signal, [{ tool: "patch" }], bin);
+  assert.deepEqual(edited, { ...signal, journalWrite: false });
 });
 
 test("a helper ignoring termination cannot hold a write open", async (t) => {

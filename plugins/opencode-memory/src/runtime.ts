@@ -149,15 +149,13 @@ export async function observeActivity(state: Activity, calls: ObservedCall[], bi
 
 function offlineActivity(state: Activity, calls: ObservedCall[]): Activity {
   const next = { ...state, taint: unverified(state.taint) };
-  for (const { tool, url, route, command } of calls) {
+  for (const { tool, url, route } of calls) {
     const verb = writeVerb(tool);
     if (/^(edit|write|patch|multiedit|notebookedit)$/i.test(tool) || /_(Edit|Write|NotebookEdit)$/.test(tool)) {
       next.changedFiles = true;
       next.journalWrite = false;
     } else if ((verb === "append" || verb === "publish") && (route === "today" || url?.includes("/journal/"))) {
       next.journalWrite = true;
-    } else if (command !== undefined) {
-      next.journalWrite = false;
     }
   }
   return next;

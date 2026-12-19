@@ -1,4 +1,3 @@
-// Package server manages local demarkus-server processes.
 package server
 
 import (

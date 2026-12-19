@@ -134,6 +134,7 @@ test("interrupted activity checks preserve completed edits and journal writes", 
   bin = broken;
   await sessions.after({ sessionID: "s", tool: "org_mark_append", args: { route: "today" } });
   assert.equal(await sessions.get("s").takeJournal(), undefined);
+  await sessions.after({ sessionID: "s", tool: "bash", args: { command: "git status" } });
   bin = helper;
   await sessions.idle("s");
   assert.equal(await sessions.get("s").takeJournal(), undefined);
@@ -143,6 +144,7 @@ test("interrupted activity checks preserve completed edits and journal writes", 
   let state = { changedFiles: false, journalWrite: false, taint: [] };
   for (const call of [
     { tool: "Edit" }, { tool: "mark_publish", url: "/p/journal/today.md" }, { tool: "mark_fetch" },
+    { tool: "bash", command: "git status" },
     { tool: "org_NotebookEdit" }, { tool: "bookmark_publish", url: "/p/journal/test.md" },
     { tool: "mark_append", route: "today" }, { tool: "multiedit" }, { tool: "mark_publish", url: "/p/notes.md" },
   ]) {
