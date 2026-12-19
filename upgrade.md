@@ -25,7 +25,7 @@ update both plugins. Start a new session when you’re done.
 | Codex | Run `codex plugin marketplace upgrade demarkus` or pull your local checkout. Rerun `codex plugin add demarkus-memory@demarkus` for Memory and `codex plugin add demarkus-knowledge@demarkus` for Knowledge. Review changed hooks in `/hooks`. |
 | Cursor | Choose **Refresh** in marketplace settings. Restart Cursor if the connection settings changed. |
 | OpenCode | Run `opencode plugin check` and follow the [package update steps](https://github.com/latebit-io/demarkus/tree/main/plugins/opencode-memory/#update). |
-| Antigravity | Run `git pull` in the repository, then [repeat the plugin install](https://github.com/latebit-io/demarkus/tree/main/plugins/antigravity-memory/#update) on the same folder. |
+| Antigravity | For each plugin you use, rerun the `agy plugin install` command from the [Memory](/install/#antigravity) or [Knowledge](/knowledge/#antigravity) guide. |
 | pi | [Update the package](https://github.com/latebit-io/demarkus/tree/main/plugins/pi-memory/#update) using the same source you installed it from. |
 
 ## Team knowledge bases

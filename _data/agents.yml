@@ -53,13 +53,11 @@
   icon: antigravity
   memory: antigravity-memory
   knowledge: antigravity-knowledge
-  before: In a terminal, download Demarkus and install the plugin with the Antigravity CLI.
-  commands: |-
-    git clone https://github.com/latebit-io/demarkus
-    agy plugin install "$PWD/demarkus/plugins/antigravity-memory"
+  before: Run this command in a terminal with the Antigravity CLI installed.
+  commands: agy plugin install https://github.com/latebit-io/demarkus/tree/main/plugins/antigravity-memory
   after: Start a new conversation in Antigravity and run `/soul-status`.
-  team: agy plugin install "$PWD/demarkus/plugins/antigravity-knowledge"
-  team_steps: Run the command above from the folder that contains the `demarkus` folder. Enter the join command in the Antigravity CLI.
+  team: agy plugin install https://github.com/latebit-io/demarkus/tree/main/plugins/antigravity-knowledge
+  team_steps: Run the command above in a terminal. Start a new conversation in Antigravity and enter the join command below.
   sign_in: Restart Antigravity and sign in when prompted.
 
 - id: pi
