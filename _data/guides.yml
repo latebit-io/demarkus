@@ -3,11 +3,11 @@
   anchor: start
   items:
     - name: Install Demarkus
-      hint: Choose your agent and test memory in two chats.
+      hint: Choose an agent and test memory across sessions.
       path: /install/
       keywords: plugin setup soul-init commands MCP
     - name: Join your team
-      hint: Sign in and search the notes your team has shared.
+      hint: Sign in and search your team’s knowledge base.
       path: /knowledge/#join
       keywords: knowledge-join codex claude code cursor pi antigravity cowork opencode plugin
     - name: Agents and tools
@@ -15,11 +15,11 @@
       path: /ecosystem/
       keywords: mcp connectors supported clients demarkus-tui demarkus-token demarkus-server demarkus-publish demarkus-mcp demarkus-plugin
 - label: Everyday use
-  heading: Work with notes
+  heading: Use Demarkus
   anchor: use
   items:
     - name: Agent memory
-      hint: Save a decision now and recall it in another chat.
+      hint: Record a decision and ask a different agent about it.
       path: /memory/
       keywords: >-
         commands recall debugging Claude Codex demarkus-memory
@@ -27,7 +27,7 @@
         soul-archive soul-status soul-default soul-refresh promote promote-scan
         mark_lookup mark_fetch mark_explore
     - name: Team knowledge
-      hint: Review a note before sharing it with your team.
+      hint: Review a knowledge document before sharing it with your team.
       path: /knowledge/
       keywords: promote policy knowledge-doctor world commands demarkus-knowledge mark_lookup_all soul-refresh
     - name: Knowledge graph
@@ -35,7 +35,7 @@
       path: /graph/
       keywords: backlinks relations mark_lookup mark_graph mark_explore mark_backlinks mark_graph_export mark_graph_publish
     - name: Library
-      hint: Read, search, and edit notes in your browser.
+      hint: Read, search, and edit knowledge documents in your browser.
       path: /library/
       keywords: librarian map canvas LLM
 - label: Installation
@@ -57,7 +57,7 @@
       hint: Install and run Demarkus in WSL2.
       path: /install/windows/
     - name: Docker
-      hint: Keep your notes on the host and run the server in a container.
+      hint: Run the server in a container and keep your data on the host.
       path: /install/docker/
     - name: Kubernetes
       hint: Use Helm to give each team a space and set up sign-in.
@@ -71,20 +71,20 @@
       hint: Compare personal, team, and public setups.
       path: /scenarios/
     - name: Personal wiki
-      hint: Write in your editor and keep a history of each note.
+      hint: Write in your editor and check a document’s history.
       path: /scenarios/personal-wiki/
     - name: Team server
       hint: Work together on a private network.
       path: /scenarios/team/
     - name: Public server
-      hint: Publish a collection of notes on your own domain.
+      hint: Publish a knowledge base on your own domain.
       path: /scenarios/public-hub/
 - label: Maintenance
   heading: Manage your setup
   anchor: manage
   items:
     - name: Security and access
-      hint: Decide who can read or change notes and issue access tokens.
+      hint: Set read and write permissions and issue access tokens.
       path: /security/
       keywords: certificates TLS permissions
     - name: Update or uninstall
@@ -100,15 +100,15 @@
   anchor: reference
   items:
     - name: Writing in Markdown
-      hint: Format notes, link sections, and set metadata.
+      hint: Format a document, link sections, and set metadata.
       path: /reference/markdown/
       keywords: front matter okf
     - name: Terminal shortcuts
-      hint: Navigate notes and open the graph with your keyboard.
+      hint: Browse documents and open the graph with your keyboard.
       path: /reference/tui-keybindings/
       keywords: tui keybindings
     - name: The Mark Protocol
-      hint: See how agents and people read and update the same note.
+      hint: See how people and agents read and update the same document.
       path: /about/
     - name: Full protocol specification
       hint: Read the technical specification on GitHub.

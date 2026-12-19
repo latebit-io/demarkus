@@ -1,18 +1,18 @@
 ---
 layout: guide
 title: Personal wiki
-description: Keep a personal wiki on your computer. Write notes in your editor, follow links in a terminal, and look up previous versions.
+description: Keep a personal wiki on your computer. Write Markdown in your editor, follow links in a terminal, and look up previous versions.
 permalink: /scenarios/personal-wiki/
 anchor: personal-knowledge-base
 heading: Personal
 accent: wiki
 symbol: book
 intro: >-
-  Keep your notes on your computer, with or without an agent. Write in your usual editor, follow links in the terminal, and look back at earlier versions.
+  Keep your knowledge documents on your computer, with or without an agent. Write in your usual editor, follow links in the terminal, and look back at earlier versions.
 ---
 
-If you already use the [memory plugin](/memory/), you have a local
-notebook. Follow these steps to create a separate one.
+The [memory plugin](/memory/) sets up a local server for you. Follow
+these steps if you want to run a separate wiki.
 
 ## Set up
 
@@ -35,7 +35,7 @@ limits access to this computer.
 demarkus-server -root ~/my-wiki -tokens ~/my-wiki/tokens.toml -listen 127.0.0.1 -port 6310
 ```
 
-## Write your first note
+## Write your first knowledge document
 {: #write }
 
 Open a second terminal. Set `DEMARKUS_AUTH` to the token you saved.
@@ -43,17 +43,17 @@ The `--insecure` flag is for this local server’s self-signed certificate.
 
 ```bash
 export DEMARKUS_AUTH='<raw-token>'
-demarkus edit --insecure mark://127.0.0.1:6310/notes.md
+demarkus edit --insecure mark://127.0.0.1:6310/releases.md
 ```
 
-Write a few lines, then save and close the editor. Next, create an index
-that links to the note.
+Describe your release schedule, then save and close the editor. Next,
+create an index that links to your document.
 
 ```bash
 demarkus --insecure -X PUBLISH -expected-version 0 \
   -body "# My Wiki
 
-- [Notes](notes.md)" mark://127.0.0.1:6310/index.md
+- [Release schedule](releases.md)" mark://127.0.0.1:6310/index.md
 ```
 
 Use `demarkus edit` for future changes so the server can record each
@@ -68,10 +68,10 @@ Open the index. Press **Tab** to select the link and **Enter** to follow it.
 demarkus-tui --insecure mark://127.0.0.1:6310/index.md
 ```
 
-Press **q** to return to your shell, then check the note’s history.
+Press **q** to return to your shell, then check the document’s history.
 
 ```bash
-demarkus --insecure -X VERSIONS mark://127.0.0.1:6310/notes.md
+demarkus --insecure -X VERSIONS mark://127.0.0.1:6310/releases.md
 ```
 
 [More keyboard shortcuts](/reference/tui-keybindings/) · [Troubleshooting](/troubleshooting/)

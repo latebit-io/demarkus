@@ -1,21 +1,21 @@
 ---
 layout: guide
 title: Install on Linux
-description: Install the Demarkus server and client on Linux. Set up certificates, run the systemd service, or serve a read-only collection of notes.
+description: Install the Demarkus server and client on Linux. Set up certificates, run the systemd service, or serve a read-only knowledge base.
 permalink: /install/linux/
 anchor: install-on-linux
 heading: Install on
 accent: Linux
 symbol: terminal
 intro: >-
-  Run a server on Linux or use the command-line tools to work with notes. For local agent memory, [install the plugin](/install/#memory-for-your-agent). It sets up the server for you.
+  Run a server on Linux or use the command-line tools to read and write knowledge documents. For local agent memory, [install the plugin](/install/#memory-for-your-agent). It sets up the server for you.
 ---
 
 ## Install the server and client
 {: #quick-install-server--client }
 
 The server listens on all network interfaces by default. Review
-[who can read your notes](/security/#authentication) before adding data.
+[who can read your documents](/security/#authentication) before adding data.
 
 The installer needs permission to write to `/usr/local/bin` and set up a
 systemd service. Run `bash` with `sudo` so those permissions apply to the installer.
@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
 You get the server, token and publishing tools, command-line client,
 terminal browser, and MCP server. [See what each tool does](/ecosystem/#binaries).
 
-Add `--with-library` to let people read notes in a browser. To give teams
+Add `--with-library` to let people read documents in a browser. To give teams
 separate spaces and single sign-on, [set up a knowledge system](/install/stack/).
 
 ## Use a Let’s Encrypt certificate
@@ -68,7 +68,7 @@ You can run this without `sudo`. If the installer can’t write to
 ## Run a read-only server
 {: #read-only-server-maximum-security }
 
-If visitors only need to read your notes, use the read-only installer.
+If visitors only need to read your documents, use the read-only installer.
 For a public site, get the certificate first. This installer copies an
 existing Let’s Encrypt certificate for the domain you specify.
 
@@ -114,7 +114,7 @@ journalctl -u demarkus -f
 sudo demarkus-install update
 ```
 
-You can also run the installer again. It keeps your tokens, certificates, and notes.
+You can also run the installer again. It keeps your tokens, certificates, and documents.
 
 ## Uninstall
 

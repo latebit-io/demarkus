@@ -1,20 +1,20 @@
 ---
 layout: guide
 title: Team server
-description: Share a Demarkus server on your network and give each teammate permission to change the notes they maintain.
+description: Share a Demarkus server on your network and give each teammate permission to edit the documents they maintain.
 permalink: /scenarios/team/
 anchor: team-server
 heading: Team
 accent: server
 symbol: team
 intro: >-
-  On a private network, a team can share one server. Anyone who can reach it can read notes unless you restrict a path. Give each writer a token for the folders they maintain.
+  On a private network, a team can share one server. Anyone who can reach it can read documents unless you restrict a path. Give each writer a token for the folders they maintain.
 ---
 
 For separate team spaces, single sign-on, and shared publishing rules,
 [host a team knowledge base](/install/stack/).
 
-## Organize your notes
+## Organize your team’s knowledge documents
 {: #layout }
 
 Start with the guides and decisions people ask about most often. For
@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
 {: #tokens }
 
 The `publish` permission lets a writer create, update, append to, and
-archive notes. A single `*` matches one part of a path. Use `**` to include
+archive documents. A single `*` matches one part of a path. Use `**` to include
 all folders below it.
 
 These examples grant different permissions. Use a unique label for
@@ -66,7 +66,7 @@ sudo systemctl restart demarkus
 Give each person their own token privately. They’ll need the value
 printed when you created it.
 
-## Work with the notes
+## Edit a runbook and check its history
 {: #use }
 
 [Install the client tools](/install/#binaries) on your computer. Use your
@@ -89,5 +89,5 @@ create a private join URL. In the [memory plugin](/memory/), run
 ## Tips
 
 - Limit each token to the paths its owner needs.
-- Press **d** in the terminal browser to follow links from the current note.
-- Archive outdated notes to keep their history. Setting a retention limit can remove older versions.
+- In the terminal browser, press **d** to see links from the current document, then select one and press **Enter**.
+- Archive outdated documents to keep their history. Setting a retention limit can remove older versions.

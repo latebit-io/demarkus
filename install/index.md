@@ -11,7 +11,7 @@ anchor: install
 headline: Install
 accent: Demarkus
 kicker: Get started
-intro: Install the memory plugin to set up a notebook on your computer. Add the knowledge plugin when you’re ready to share.
+intro: Install the Memory plugin so your agents can pick up where you left off. Add the Knowledge plugin to work with your team’s knowledge base.
 ---
 
 ## Join a knowledge base

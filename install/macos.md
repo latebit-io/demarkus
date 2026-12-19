@@ -8,7 +8,7 @@ heading: Install on
 accent: macOS
 symbol: laptop
 intro: >-
-  Use Terminal to read and write notes or run your own server on a Mac. For local agent memory, [install the plugin](/install/#memory-for-your-agent). It handles the setup for you.
+  Use Terminal to read and write knowledge documents or run your own server on a Mac. For local agent memory, [install the plugin](/install/#memory-for-your-agent). It handles the setup for you.
 ---
 
 ## Install the client tools
@@ -42,7 +42,7 @@ demarkus-mcp --help
 Choose one of these commands to run the server when you log in.
 The service listens on all network interfaces by default, and reads
 are open unless you [restrict access](/security/#authentication).
-For a notebook you use only on this Mac, [use the memory plugin](/install/)
+To keep your project memory on this Mac, [use the memory plugin](/install/)
 or [run a server on the loopback address](#running-manually-without-launchd).
 
 ### With your own TLS certificate
@@ -105,7 +105,7 @@ and `knowledge/bin/`.
 demarkus-install update
 ```
 
-You can also run the installer again. It keeps your tokens, certificates, and notes.
+You can also run the installer again. It keeps your tokens, certificates, and documents.
 
 ## Uninstall
 

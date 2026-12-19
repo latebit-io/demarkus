@@ -1,7 +1,7 @@
 ---
 layout: guide
 title: Security and access
-description: Learn who can read or change Demarkus notes, how access tokens work, and how to run a read-only server.
+description: Learn who can read or change knowledge documents, how access tokens work, and how to run a read-only server.
 permalink: /security/
 nav: docs
 anchor: security-model
@@ -10,17 +10,17 @@ accent: and access
 section: Hosting
 symbol: shield
 intro: >-
-  The [memory plugin](/memory/) keeps notes on your computer by default. If you run a standalone server, anyone who can reach it can read notes unless you restrict access. Writers need a token.
+  The [memory plugin](/memory/) stores your knowledge documents on your computer by default. If you run a standalone server, anyone who can reach it can read documents unless you restrict access. Writers need a token.
 ---
 
 ## What the server does
 {: #attack-surface }
 
 The server stores Markdown and keeps a history of changes. It treats
-notes as text. Scripts and templates in a note never run on the server.
+documents as text. Scripts and templates in them never run on the server.
 
 - The [Mark Protocol](/about/) uses QUIC with TLS. Use a trusted certificate for a public server. The built-in self-signed certificate is for local testing.
-- A standalone server stores notes in a content directory. A team knowledge system uses a Google Cloud Storage bucket for each space.
+- A standalone server stores documents in a content directory. A team knowledge system uses a Google Cloud Storage bucket for each space.
 - Requests stay within the selected space. Each request can contain up to 1 MiB of content and 64 KiB of request metadata.
 - The server limits requests by IP address and sends logs to standard error. On Linux, systemd collects the logs in the journal.
 - The protocol itself uses no cookies. The [library](#knowledge-system) handles browser sign-in separately.
@@ -36,7 +36,7 @@ identifies each write by its token label.
 | Permission | What it controls |
 |---|---|
 | `read` | Restricts reads on matching paths. Other paths stay open unless another rule covers them. |
-| `publish` | Allows the holder to create and update notes, append text, and archive notes on matching paths. |
+| `publish` | Allows the holder to create, update, append to, and archive documents on matching paths. |
 | `govern` | Covers governance documents under `/.well-known/demarkus/`. |
 
 For example, `/docs/*` covers one level under `/docs/`. Use `/docs/**` to
@@ -53,11 +53,11 @@ paths still require a token.
 ## If someone gets a write token
 {: #what-a-compromised-token-gets-you }
 
-Someone with the token can change or archive notes in its permitted
+Someone with the token can change or archive documents in its permitted
 folders. The token doesn’t give them a shell on the server.
 
 Each save creates a version. **A writer can remove older versions** by
-setting `retention` on a note they can change. The server logs the range
+setting `retention` on a document they can change. The server logs the range
 of versions it prunes and the writer’s label.
 
 Give each person a separate token, limit it to the folders they need,
@@ -69,7 +69,7 @@ if you think someone else has it.
 
 Anyone controlling the server process can access the files available to
 its service account. On a standard installation, that includes reading
-and writing the notes in the content directory.
+and writing the documents in the content directory.
 
 The Linux installer uses systemd to restrict access to the rest of the
 host. The service gets a private temporary directory, limited write access,
@@ -79,7 +79,7 @@ and restrictions on gaining privileges or loading kernel modules.
 {: #systemd-hardening }
 
 The installer adds the following settings to the systemd unit. This
-example uses `/srv/site` for the notes.
+example uses `/srv/site` as the content directory.
 
 ```ini
 [Service]
@@ -101,7 +101,7 @@ with limited exceptions. Set `ReadWritePaths` to the same directory as
 and token file.
 
 `ProtectHome=yes` hides home directories. The installer leaves that setting
-out if your notes live under `/home`, `/root`, or `/run/user`.
+out if you store documents under `/home`, `/root`, or `/run/user`.
 
 Check the settings on a running service with this command.
 
@@ -119,7 +119,7 @@ the helper restores the previous configuration.
 ## Run a read-only server
 {: #read-only-mode-maximum-lockdown }
 
-For a public collection of notes, you may want readers to browse while
+For a public knowledge base, you may want readers to browse while
 you publish updates directly on the host. In read-only mode the server
 rejects `PUBLISH`, `APPEND`, and `ARCHIVE` requests.
 
@@ -171,12 +171,12 @@ directory. The tool saves versions using the same storage code as the server.
 demarkus-publish -root /srv/demarkus/content -path /index.md -body "# Hello"
 ```
 
-## Checks on notes
+## Checks on knowledge documents
 {: #content-checks }
 
 - **Secrets** block a save. The message identifies the rule and line without repeating the secret. You must remove it to continue.
 - **Personal data** triggers a warning in personal memory and blocks a save in a team knowledge base by default. For a reviewed false alarm, use `content-check-override: <reason>`.
-- **Near-duplicates** prompt you to update the existing note. If the notes serve different purposes, use `near-duplicate-override: <reason>` to keep both.
+- **Near-duplicates** prompt you to update the existing document. If the two documents serve different purposes, use `near-duplicate-override: <reason>` to keep both.
 
 ## Team sign-in and private memory
 {: #knowledge-system }
@@ -186,7 +186,7 @@ organization’s identity provider using OpenID Connect. The gateway
 checks access to each space.
 
 - A space’s `allow` rules determine who can read it. Changes must also fall within the permitted `writeScope` paths.
-- Hosted memory gives each person a private space. The server checks access when an agent reads a note, calls a tool, or follows links.
+- Hosted memory gives each person a private space. The server checks access when an agent reads a document, calls a tool, or follows links.
 - The library keeps access tokens on the server. The browser receives a session cookie. Requests that change data include protection against cross-site request forgery. The library’s agent can read only what the signed-in reader can access.
 - The gateway supports OAuth discovery, dynamic client registration, authorization codes with PKCE, tokens tied to a resource, and rotating refresh tokens.
 
@@ -196,7 +196,7 @@ and storage buckets its service identity can access.
 ## Choose an access model
 {: #comparison }
 
-| Setup | Who can read | Who can change notes |
+| Setup | Who can read | Who can edit documents |
 |---|---|---|
 | [Personal wiki](/scenarios/personal-wiki/) | A local client with your read token | A local client with your publish token |
 | [Standalone team server](/scenarios/team/) | Anyone who can reach an open path, or a token holder for a private path | People with tokens for the relevant paths |

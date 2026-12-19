@@ -1,7 +1,7 @@
 ---
 layout: collection
 title: Blog
-description: How we built Demarkus, from the first local project notebook to a shared knowledge base for teams.
+description: How we built Demarkus, from personal project memory to a knowledge base shared across teams.
 permalink: /blog/
 art: blog
 compact: true
@@ -9,7 +9,7 @@ anchor: blog
 kicker: The Demarkus blog
 headline: Building
 accent: Demarkus
-intro: We started with a notebook for one agent. Here’s how it grew into a shared library of project decisions, and what we learned along the way.
+intro: We wanted our agents to remember why we made a decision. Then a teammate on another project needed the same answer. These are the stories behind Demarkus.
 ---
 
 <div class="essays">

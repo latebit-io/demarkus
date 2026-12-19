@@ -1,7 +1,7 @@
 ---
 layout: guide
 title: Terminal keyboard shortcuts
-description: Navigate project notes in demarkus-tui. Follow links, bookmark a page, see backlinks, and open the map.
+description: Browse knowledge documents in demarkus-tui. Follow links, bookmark a page, see backlinks, and open the map.
 permalink: /reference/tui-keybindings/
 anchor: tui-keybindings
 heading: Terminal keyboard
@@ -9,7 +9,7 @@ accent: shortcuts
 section: Reference
 symbol: keyboard
 intro: >-
-  Open a note in `demarkus-tui`. Press **Tab** to select a link, **Enter** to follow it, and **[** to go back. Try it with our public project index.
+  Open a knowledge document in `demarkus-tui`. Press **Tab** to select a link, **Enter** to follow it, and **[** to go back. Try it with our public project index.
 ---
 
 ```bash
@@ -26,7 +26,7 @@ demarkus-tui mark://soul.demarkus.io/index.md
 | `[` or `Alt+Left` | Go back |
 | `]` or `Alt+Right` | Go forward |
 | `f` | Type an address |
-| `r` | Show saved links and relationships for this note |
+| `r` | Show saved links and relationships for this document |
 | `Esc` | Leave the address bar, bookmarks, or help |
 
 ## Scrolling
@@ -47,21 +47,22 @@ demarkus-tui mark://soul.demarkus.io/index.md
 
 ## Graph view
 
-Press **d** to see where a note links. The terminal browser and
-`demarkus graph` save the [map of connected notes](/graph/) in
+Press **d** to see links from the current document. Select one and press
+**Enter** to open it. The terminal browser and `demarkus graph` save
+the [knowledge graph](/graph/) in
 `~/.mark/graph.json`. When you open it again, you’ll see the saved map
 while the browser checks for new links.
 
 | Key | Action |
 |-----|--------|
-| `d` | Show or hide links from this note |
-| `r` | See links back to this note and named relationships |
-| `t` | See the full map of known notes |
+| `d` | Show or hide links from this document |
+| `r` | Show backlinks and named relationships |
+| `t` | Show the full map of known documents |
 | `[` or `]` | Move to the previous or next page of relationships |
-| `j` or `Down` | Select the next note |
-| `k` or `Up` | Select the previous note |
-| `Enter` | Open the selected note |
-| `Esc` | Return to the note you were reading |
+| `j` or `Down` | Select the next document |
+| `k` or `Up` | Select the previous document |
+| `Enter` | Open the selected document |
+| `Esc` | Return to the document you were reading |
 | `q` | Quit |
 
 ## General
@@ -78,4 +79,4 @@ Press **f** to enter a `mark://` address.
 | Key | Action |
 |-----|--------|
 | `Enter` | Open the address |
-| `Esc` or `Tab` | Return to the current note |
+| `Esc` or `Tab` | Return to the current document |

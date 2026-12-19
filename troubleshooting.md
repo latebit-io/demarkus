@@ -1,7 +1,7 @@
 ---
 layout: guide
 title: Troubleshooting
-description: Fix missing memory tools, sign-in problems, installation errors, failed connections, and notes that won’t save.
+description: Fix missing memory tools, sign-in problems, installation errors, failed connections, and knowledge documents that won’t save.
 permalink: /troubleshooting/
 nav: docs
 anchor: troubleshooting
@@ -10,7 +10,7 @@ accent: Demarkus
 section: Maintenance
 symbol: magnifier
 intro: >-
-  Can’t find your notes? Run `/soul-status` or, in Codex, `$demarkus-memory:soul-status`. You’ll see which memory your project uses and what to check next.
+  Can’t find a decision from an earlier session? Run `/soul-status` or, in Codex, `$demarkus-memory:soul-status`. You’ll see which memory your project uses and what to check next.
 ---
 
 ## Agent plugins
@@ -38,18 +38,17 @@ Check the full address, including `https://`, and follow the
 - **Cursor** and **OpenCode V2** need a restart after you join. Sign in under **Settings → MCP** in Cursor. In OpenCode, select the server in `/mcps` and sign in.
 - In **Codex**, join with `$demarkus-knowledge:knowledge-join <url>`. If sign-in is pending, run `codex mcp list` in a terminal to find the server name, then run `codex mcp login <slug>` with that name. Restart Codex and open a new thread.
 
-### A note won’t save
+### A knowledge document won’t save
 {: #a-write-is-refused }
 
-Read the message that came back with the note. It identifies the check
-that stopped the save.
+The error message identifies the check that stopped the save.
 
 | Message | What to do |
 |---|---|
 | Missing tags or required fields | Add the values your team’s [policy](/knowledge/#policy) requires to `metadata`. |
 | Secret detected | Remove the secret from the line the message identifies. |
-| Near-duplicate | Update the existing note. If both are useful, pass `near-duplicate-override` with a reason. |
-| Wrong destination | Run `/soul-default` to choose where this project saves notes. |
+| Near-duplicate | Update the existing document. If both are useful, pass `near-duplicate-override` with a reason. |
+| Wrong destination | Run `/soul-default` to choose where your agent saves project memory. |
 
 ## Installation
 {: #install-issues }
@@ -117,7 +116,7 @@ sudo systemctl status demarkus
 journalctl -u demarkus -f
 ```
 
-If you normally start the server by hand, use your notes folder in
+If you normally start the server by hand, use your content directory in
 place of `~/my-docs`.
 
 ```bash
@@ -209,7 +208,7 @@ command -v demarkus-mcp
 
 ### `mark_publish` returns `conflict`
 
-The note changed after you opened it. Review the suggested merge or fetch
+The document changed after you opened it. Review the suggested merge or fetch
 the latest version and apply your edits to it. Try again with that
 version number as `expected_version`.
 
@@ -218,5 +217,5 @@ version number as `expected_version`.
 
 [Open a GitHub issue](https://github.com/latebit-io/demarkus/issues) with
 your platform, version, and the steps that led to the error. Remove any
-tokens and private notes before sharing logs. You can also search
-[our project notes](https://soul.demarkus.io) for previous fixes.
+tokens and private content before sharing logs. You can also search
+[our project history](https://soul.demarkus.io) for previous fixes.

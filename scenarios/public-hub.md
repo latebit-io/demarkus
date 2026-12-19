@@ -1,14 +1,14 @@
 ---
 layout: guide
 title: Public server
-description: Publish public notes on your domain, check the connection, and link to other Demarkus servers from a shared directory.
+description: Publish knowledge documents on your domain, check the connection, and link to other Demarkus servers from a shared directory.
 permalink: /scenarios/public-hub/
 anchor: public-server
 heading: Public
 accent: server
 symbol: globe
 intro: >-
-  Publish guides, specifications, or project notes on your own domain. Anyone with a Mark client can read them. Add a [web library](/library/) for readers who prefer a browser.
+  Publish guides, specifications, or design decisions on your own domain. Anyone with a Mark client can read them. Add a [web library](/library/) for readers who prefer a browser.
 ---
 
 ## What you need
@@ -43,7 +43,7 @@ schedules renewals. From another computer with the
 demarkus mark://yourdomain.com/health
 ```
 
-## Publish a note
+## Publish a knowledge document
 {: #publish }
 
 **On the server**, use `demarkus-publish` with permission to write to
@@ -75,7 +75,7 @@ To update a page, use its current version number or run `demarkus edit`.
 ## Link to other servers
 {: #be-a-hub }
 
-A hub is a directory of useful notes on other servers. Add `mark://`
+A hub links to knowledge documents on other servers. Add `mark://`
 links to your index, then publish `/.well-known/agent-manifest.md` with
 the purpose of your site, important paths, and how to contribute.
 Agents can find that guide with `mark_discover`.

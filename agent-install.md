@@ -10,13 +10,13 @@ accent: set up a server
 section: Installation
 symbol: robot
 intro: >-
-  Tell your agent where to host your notes, who can read them, and how to check the server. If you just need a notebook for your agent, [install the memory plugin](/install/#memory-for-your-agent).
+  Tell your agent where to store your knowledge documents, who can read them, and how to check the server. For local project memory, [install the memory plugin](/install/#memory-for-your-agent).
 ---
 
 ## What to tell your agent
 {: #tell-it }
 
-- Which operating system you use and where you want to keep your notes
+- Which operating system you use and where to store your documents
 - Whether only this computer, your team, or the public should have access
 - Which domain and certificates to use if other computers will connect
 - Whether you want to add an MCP connection for your agent
@@ -30,7 +30,7 @@ Add your choices to this request and paste it into your agent’s chat.
 Help me install and configure a Demarkus server on this computer.
 Ask me about any missing setup details before changing anything.
 
-1. Check for an existing installation and preserve my notes and settings.
+1. Check for an existing installation and preserve my knowledge documents and settings.
 2. Use the official installer at
    https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
    Run it with bash on macOS or sudo bash on Linux.
@@ -38,7 +38,7 @@ Ask me about any missing setup details before changing anything.
    For my own certificate, use --tls-cert <cert.pem> --tls-key <key.pem>.
    On Linux, add --with-library if I ask for a read-only web library.
 3. Limit access to the audience I chose. For local use, bind the
-   service to 127.0.0.1. Confirm who can read and publish notes.
+   service to 127.0.0.1. Confirm who can read and publish documents.
 4. Check the service and test /health with the demarkus client.
    Use --insecure only for a local test with a self-signed certificate.
 5. If I ask for MCP, configure demarkus-mcp and check mark_list.
@@ -59,7 +59,7 @@ demarkus --insecure mark://127.0.0.1:6309/health
 ```
 
 For a server with a trusted certificate, use its hostname and leave out
-`--insecure`. If you connected MCP, ask your agent to list the notes with
+`--insecure`. If you connected MCP, ask your agent to list the documents with
 `mark_list`. An empty list is normal on a new server.
 
 [macOS](/install/macos/) · [Linux](/install/linux/) · [Windows](/install/windows/) · [Docker](/install/docker/)

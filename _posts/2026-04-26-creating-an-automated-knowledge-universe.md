@@ -11,7 +11,7 @@ art: graph
 next_text: From a soul to a knowledge system
 next_url: /blog/from-a-soul-to-a-knowledge-system/
 intro: >-
-  How can an agent on one team find a decision another team made weeks ago? It starts with a link between two notes.
+  How can an agent on one team find a decision another team made weeks ago? It starts with a link between two knowledge documents.
 ---
 
 > **October 2026 update.** We’ve since added `WATCH` to the protocol.
@@ -34,7 +34,7 @@ heard about it in the first place.
 
 That’s the problem we set out to solve with Demarkus.
 
-## Let agents take notes as they work
+## Record the fix while the details are fresh
 {: #let-agents-do-what-they-are-good-at }
 
 Think about the last tricky bug you fixed with an agent. By the time you
@@ -42,7 +42,7 @@ had a fix, the agent had seen the symptoms, the things you tried, and the
 test that finally passed. That’s a great time to ask it to write down
 what mattered.
 
-A week later, the same agent can find that note, add what you’ve learned,
+A week later, the same agent can find that write-up, add what you’ve learned,
 and link to the code or decision that changed. The interesting part is
 giving it a reliable place to do that across projects and teams.
 
@@ -60,19 +60,18 @@ use one shelf, you know how to use the next.
 ### Why every version matters
 {: #versioning-is-non-negotiable }
 
-Agents get things wrong. So do we. When a note changes, I want to see
+Agents get things wrong. So do we. When a document changes, I want to see
 what it said yesterday, what changed today, and when the change happened.
 
 Demarkus gives each save a version number and links it to the previous
-version with a hash. You can read the old note and compare it with the
-current one.
+version with a hash. You can compare an older version with the current one.
 
 ### What goes over the wire
 {: #the-wire-format }
 
 A request starts with an action and a path, like `FETCH /design.md`.
 It can include a YAML block for details such as a version number and a
-Markdown body for the note itself. A reply carries the status and, for a
+Markdown body for the document itself. A reply carries the status and, for a
 read, the text you asked for.
 
 ### The original seven commands
@@ -101,14 +100,14 @@ A standalone Demarkus server is a single binary that stores files on
 disk. You can start one on your laptop today and run another for your
 team when you have something to share.
 
-## How teams organize their notes
+## How teams organize their knowledge
 {: #building-worlds }
 
-We call a collection of notes a **world**. A compiler team might keep
+We call a collection of knowledge documents a **world**. A compiler team might keep
 its design decisions in one world and an API team might keep its
 specifications in another. Each team looks after its own documents.
 
-A decision in one world can link directly to a note in another with a
+A decision in one world can link directly to a specification in another with a
 `mark://` address. That link tells the next reader where the reasoning
 came from.
 
@@ -124,7 +123,7 @@ links between them. In the original design, an agent visited each world
 and collected those links. Other agents could search the hub and go
 straight to the source.
 
-### A notebook of your own
+### Your own project memory
 {: #developer-souls }
 
 Some of what you write during a project is useful only to you. Maybe
@@ -132,14 +131,14 @@ you’ve just ruled out three approaches to a problem. You want your agent
 to remember that tomorrow, even if you’re still a long way from a team
 decision.
 
-That’s what we call a **soul**. It’s the notebook you and your agent
-keep together. You can refine an idea over several sessions and share
-the part your team needs when it’s ready.
+We call that personal memory a **soul**. You and your agent can work
+through an idea over several sessions, then share the part your team
+needs when it’s ready.
 
 ## How the pieces fit
 {: #the-universe-pattern }
 
-Your agent keeps working notes in your soul. Your team keeps agreed
+Your agent keeps a project journal in your soul. Your team keeps agreed
 decisions in its world. A hub helps everyone find the connections between
 worlds. We called the whole collection a knowledge universe.
 
@@ -158,25 +157,26 @@ pushdown*, and explains which assumptions the planner makes about stored
 data.
 
 A few weeks later, the storage team works on a new file format. Its agent
-searches the hub for notes about filters, finds the planner’s decision,
+searches the hub for filter rules, finds the planner’s decision,
 and reads it. Now the team can check the new format against the planner’s
 assumptions before shipping it.
 
 Later, the protocol team changes how a value is encoded. Its decision
-links to the two earlier notes. An engineer joining any of the three
-teams can follow those links to see why the format looks the way it does.
+links to the planner’s filter rules and the storage team’s file format.
+An engineer joining any of the three teams can follow those links to
+see why the format looks the way it does.
 
 ## Try it yourself
 {: #getting-started }
 
 [Install the memory plugin](/install/) and ask your agent to remember one
 decision. Open a new chat tomorrow and ask why you made it. You can also
-[browse our own project notes](https://soul.demarkus.io) to see what
+[browse our project history](https://soul.demarkus.io) to see what
 months of work look like.
 
 ## What I want from the system
 {: #the-point }
 
 I want to be able to ask “Why did we do it this way?” and get back the
-note we wrote when we still knew the answer. If that note came from a
+document we wrote when we still knew the answer. If it came from a
 different team, I want to know that too.

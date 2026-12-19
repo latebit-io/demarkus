@@ -16,8 +16,8 @@ intro: >-
 
 | Component | Role |
 |---|---|
-| `demarkus-knowledge` | Serves team spaces, handles sign-in, connects agents, and builds a map of linked notes |
-| `demarkus-library` | Lets people read notes in a browser and optionally ask an AI agent questions |
+| `demarkus-knowledge` | Serves team spaces, handles sign-in, connects agents, and maps the links between knowledge documents |
+| `demarkus-library` | Lets people read documents in a browser and optionally ask an AI agent questions |
 
 Each team space, or **world**, keeps its history in a Google Cloud Storage
 (GCS) bucket. The first time Demarkus opens an empty bucket, it creates
@@ -57,9 +57,9 @@ command with your hostname.
 
 ## Hosted memory
 
-To give each person their own notebook, set `broker.memory.publicURL` to a
-second hostname and choose who can use it (`static`, `allowlisted`, or
-`open`). Demarkus creates each notebook on first use. Teammates can
+Set `broker.memory.publicURL` to a second hostname and choose who can
+use it (`static`, `allowlisted`, or `open`). Demarkus creates a private
+space for each person’s project memory on first use. Teammates can
 [connect to hosted memory](/memory/#remote-and-hosted-memory) using an
 address like `https://memory.example.com/mcp`.
 

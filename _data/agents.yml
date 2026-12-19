@@ -78,6 +78,6 @@
   knowledge: claude-code-knowledge
   before: In Claude Cowork, turn on local MCP servers. Open **Customize → Plugins** and add this marketplace.
   commands: latebit-io/demarkus
-  after: Install `demarkus-memory` and start a new chat. Use [Claude Code in a terminal](/memory/#install) to manage memory or share notes.
+  after: Install `demarkus-memory` and start a new chat. Use [Claude Code in a terminal](/memory/#install) to manage your memory or share knowledge documents.
   team_steps: Install `demarkus-knowledge` in **Customize → Plugins**. Open Claude Code in a terminal and run the join command there.
   sign_in: Restart Claude Code and sign in. Cowork can now use that connection. Your admin can also add your team’s `/mcp` connector.

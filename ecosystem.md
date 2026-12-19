@@ -1,7 +1,7 @@
 ---
 layout: guide
 title: Agents and tools
-description: Find the Demarkus plugins for your agent, choose how to read your notes, and see what each command-line tool does.
+description: Find plugins for your AI agents, compare ways to read knowledge documents, and see what each command-line tool does.
 permalink: /ecosystem/
 nav: docs
 anchor: ecosystem
@@ -10,7 +10,7 @@ accent: and tools
 section: Getting started
 symbol: tools
 intro: >-
-  Use [memory](/memory/) to pick up a project in a new chat, [knowledge](/knowledge/) to look up team decisions, or both to share one of your notes with your team.
+  Use [Memory](/memory/) to carry project context across sessions and [Knowledge](/knowledge/) to look up team decisions. With both plugins, you can turn a fix from your project memory into a guide for your team.
 ---
 
 ## Agent plugins
@@ -42,7 +42,7 @@ in `~/.demarkus` on your computer.
 </table>
 
 In most agents, run `/soul-context` to pick up where you left off or
-`/promote` to share a note. In Codex, use `$demarkus-memory:soul-context`
+`/promote` to share a document. In Codex, use `$demarkus-memory:soul-context`
 and `$demarkus-memory:promote`. Cowork uses the Claude Code plugin with
 [some limits](/memory/#install).
 
@@ -56,13 +56,13 @@ memory or team address ending in `/mcp` as a connector. You can do this in
 Claude Desktop, Cursor, Windsurf, or ChatGPT with Developer mode on
 Business, Enterprise, or Edu.
 
-## Read your notes
+## Read knowledge documents
 {: #readers }
 
 | Reader | What it is |
 |---|---|
-| [Library](/library/) | Read notes side by side in your browser, see the graph, or ask a question. [Source code](https://github.com/latebit-io/demarkus-library) |
-| `demarkus-tui` | Browse notes and their links in your terminal. [Keyboard shortcuts](/reference/tui-keybindings/) |
+| [Library](/library/) | Read documents side by side in your browser, see the graph, or ask a question. [Source code](https://github.com/latebit-io/demarkus-library) |
+| `demarkus-tui` | Browse documents and follow links in your terminal. [Keyboard shortcuts](/reference/tui-keybindings/) |
 | [Caztor](https://github.com/kevinboone/caztor) | Kevin Boone’s Java browser for Gemini, Gopher, and Demarkus. Demarkus support is experimental and read-only. |
 
 ## Command-line tools and servers
@@ -70,10 +70,10 @@ Business, Enterprise, or Edu.
 
 | Binary | Purpose |
 |---|---|
-| `demarkus-server` | Serve one collection of notes locally or on your own server |
+| `demarkus-server` | Host a collection of knowledge documents locally or on your own server |
 | `demarkus-knowledge` | Host multiple team spaces, single sign-on, agent access, and the shared graph |
-| `demarkus` | Read, edit, search, map, watch, import, and export notes |
-| `demarkus-tui` | Browse notes in a terminal |
+| `demarkus` | Read, edit, search, map, watch, import, and export documents |
+| `demarkus-tui` | Browse knowledge documents in a terminal |
 | `demarkus-mcp` | Connect an agent to one space with the `lean` or `full` set of MCP tools |
 | `demarkus-plugin` | Run the helper that the agent plugins install automatically |
 | `demarkus-token` | Generate access tokens and join URLs |

@@ -11,7 +11,7 @@ art: knowledge
 next_text: Explore team knowledge
 next_url: /knowledge/
 intro: >-
-  We started with one developer’s notebook. Here’s what changed when a second person needed to read it, and then a whole team.
+  We started with one developer’s project memory. Here’s how we made it work for a whole team.
 ---
 
 > **October 2026 update.** This post describes the first deployment.
@@ -19,11 +19,12 @@ intro: >-
 > [memory commands](/memory/#commands).
 
 If you’ve used Demarkus, you probably started with a little server on
-your laptop. Maybe you used it as a personal wiki. Maybe it kept your
-agent’s notes so you could pick up last week’s work without explaining
-the whole project again. We call that notebook a *soul*.
+your laptop. Maybe you used it as a personal wiki. Maybe your agent
+kept a project journal there so you could pick up last week’s work
+without explaining the whole project again. We call that personal
+memory a *soul*.
 
-Then a teammate asks, “Can I see that note too?”
+Then a teammate asks, “Can I see how you fixed that bug last week?”
 
 ## You grow into it
 
@@ -32,7 +33,7 @@ token. Now you can both write to it. For a lot of teams, that’s all the
 knowledge base they’ll ever need.
 
 Then the infrastructure team wants its own space. The API team does too.
-You set up separate servers and connect related notes with `mark://`
+You set up separate servers and connect related knowledge documents with `mark://`
 links. You’ve built a small version of the
 [knowledge universe](/blog/creating-an-automated-knowledge-universe/).
 
@@ -89,22 +90,22 @@ and OpenBao managed secrets.
 That gave us a real place to try the design as we built it. For a new
 deployment, start with the [current Helm chart](/install/stack/).
 
-## Why keep your own notebook?
+## Why keep your own project memory?
 {: #souls-still-matter }
 
 I still want my agent to remember the three ideas we tried and dropped
 on Tuesday. A teammate looking up the design on Friday probably wants
 the decision we made on Wednesday and the reasons behind it.
 
-That’s why there are two plugins. `demarkus-memory` keeps the working
-notes. `demarkus-knowledge` lets you search and contribute to the
-collection your team shares. They work together, so you can ask your
-agent to turn one of your notes into a draft for everyone else.
+That’s why there are two plugins. `demarkus-memory` keeps the project
+journal. `demarkus-knowledge` lets you search and contribute to your
+team’s knowledge base. With both, you can ask your agent to turn
+Wednesday’s decision into a draft for everyone else.
 
 ## Where to start
 {: #the-point }
 
 Start with the smallest setup that solves your problem. If you keep
-explaining yesterday’s work to your agent, [give it a notebook](/install/).
+explaining yesterday’s work to your agent, [set up project memory](/install/).
 If your team already shares a server and managing access is taking up
 your time, [set up team sign-in](/install/stack/).

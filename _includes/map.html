@@ -4,7 +4,7 @@
     <h2 id="map-title">Inside the Demarkus graph</h2>
     <a class="text-link" href="{{ '/demarkus-soul-graph.svg' | relative_url }}">Original snapshot {% include icon.html name="external" %}</a>
   </div>
-  <p class="band-intro">Explore 261 notes and 840 links from our own project. Select a name to see its connections.</p>
+  <p class="band-intro">Explore 261 knowledge documents and 840 links from the Demarkus project. Select one of the six labeled documents to see its connections.</p>
   <div class="star-chart">
     <div class="sky">
       <svg viewBox="0 0 800 450" fill="none" stroke-linecap="round" aria-hidden="true">
@@ -21,7 +21,7 @@
           </g>
         {% endfor %}
       </svg>
-      <div class="map-controls" role="group" aria-label="Select a project note">
+      <div class="map-controls" role="group" aria-label="Select a knowledge document">
         {% for topic in site.data.landmarks %}
           {% assign point = map.notes[topic.id] %}
           <a id="pick-{{ topic.id }}" href="#map-{{ topic.id }}" style="left:{{ point.x | divided_by: 8.0 }}%;top:{{ point.y | divided_by: 4.5 }}%">
@@ -34,7 +34,7 @@
       {% for topic in site.data.landmarks %}
         {% assign point = map.notes[topic.id] %}
         <section id="map-{{ topic.id }}" aria-labelledby="pick-{{ topic.id }}">
-          <p class="eyebrow">{% include icon.html name="book" %} Project note</p>
+          <p class="eyebrow">{% include icon.html name="book" %} Knowledge document</p>
           <h3>{{ topic.name }}</h3>
           <code>{{ topic.path }}</code>
           <p>{{ topic.detail }}</p>
@@ -47,5 +47,5 @@
       {% endfor %}
     </div>
   </div>
-  <p class="source">Snapshot from September 5, 2026. Each point is a note. A line can represent more than one link.</p>
+  <p class="source">Snapshot from September 5, 2026. Each point represents a document. A line can represent more than one link.</p>
 </section>

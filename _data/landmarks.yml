@@ -5,11 +5,11 @@
 - id: roadmap
   name: Roadmap
   path: /roadmap.md
-  detail: The most cited note in this snapshot. Follow the links back to see which plans refer to the roadmap.
+  detail: More documents link to the roadmap than to anything else in this snapshot. Follow the incoming links to see which plans refer to it.
 - id: architecture
   name: Architecture
   path: /architecture.md
-  detail: How the parts of Demarkus fit together. The links here lead to notes that explain individual design choices.
+  detail: See how the parts of Demarkus fit together and follow the links to the decisions behind the design.
 - id: journal
   name: Journal
   path: /journal/index.md
@@ -18,8 +18,8 @@
 - id: debugging
   name: Debugging
   path: /debugging.md
-  detail: A record of fixes we’d like to find again. The incoming links show where other notes refer back to those lessons.
+  detail: What went wrong and how we fixed it. Follow the incoming links to see where we used those fixes again.
 - id: plugin
   name: Claude Code
   path: /plans/claude-code-plugin.md
-  detail: The plan for the Claude Code plugin. Other notes refer to it 25 times, even though it has no links of its own in this snapshot.
+  detail: The plan for the Claude Code plugin has 25 incoming links and no outgoing links in this snapshot.

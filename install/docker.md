@@ -1,14 +1,14 @@
 ---
 layout: guide
 title: Install with Docker
-description: Run a Demarkus server in Docker, keep notes on the host, and configure TLS and access tokens with Docker Compose.
+description: Run a Demarkus server in Docker, store knowledge documents on the host, and configure TLS and access tokens with Docker Compose.
 permalink: /install/docker/
 anchor: install-with-docker
 heading: Install with
 accent: Docker
 symbol: box
 intro: >-
-  Run the server in a container and keep your notes on the host. The image supports `linux/amd64`, `linux/arm64`, and `linux/arm/v7`.
+  Run the server in a container and keep your knowledge documents on the host. The image supports `linux/amd64`, `linux/arm64`, and `linux/arm/v7`.
 ---
 
 ```
@@ -17,7 +17,7 @@ ghcr.io/latebit-io/demarkus-server:latest
 
 ## Quick start
 
-Create a folder for your notes on the host. The container runs as user
+Create a directory on the host for your documents. The container runs as user
 and group `65532:65532`. Give that user write access to the folder. For
 example, on a Linux host, create an empty directory for a new server.
 
@@ -52,7 +52,7 @@ uses `--insecure` because the server starts with a self-signed certificate.
 
 The following commands are alternative ways to start the container. Choose
 one configuration for your server. The examples below publish port 6309
-on all interfaces, so restrict network access for private notes.
+on all interfaces, so restrict network access to protect private documents.
 
 Mount the certificate and key as read-only. Make sure user `65532` can
 traverse the mounted directories and read both files. Keep the key private.
@@ -74,7 +74,7 @@ docker run -d \
 {: #with-write-tokens }
 
 Create a token on the host. Save the value the command prints so the
-client can use it to publish notes. The server reads the token file from
+client can use it to publish documents. The server reads the token file from
 the mounted directory. On Linux, create the file as root and allow the
 container’s group to read it.
 
@@ -146,14 +146,15 @@ docker compose kill -s HUP demarkus
 ## Upgrading
 
 Pull the current image and start the Compose service again. The mounted
-directory keeps your notes and token file across upgrades.
+directory keeps your documents and token file across upgrades.
 
 ```bash
 docker pull ghcr.io/latebit-io/demarkus-server:latest
 docker compose up -d
 ```
 
-## Notes
+## <span id="notes">Container behavior</span>
+{: #container-behavior }
 
 - The image contains only `demarkus-server` and `demarkus`. Run shell commands on the host.
 - The server listens on UDP port 6309. Use a Mark client for health checks. HTTP probes won’t work.

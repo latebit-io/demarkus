@@ -1,7 +1,7 @@
 ---
 layout: guide
 title: Writing in Markdown
-description: Format a Demarkus note, add metadata, link related documents, and import or export notes in the Open Knowledge Format.
+description: Write knowledge documents in Markdown, add metadata, link related decisions, and move documents between tools with the Open Knowledge Format.
 permalink: /reference/markdown/
 anchor: supported-markdown-features
 heading: Writing in
@@ -9,17 +9,17 @@ accent: Markdown
 section: Reference
 symbol: pen
 intro: >-
-  Save a note as a UTF-8 Markdown file with a `.md` extension. Headings let your agent read one section at a time. Links help it find the next note.
+  Save each knowledge document as a UTF-8 Markdown file with a `.md` extension. Headings let your agent read one section at a time. Links point it to related documents.
 ---
 
-## How notes appear
+## How Markdown appears in each tool
 {: #the-short-version }
 
 Demarkus keeps the Markdown you send. How it looks depends on where
 you read it.
 
 - The command-line client returns Markdown.
-- An agent can request a full note, an outline, or a single section.
+- An agent can request a full document, an outline, or a single section.
 - The [library](/library/) can display Mermaid diagrams and KaTeX math.
 - The [terminal browser](/reference/tui-keybindings/) uses [Glamour](https://github.com/charmbracelet/glamour) and [goldmark](https://github.com/yuin/goldmark) to display CommonMark, GitHub Flavored Markdown, and definition lists.
 
@@ -27,7 +27,7 @@ The examples below cover the terminal browser.
 
 ## CommonMark
 
-Use [CommonMark](https://commonmark.org/) for the parts of a note you
+Use [CommonMark](https://commonmark.org/) for the parts of a document you
 want everyone to be able to read.
 
 | Format | Markdown |
@@ -38,7 +38,7 @@ want everyone to be able to read.
 | Block quote | `> Quoted text` |
 | Lists | `- Item` or `1. Item`. Indent to nest another list. |
 | Links | `[Read the decision](decision.md)` or `[text](url "title")` |
-| Reference links | `[text][label]` with `[label]: url` elsewhere in the note |
+| Reference links | `[text][label]` with `[label]: url` elsewhere in the document |
 | Images | `![Description](url)` |
 | Automatic links | `<https://example.com>` or `<user@example.com>` |
 | Horizontal rule | `---`, `***`, or `___` |
@@ -74,15 +74,14 @@ Release day
 
 ## Metadata
 
-Metadata describes a note. For example, a title and tags help your
-agent find it later. Send these fields separately from the Markdown
-when you publish.
+A title and tags help your agent find a document later. When you publish,
+send these and other metadata fields separately from the Markdown body.
 
 ### What the server stores
 {: #server-managed-frontmatter }
 
 Each saved version starts with a YAML block called frontmatter.
-Here’s what a note might look like on disk.
+An architecture document might look like this on disk.
 
 ```yaml
 ---
@@ -91,8 +90,8 @@ archived: false
 previous-hash: sha256-abc123…
 path: /architecture.md
 type: Document
-title: Architecture Notes
-tags: [architecture, notes]
+title: Payment Service Architecture
+tags: [architecture, payments]
 meta.author: Fritz
 ---
 <your body here>
@@ -102,7 +101,7 @@ meta.author: Fritz
 - Standard Open Knowledge Format fields keep their names. The server saves `tags` as a YAML list.
 - Other fields you supply get a `meta.` prefix, as in `meta.author`.
 
-The server removes this block from the body before it sends the note to
+The server removes this block from the body before it sends the document to
 a reader. You can still read your fields in the response metadata.
 
 ### Add your own fields
@@ -120,30 +119,30 @@ If you leave out `type`, the server uses `Document` for `PUBLISH` and
 On `FETCH`, the server uses the saved version to calculate `modified`,
 `etag`, and `content-hash`. These fields appear in the reply.
 
-### What happens if a note starts with `---`?
+### What happens if a document starts with `---`?
 {: #if-you-write-----at-the-top-of-your-body }
 
-YAML at the top of your Markdown stays in the note itself. Some teams’
+YAML at the top of your Markdown stays in the document body. Some teams’
 publishing rules reject it. Use the request metadata for fields you
 want Demarkus to recognize.
 
 ## Open Knowledge Format (OKF) compatibility
 
-Individual notes use the standard fields from
+Knowledge documents use the standard fields from
 [Google’s Open Knowledge Format v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog).
 Demarkus also keeps version history and a chain of SHA-256 hashes for
-each note.
+each document.
 
-To move a collection of notes between tools, use the `demarkus okf`
+To move documents between tools, use the `demarkus okf`
 commands. A bundle is a directory of Markdown files with their metadata.
-The Mark Protocol sends individual notes over the network, so copying
+The Mark Protocol sends individual documents over the network, so copying
 the server’s `versions/` folder won’t produce a bundle.
 
 | Task | Command |
 |---|---|
 | Check a bundle against OKF v0.1 | `demarkus okf validate <bundle-dir>` |
 | Import a bundle into a space | `demarkus okf import <bundle-dir> mark://host/prefix` |
-| Export a folder and its notes | `demarkus okf export mark://host/prefix <out-dir>` |
+| Export a folder and its documents | `demarkus okf export mark://host/prefix <out-dir>` |
 
 During import, Demarkus adapts links that start at the bundle root and
 warns when it has to adjust metadata. See section 9.4 of the
@@ -168,13 +167,13 @@ The graph follows those two kinds of Markdown links. It skips plain
 URLs, angle-bracket links, and `[[wiki links]]`, even if your browser
 makes them clickable.
 
-To say how two notes relate, add a field such as `rel-depends-on`.
+To say how two documents relate, add a field such as `rel-depends-on`.
 The [graph](/graph/#typed-relations) records named relationships
 separately from ordinary links and tracks the source version.
 
 ## Document size
 
-| Part of the note | Limit |
+| Part of the document | Limit |
 |---|---|
 | Markdown body | 1 MiB (1,048,576 bytes) |
 | Metadata you supply | 50 fields and 4,096 bytes in total, including the saved tags list |
@@ -183,10 +182,10 @@ separately from ordinary links and tracks the source version.
 ## Why use a small set of formats?
 {: #why-so-minimal }
 
-The same note should make sense in an editor, a terminal, a browser,
+The same document should make sense in an editor, a terminal, a browser,
 and an agent’s response. Standard Markdown keeps the text readable in
 all four. Readers that support diagrams and math can add those features
-without changing the original note.
+without changing the original Markdown.
 
 If something you need is missing, [open an issue](https://github.com/latebit-io/demarkus/issues)
 with an example.

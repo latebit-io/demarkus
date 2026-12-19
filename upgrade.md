@@ -16,8 +16,8 @@ intro: >-
 ## Agent plugins
 {: #plugins }
 
-Plugin updates keep your notes. If you installed both memory and knowledge,
-update both plugins. Start a new session when you’re done.
+Plugin updates preserve your knowledge documents. If you use both Memory
+and Knowledge, update both plugins. Start a new session when you’re done.
 
 | Agent | How to update |
 |---|---|
@@ -77,14 +77,14 @@ curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install.sh
 ## What stays in place
 {: #what-is-preserved }
 
-Updates keep your notes, tokens, and TLS certificates. The installer
+Updates preserve your documents, tokens, and TLS certificates. The installer
 only rewrites the service configuration if you change its options.
 
 | Files | Linux | macOS |
 |---|---|---|
 | Tokens | `/etc/demarkus/tokens.toml` | `~/.demarkus/tokens.toml` |
 | TLS certificates | `/etc/demarkus/tls/` | `~/.demarkus/tls/` |
-| Notes by default | `/var/lib/demarkus` | `~/.demarkus/content` |
+| Default content directory | `/var/lib/demarkus` | `~/.demarkus/content` |
 
 ## Check your version
 {: #check-installed-version }
@@ -98,12 +98,12 @@ The update helper reads that file to compare your version with the latest releas
 
 **Before you uninstall**, save any tokens or certificates you’ll need later.
 The helper removes the tools, service, and installer configuration, including
-tokens and TLS certificates. It asks before removing your notes.
-Add `--keep-data` to keep the notes without a prompt.
+tokens and TLS certificates. It asks before removing your knowledge documents.
+Add `--keep-data` to keep them without a prompt.
 
 **On macOS**, if you installed before October 23, 2026, run
-`demarkus-install update` first. The current helper leaves the memory
-plugins’ files and notes in `~/.demarkus` alone.
+`demarkus-install update` first. The current helper leaves your plugins and
+project memory in `~/.demarkus` intact.
 
 ```bash
 demarkus-install uninstall
