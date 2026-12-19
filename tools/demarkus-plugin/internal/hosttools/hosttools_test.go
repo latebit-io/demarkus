@@ -115,6 +115,50 @@ func TestDefaultBindsTheProject(t *testing.T) {
 	}
 }
 
+func TestDefaultRequiresUnchangedPriorBinding(t *testing.T) {
+	home := registrytest.SetupHome(t)
+	for _, slug := range []string{"prior", "other", "adopted"} {
+		registrytest.RegisterRow(t, config.MemoryRow{Slug: slug, Host: "mark://" + slug + ".example"})
+	}
+	unbound := ""
+	if got, err := Default(home, "prior", &unbound); err != nil || got != "OK prior" {
+		t.Fatalf("unbound: %q, %v", got, err)
+	}
+	prior := "prior"
+	if _, err := Default(home, "other", &prior); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{unbound, prior} {
+		if _, err := Default(home, "adopted", &expected); err == nil || !strings.Contains(err.Error(), "binding changed") {
+			t.Fatalf("expected conflict for %q, got %v", expected, err)
+		}
+	}
+	if got, err := Catalog(home); err != nil || !strings.Contains(got, "other\tremote\tmark://other.example\t0\t*") {
+		t.Fatalf("intervening choice lost: %q, %v", got, err)
+	}
+}
+
+func TestConditionalDefaultKeepsConflictingWorktreeBindings(t *testing.T) {
+	home := registrytest.SetupHome(t)
+	registrytest.RegisterRow(t, config.MemoryRow{Slug: "adopted", Host: "mark://adopted.example"})
+	main, linked := filepath.Join(home, "main"), filepath.Join(home, "linked")
+	projecttest.Repo(t, main, projecttest.Origin("https://example.com/app.git"))
+	projecttest.Worktree(t, filepath.Join(main, ".git"), linked)
+	path := filepath.Join(home, ".demarkus", "project-souls")
+	original := main + "\tother\n" + linked + "\tprior\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for dir, expected := range map[string]string{linked: "prior", main: "other"} {
+		if _, err := Default(dir, "adopted", &expected); err == nil || !strings.Contains(err.Error(), "worktree") {
+			t.Fatalf("expected worktree conflict from %s, got %v", dir, err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != original {
+			t.Fatalf("conflicting bindings changed: %q, %v", data, err)
+		}
+	}
+}
+
 func TestDefaultListingFlagsStaleBinding(t *testing.T) {
 	cat := []string{"demarkus-memory\tlocal\t-\t-", "soul\tremote\tmark://s\t0"}
 	got := strings.Join(DefaultListing(cat, "soul"), "\n")

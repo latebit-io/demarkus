@@ -64,7 +64,7 @@ var (
 			if err != nil {
 				return "", err
 			}
-			return Default(dir, slug)
+			return Default(dir, slug, nil)
 		}},
 	}
 	tools = map[string][]action{ReadTool: readActions, SetupTool: setupActions}
@@ -199,11 +199,11 @@ func Init(mode string, port int, root string) (string, error) {
 	return "OK: provisioned (mode=" + mode + ")", nil
 }
 
-// Default is `registry memory-default --set`: binds dir's default memory. A
-// linked worktree binds its main checkout, so the repository has one store.
-// The answer stays `OK <slug>` for prompts of any release; the note is stderr's.
-func Default(dir, slug string) (string, error) {
-	target, err := catalog.BindProject(func() (catalog.BindTarget, error) { return project.BindTarget(dir) }, slug)
+// Default optionally requires the project's prior binding.
+func Default(dir, slug string, expected *string) (string, error) {
+	target, err := catalog.BindProject(func() (catalog.BindTarget, error) {
+		return project.CheckedBindTarget(dir, expected)
+	}, slug)
 	if err != nil {
 		return "", err
 	}

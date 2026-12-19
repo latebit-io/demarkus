@@ -65,13 +65,20 @@ func claudeOutput(name string) (string, error) {
 
 // CheckClaudeAdoption verifies the selected endpoint and destination name.
 func CheckClaudeAdoption(name, address string, insecure, token bool) error {
+	parsed, err := joinurl.Parse(address)
+	if err != nil {
+		return errors.New("invalid adoption address, use a host or a mark:// join URL")
+	}
+	if err := statefile.ValidateField("memory token", parsed.Token); err != nil {
+		return err
+	}
 	checked, err := ClaudeManual("--check", name)
 	if err != nil {
 		return err
 	}
 	fields := strings.Split(checked, "\t")
-	if len(fields) != 7 || fields[0] != "DIRECT" || fields[3] != address ||
-		(fields[4] == "1") != insecure || fields[5] == "1" && !token {
+	if len(fields) != 7 || fields[0] != "DIRECT" || fields[3] != "mark://"+parsed.Host ||
+		(fields[4] == "1") != insecure || fields[5] == "1" && !token && parsed.Token == "" {
 		return errors.New("manual connection differs from requested host, TLS or authentication, recheck before adopting")
 	}
 	list, err := claudeOutput("")

@@ -70,7 +70,7 @@ Hosted {{.Store}}: skip the QUIC join and MCP-registration steps below, but stil
 
    Require `DIRECT <scope> <name> <host> <insecure> <token-present> <slug>`. Match selected name, host and TLS flag. Token presence includes configured `DEMARKUS_AUTH`. Confirm auth even for zero. Same-name user entries get a separate `-soul` slug. On local or project name conflict, pending approval, error or unexpected output, report and stop before joining. Older output without a slug requires updating the helper.
 
-   Keep the checked row. Run the catalog check below. Record the current binding (`*`, `STALE` or none). On failure or malformed output, report and stop.
+   Keep the checked row. Record `<prior>` from the catalog below. Use the starred slug, trailing `STALE <slug>`'s slug, or empty if neither. On error, conflicting markers or malformed output, report and stop.
 
    ```bash
    "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --list --bind "${CLAUDE_PROJECT_DIR}"
@@ -78,7 +78,7 @@ Hosted {{.Store}}: skip the QUIC join and MCP-registration steps below, but stil
 
 2. Join the {{.Store}}. Substitute `<join-options>` in either command below.
 
-   - For adoption run from Claude's project directory, including in a separate terminal. Use the checked host and `--adopt <shell-escaped-old-name>`. The helper checks both names before saving. On conflict report it and stop. Keep the old entry and binding until verification.
+   - Adoption: run from Claude's project directory, including in a separate terminal. Use checked host and `--adopt <shell-escaped-old-name>`. Keep original connection throughout. Binding deferred. Interrupted before catalog save: repeat step 1, retry with same credentials. On conflict report and stop.
    - Otherwise use `--bind "${CLAUDE_PROJECT_DIR}"`. For a separate terminal substitute the shell-escaped absolute project directory. Worktrees share their main checkout's binding.
    - Prepend `--insecure` only on explicit confirmation.{{else}}1. Validate, store credentials, add the {{.Store}} catalog row, bind the absolute current project directory (a git worktree: its main checkout):{{end}}
 
@@ -121,21 +121,25 @@ Hosted {{.Store}}: skip the QUIC join and MCP-registration steps below, but stil
 
 {{else}}   MCP registration is automatic from `~/.demarkus/souls` at startup. Restart {{.Agent}} so the new server loads. Do not run `registry mcp add`; this harness does not read that config.
 {{end}}
-{{if eq .Harness "claude"}}   If add fails, report partial join, error and add command to retry. Catalog row saved, registration failed. Adoption kept the prior binding and old entry. Otherwise the project is already bound. Stop.
+{{if eq .Harness "claude"}}   Add failed: report partial join (catalog saved, registration failed), error and add command to retry. Binding deferred for adoption, already set otherwise. Stop. Regular join succeeded: step 4.
 
-   **Adoption only.** After add succeeds, ask the user to restart Claude and resume this conversation at verification with the checked row and prior binding. Stop until restart.
+   **Adoption only.** Ask user to restart Claude and resume here with checked row and `<prior>`. Stop until restart.
 
-   **Verification after restart.** Resume here. Run step 1's `--check` on the new slug and repeat the catalog check. Require `MANAGED user`, a matching `<slug> remote <host> <insecure> -` row and unchanged project binding. Run `mark_fetch` through `<slug>` with `url: /`, `force: true`. Require `ok`. On missing tools, mismatch or failure, report partial join (catalog row added, binding deferred, old entry kept), any changed state and the failed check. Give the `mark_fetch` retry and stop.
+   **After restart.** Run step 1's `--check` on the new slug and repeat the catalog check. Require `MANAGED user`, matching `<slug> remote <host> <insecure> -` row and unchanged `<prior>`. Through the new server run `mark_fetch` with `url: /`, `force: true`. Require `ok`. On missing tools, mismatch or failure, report partial join (catalog saved, binding deferred), changed state and failed check. Give that check to retry and stop.
 
-   Only then bind the project.
+   Root read verified. Write access and project path permissions remain unverified. Explain this and ask whether to switch this project's default (all worktrees) from `<prior>` to `<slug>`. If declined, report joined without switching and stop. Keep the original entry for other projects and permissions. Never remove it during adoption.
+
+   On confirmation set the default conditionally. For no prior binding use `--expect=`. Require exact `OK <slug>` before listing again.
 
    ```bash
-   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --set '<slug>' --bind "${CLAUDE_PROJECT_DIR}"
+   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --set '<slug>' --expect=<shell-escaped-prior> --bind "${CLAUDE_PROJECT_DIR}"
    ```
 
-   Require `OK <slug>` and the matching catalog row now starred. Otherwise report partial join, binding unconfirmed, old entry kept, give failed command and stop.
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --list --bind "${CLAUDE_PROJECT_DIR}"
+   ```
 
-   Offer cleanup. If declined keep the old entry. After explicit confirmation recheck the old name. Only on the identical `DIRECT` row run `claude mcp remove --scope <scope> -- <shell-escaped-old-name>` using the checked scope. On mismatch or failure report verified join and incomplete cleanup, give the recheck command and stop.
+   Require matching `<slug> remote <host> <insecure> *` in that fresh catalog. Either command failed, binding changed or unexpected output: report partial join, binding unconfirmed and failed check. Stop without retrying the switch. On success confirm both connections retained.
 
 4.{{else}}{{if ne .Harness "opencode"}}   Registration failure (non-zero exit): the catalog row and binding are already committed, so surface the exact error, report the join as partial ({{.Store}} joined and bound, MCP server not registered), give the command as the retry, and do not confirm.
 {{end}}

@@ -599,6 +599,36 @@ func TestCursorArtifactsPutHarnessFlagBeforeSubcommand(t *testing.T) {
 	}
 }
 
+func TestClaudeAdoptionChecksTheSavedDefault(t *testing.T) {
+	root, err := findRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifacts, err := renderAll(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range artifacts {
+		if a.Target == nil || a.Target.Harness != "claude" || filepath.Base(a.Path) != "soul-join.md" {
+			continue
+		}
+		prompt := string(a.Content)
+		before, after, ok := strings.Cut(prompt, "registry memory-default --set")
+		if !ok || !strings.Contains(before, "force: true") || !strings.Contains(before, "registry memory-default --list") {
+			t.Fatal("adoption must check prior binding and verify reads before binding")
+		}
+		line, rest, _ := strings.Cut(after, "\n")
+		if !strings.Contains(line, "--expect") || !strings.Contains(rest, "registry memory-default --list") {
+			t.Fatal("adoption must guard the switch and reread the catalog")
+		}
+		if strings.Contains(prompt, "mcp remove --scope <scope>") || strings.Contains(prompt, "mcp remove --scope user -- <shell-escaped-old-name>") {
+			t.Fatal("adoption must preserve the original connection")
+		}
+		return
+	}
+	t.Fatal("missing Claude join command")
+}
+
 func TestRenderTemplateIncludesPartials(t *testing.T) {
 	dir := t.TempDir()
 	partial := filepath.Join(dir, "store.tmpl")

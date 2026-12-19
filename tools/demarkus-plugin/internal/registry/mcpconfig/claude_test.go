@@ -109,6 +109,14 @@ esac
 		want            bool
 	}{
 		{"other: echo", "mark://team", true, true, true},
+		{"", "team", true, true, true},
+		{"", "mark://team/", true, true, true},
+		{"", "mark://team#token=PRIVATE", true, false, true},
+		{"", "mark://team#token=%20", true, false, false},
+		{"", "mark://team#token=PRIVATE%00", true, false, false},
+		{"", "mark://other#token=PRIVATE", true, false, false},
+		{"", "mark://team/other#token=PRIVATE", true, false, false},
+		{"", "mark://team:bad#token=PRIVATE", true, true, false},
 		{"team-soul: echo", "mark://team", true, true, false},
 		{"TEAM_SOUL: https://example.com", "mark://team", true, true, false},
 		{"", "mark://other", true, true, false},

@@ -51,6 +51,131 @@ func TestAdoptionPreservesConnectionsUntilBinding(t *testing.T) {
 	}
 }
 
+func TestAdoptionResumesAfterSavingCredentials(t *testing.T) {
+	home := registrytest.SetupHomeWith(t, map[string]string{"soul-team-soul.token": "original", "project-souls": "/proj\tprior\n"})
+	path := filepath.Join(home, ".demarkus", "soul-team-soul.token")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := Adopt("team.example", "original", false, "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.Stat(result.TokenFile); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("replaced saved credential: %v", err)
+	}
+	if row, ok, err := catalog.RemoteRow(result.Slug); err != nil || !ok || row.TokenFile != path {
+		t.Fatalf("catalog row: %+v, %v", row, err)
+	}
+	if rows, err := config.ProjectBindings(); err != nil || len(rows) != 1 || rows[0].Store != "prior" {
+		t.Fatalf("bindings: %+v, %v", rows, err)
+	}
+}
+
+func TestAdoptionRejectsUnsafeCredentialRecovery(t *testing.T) {
+	for _, test := range []string{"no-token", "symlink", "shared", "readable"} {
+		t.Run(test, func(t *testing.T) {
+			home := registrytest.SetupHome(t)
+			path := filepath.Join(home, ".demarkus", "soul-team-soul.token")
+			token := "original"
+			if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			switch test {
+			case "no-token":
+				token = ""
+			case "symlink":
+				if err := os.Rename(path, path+".original"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path+".original", path); err != nil {
+					t.Fatal(err)
+				}
+			case "shared":
+				registrytest.RegisterRow(t, config.MemoryRow{Slug: "other", Host: "mark://other.example", TokenFile: path})
+			case "readable":
+				if err := os.Chmod(path, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := Adopt("team.example", token, false, "team"); err == nil || !strings.Contains(err.Error(), "credentials") {
+				t.Fatalf("credential conflict: %v", err)
+			}
+			if body, err := os.ReadFile(path); err != nil || string(body) != "original" {
+				t.Fatalf("previous credential lost: %v", err)
+			}
+			if _, ok, err := catalog.RemoteRow("team-soul"); err != nil || ok {
+				t.Fatalf("unexpected catalog change: %v, %v", ok, err)
+			}
+		})
+	}
+}
+
+func TestAdoptionRejectsCredentialAliases(t *testing.T) {
+	for _, kind := range []string{"spelling", "symlink", "hardlink", "absent", "dangling", "directory"} {
+		t.Run(kind, func(t *testing.T) {
+			home := registrytest.SetupHome(t)
+			dir := filepath.Join(home, ".demarkus")
+			const filename = "soul-team-soul.token"
+			path := filepath.Join(dir, filename)
+			other := filepath.Join(dir, "other.token")
+			absent := kind == "absent" || kind == "dangling" || kind == "directory"
+			if !absent {
+				if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch kind {
+			case "spelling", "absent":
+				other = dir + "/./" + filename
+			case "symlink", "dangling":
+				if err := os.Symlink(filename, other); err != nil {
+					t.Fatal(err)
+				}
+			case "hardlink":
+				if err := os.Link(path, other); err != nil {
+					t.Fatal(err)
+				}
+			case "directory":
+				if err := os.Symlink(dir, other); err != nil {
+					t.Fatal(err)
+				}
+				other = filepath.Join(other, filename)
+			}
+			registrytest.RegisterRow(t, config.MemoryRow{Slug: "other", Host: "mark://other.example", TokenFile: other})
+			if _, err := Adopt("team.example", "original", false, "team"); err == nil || !strings.Contains(err.Error(), "credentials") {
+				t.Fatalf("expected credential conflict, got %v", err)
+			}
+			if absent {
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Fatalf("created a shared credential: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestAdoptionRejectsInvalidCredentials(t *testing.T) {
+	home := registrytest.SetupHome(t)
+	for _, input := range []struct{ host, token string }{
+		{"team.example", " "},
+		{"mark://team.example#token=%20", ""},
+		{"team.example", "PRIVATE\x00"},
+		{"mark://team.example#token=PRIVATE%00", ""},
+	} {
+		if _, err := Adopt(input.host, input.token, false, "team"); err == nil || !strings.Contains(err.Error(), "token") || strings.Contains(err.Error(), "PRIVATE") {
+			t.Fatalf("expected token error, got %v", err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".demarkus", "soul-team-soul.token")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected credential write: %v", err)
+	}
+	if rows, err := config.RemoteMemoryRows(); err != nil || len(rows) != 0 {
+		t.Fatalf("unexpected catalog change: %v, %v", rows, err)
+	}
+}
+
 func TestAdoptionKeepsUnclaimedCredentials(t *testing.T) {
 	home := registrytest.SetupHomeWith(t, map[string]string{"soul-team-soul.token": "preserve"})
 	if _, err := Adopt("team.example", "new", false, "team"); err == nil {

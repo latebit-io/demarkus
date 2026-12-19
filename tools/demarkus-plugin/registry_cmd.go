@@ -411,8 +411,19 @@ func registryMemoryDefault(args []string) {
 	list := fs.Bool("list", false, "list the catalog")
 	set := fs.String("set", "", "set DIR's default memory to SLUG")
 	bind := fs.String("bind", "", "the project directory")
+	var expected *string
+	fs.Func("expect", "require this prior default (empty for unbound)", func(slug string) error {
+		if expected != nil {
+			return errors.New("supply --expect only once")
+		}
+		expected = &slug
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		fail("memory-default: " + err.Error())
+	}
+	if fs.NArg() != 0 || *list && (*set != "" || expected != nil) {
+		fail("memory-default: choose --list or --set SLUG [--expect PRIOR]")
 	}
 	if *bind == "" {
 		fail("memory-default: --bind DIR is required")
@@ -427,7 +438,7 @@ func registryMemoryDefault(args []string) {
 			fail("memory-default: write listing: " + err.Error())
 		}
 	case *set != "":
-		out, err := hosttools.Default(*bind, *set)
+		out, err := hosttools.Default(*bind, *set, expected)
 		if err != nil {
 			fail(err.Error())
 		}

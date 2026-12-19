@@ -6,6 +6,7 @@ package join
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/project"
@@ -62,6 +63,9 @@ func (target joinTarget) direct(rawHost, token string, insecure bool) (*Result, 
 			return nil, fmt.Errorf("both explicit token input and a join-URL token were given; pass one")
 		}
 		token = j.Token
+	}
+	if err := statefile.ValidateField("memory token", token); err != nil {
+		return nil, err
 	}
 	slug := catalog.DirectSlug(j.Host, target.oldName)
 	if slug == "" {
@@ -204,33 +208,23 @@ func (p *joinPlan) mutations() ([]statefile.Mutation, string, error) {
 	}
 	kept = append(kept, p.row.Record())
 
-	mutations := make([]statefile.Mutation, 0, 3)
-	var tokenDelete *statefile.Mutation
-	if p.token != "" {
-		mutation, err := statefile.Put(p.row.TokenFile, []byte(p.token), 0o600)
-		if err != nil {
-			return nil, "", err
-		}
-		mutations = append(mutations, mutation)
-	} else {
-		mutation, err := statefile.Delete(p.managedTokenFile)
-		if err != nil {
-			return nil, "", err
-		}
-		tokenDelete = &mutation
+	credential, err := p.credentialMutation()
+	if err != nil {
+		return nil, "", err
 	}
 	rowsWrite, err := statefile.Put(p.memoriesPath, []byte(strings.Join(kept, "\n")+"\n"), 0o644)
 	if err != nil {
 		return nil, "", err
 	}
+	mutations := make([]statefile.Mutation, 0, 3)
+	if credential != nil && p.token != "" {
+		mutations = append(mutations, *credential)
+	}
 	mutations = append(mutations, rowsWrite)
-	// Publish the tokenless catalog row before removing the old token so readers
-	// never observe a token-backed row whose credential file is already gone.
-	if tokenDelete != nil {
-		mutations = append(mutations, *tokenDelete)
+	if credential != nil && p.token == "" {
+		mutations = append(mutations, *credential)
 	}
 	if p.bindDir != "" {
-		// Resolved here, under the bindings lock: the rows it replaces are the rows there.
 		target, err := project.BindTarget(p.bindDir)
 		if err != nil {
 			return nil, "", err
@@ -262,11 +256,102 @@ func (p *joinPlan) requireUnusedTarget() error {
 		if config.SameName(row.Slug, p.row.Slug) {
 			return fmt.Errorf("store %q already exists, verify the existing join before continuing", row.Slug)
 		}
+		if p.token == "" || row.TokenFile == "" || row.TokenFile == "-" {
+			continue
+		}
+		shared, err := referencesCredential(row.TokenFile, p.managedTokenFile)
+		if err != nil {
+			return fmt.Errorf("check credentials for %q: %w", row.Slug, err)
+		}
+		if shared {
+			return fmt.Errorf("credentials for %q are in use by another store", p.row.Slug)
+		}
 	}
-	if _, err := os.Lstat(p.managedTokenFile); err == nil {
-		return fmt.Errorf("credentials already exist for %q, resolve the conflict before adopting", p.row.Slug)
-	} else if !os.IsNotExist(err) {
+	return nil
+}
+
+func referencesCredential(path, managed string) (bool, error) {
+	for range 40 {
+		if path == managed {
+			return true, nil
+		}
+		dir, name := filepath.Split(path)
+		info, err := os.Lstat(path)
+		switch {
+		case os.IsNotExist(err):
+			if !strings.EqualFold(name, filepath.Base(managed)) {
+				return false, nil
+			}
+			if dir == "" {
+				dir = "."
+			}
+			return sameFile(dir, filepath.Dir(managed))
+		case err != nil:
+			return false, err
+		case info.Mode()&os.ModeSymlink == 0:
+			return sameFile(path, managed)
+		}
+		next, err := os.Readlink(path)
+		if err != nil {
+			return false, err
+		}
+		if !filepath.IsAbs(next) {
+			next = dir + next
+		}
+		path = next
+	}
+	return false, fmt.Errorf("too many credential symlinks")
+}
+
+func sameFile(a, b string) (bool, error) {
+	first, err := os.Stat(a)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	second, err := os.Stat(b)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(first, second), nil
+}
+
+func (p *joinPlan) credentialMutation() (*statefile.Mutation, error) {
+	if p.adopting {
+		info, err := os.Lstat(p.managedTokenFile)
+		switch {
+		case err == nil:
+			return nil, p.checkSavedCredential(info)
+		case !os.IsNotExist(err):
+			return nil, err
+		case p.token == "":
+			return nil, nil
+		}
+	}
+	if p.token == "" {
+		remove, err := statefile.Delete(p.managedTokenFile)
+		return &remove, err
+	}
+	save, err := statefile.Put(p.managedTokenFile, []byte(p.token), 0o600)
+	return &save, err
+}
+
+func (p *joinPlan) checkSavedCredential(info os.FileInfo) error {
+	conflict := fmt.Errorf("credentials already exist for %q, resolve the conflict before adopting", p.row.Slug)
+	if p.token == "" || info.Mode() != 0o600 || info.Size() != int64(len(p.token)) {
+		return conflict
+	}
+	saved, err := os.ReadFile(p.managedTokenFile)
+	if err != nil {
 		return err
+	}
+	if string(saved) != p.token {
+		return conflict
 	}
 	return nil
 }

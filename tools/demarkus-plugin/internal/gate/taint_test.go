@@ -128,8 +128,10 @@ func TestTaintChecksWritesAndDraftSubmissions(t *testing.T) {
 		{"demarkus-memory__mark_curate", map[string]any{}, "allow"},
 		{"demarkus-memory__mark_curate", map[string]any{"apply": true}, "ask"},
 		{"demarkus-memory__mark_promote", map[string]any{"phase": "stage"}, "allow"},
+		{"demarkus-memory__mark_promote", map[string]any{"phase": "stage", "body": "shared"}, "ask"},
 		{"demarkus-memory__mark_promote", map[string]any{"phase": "stamp"}, "ask"},
 		{"demarkus-memory__mark_promote", map[string]any{"phase": "refresh"}, "allow"},
+		{"demarkus-memory__mark_promote", map[string]any{"phase": "refresh", "body": "live copy"}, "ask"},
 		{"demarkus-memory__mark_promote", map[string]any{"phase": "refresh", "packet": "p"}, "ask"},
 		{"knowledge__mark_promote", map[string]any{"phase": "dry_run", "body": "draft"}, "ask"},
 		{"knowledge__mark_promote", map[string]any{"phase": "apply"}, "ask"},
@@ -144,6 +146,36 @@ func TestTaintChecksWritesAndDraftSubmissions(t *testing.T) {
 			if d := mustEval(t, &input); d.Decision != tc.want || d.UpdatedInput != nil {
 				t.Errorf("%s %v: got %q (%s), want %s without rewrite", tc.tool, tc.args, d.Decision, d.Reason, tc.want)
 			}
+		}
+	}
+}
+
+func TestRefreshApprovalSeparatesSharingAndApplying(t *testing.T) {
+	setupHome(t, map[string]string{"souls": "team\tmark://team.example\t0\t-\n"})
+	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
+	in := Input{
+		ToolName:  "mcp__team__mark_promote",
+		ToolInput: map[string]any{"url": "/doc.md", "phase": "refresh", "body": "live text", "target": "mark://world/doc.md@v2"},
+		Taint:     []string{"WebFetch"},
+	}
+	plan := mustEval(t, &in)
+	if plan.Decision != "ask" || !strings.Contains(plan.Reason, "refresh") || strings.Contains(plan.Reason, "live text") {
+		t.Fatalf("plan: %+v", plan)
+	}
+	in.ToolInput["packet"] = "p"
+	apply := mustEval(t, &in)
+	if apply.Decision != "ask" || apply.Reason == plan.Reason {
+		t.Fatalf("apply: %+v", apply)
+	}
+}
+
+func TestBareRefreshNamesTheLocalDestination(t *testing.T) {
+	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n"})
+	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
+	for _, phase := range []string{"refresh", "stage"} {
+		in := Input{Tool: "mark_promote", Input: map[string]any{"phase": phase, "body": "live text"}, Taint: []string{"WebFetch"}}
+		if d := mustEval(t, &in); d.Decision != "ask" || !strings.Contains(d.Reason, "local soul") {
+			t.Errorf("%s: %+v", phase, d)
 		}
 	}
 }

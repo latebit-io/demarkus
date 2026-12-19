@@ -233,7 +233,8 @@ func contentDecision(pt toolname.Parsed, args map[string]any) *Decision {
 }
 
 func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decision) (*Decision, []string, error) {
-	preview := pt.Verb == "promote" && args["phase"] == promote.PhaseDryRun
+	body, _ := args["body"].(string)
+	preview := pt.Verb == "promote" && reportOnly(pt, args) && (args["phase"] == promote.PhaseDryRun || body != "")
 	if d.Decision == "block" || (!preview && !writes(pt, args)) {
 		return nil, nil, nil
 	}
@@ -249,7 +250,7 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 				unreadable = Warn
 			}
 			if preview {
-				return &Decision{Decision: string(unreadable), quiet: quiet, Reason: previewWarning(args,
+				return &Decision{Decision: string(unreadable), quiet: quiet, Reason: previewWarning(pt.Server, args,
 					fmt.Sprintf("The session transcript could not be read (%v).", err))}, []string{"unreadable transcript"}, nil
 			}
 			return &Decision{Decision: string(unreadable), quiet: quiet, Reason: fmt.Sprintf(
@@ -261,7 +262,7 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 		return nil, nil, nil
 	}
 	if preview {
-		return &Decision{Decision: string(s), quiet: quiet, Reason: previewWarning(args,
+		return &Decision{Decision: string(s), quiet: quiet, Reason: previewWarning(pt.Server, args,
 			fmt.Sprintf("This session read untrusted content (%s).", strings.Join(sources, "; ")))}, sources, nil
 	}
 	return &Decision{Decision: string(s), quiet: quiet, Reason: fmt.Sprintf(
@@ -269,7 +270,14 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 		pt.Verb, urlOr(args, "the store"), strings.Join(sources, "; "))}, sources, nil
 }
 
-func previewWarning(args map[string]any, reason string) string {
+func previewWarning(server string, args map[string]any, reason string) string {
+	if args["phase"] != promote.PhaseDryRun {
+		if server == "" {
+			server = "the local soul"
+		}
+		return fmt.Sprintf("The %s request sends the document body to %s. %s Review what you share. Applying changes requires a separate decision.",
+			args["phase"], server, reason)
+	}
 	return fmt.Sprintf("A promotion preview sends the draft body and metadata to %s. %s Review what you share. Publishing requires a separate decision.",
 		urlOr(args, "the Knowledge broker"), reason)
 }
