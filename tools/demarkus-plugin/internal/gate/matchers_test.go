@@ -13,10 +13,8 @@ import (
 	"github.com/latebit-io/demarkus/protocol/toolvocab"
 )
 
-// Every host's write hook names exactly the tools the gate holds: a verb
-// added to mcpfmt.StoreWriteTools without its matcher would skip the gate.
 func TestHookMatchersNameTheStoreWrites(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..") // this package's repo root
+	root := filepath.Join("..", "..", "..", "..")
 	want := make([]string, 0, len(mcpfmt.StoreWriteTools))
 	for tool := range mcpfmt.StoreWriteTools {
 		want = append(want, strings.TrimPrefix(tool, "mark_"))
@@ -32,9 +30,8 @@ func TestHookMatchersNameTheStoreWrites(t *testing.T) {
 		"plugins/codex-memory/hooks/hooks.json",
 		"plugins/antigravity-knowledge/hooks.json",
 		"plugins/codex-knowledge/hooks/hooks.json",
-		"plugins/antigravity-memory/hooks/gate-pre.sh",
-		"plugins/antigravity-knowledge/hooks/gate-pre.sh",
-		"plugins/opencode-memory/src/taint.ts",
+		"plugins/claude-code/hooks/run.sh",
+		"plugins/opencode-memory/src/runtime.ts",
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
 		if err != nil {
@@ -42,8 +39,7 @@ func TestHookMatchersNameTheStoreWrites(t *testing.T) {
 		}
 		var found [][]string
 		for line := range strings.SplitSeq(string(raw), "\n") {
-			// Cursor's after-hook tracks journal activity, not the gate.
-			if strings.Contains(line, "mark-activity") {
+			if strings.Contains(line, "cursor memory activity") {
 				continue
 			}
 			found = append(found, verbs.FindAllStringSubmatch(line, -1)...)
@@ -80,12 +76,12 @@ func TestCursorRecallMatcherCoversEverySoulRead(t *testing.T) {
 	}
 	var matcher *regexp.Regexp
 	for _, h := range doc.Hooks.Before {
-		if strings.HasSuffix(h.Command, "/recall.sh") {
+		if strings.HasSuffix(h.Command, "/run.sh cursor memory recall-first") {
 			matcher = regexp.MustCompile(h.Matcher)
 		}
 	}
 	if matcher == nil {
-		t.Fatal("no beforeMCPExecution entry runs recall.sh")
+		t.Fatal("no beforeMCPExecution entry runs recall-first")
 	}
 	for tool := range toolvocab.Consult {
 		if !matcher.MatchString("MCP:" + tool) {
@@ -95,6 +91,43 @@ func TestCursorRecallMatcherCoversEverySoulRead(t *testing.T) {
 	for tool := range mcpfmt.StoreWriteTools {
 		if matcher.MatchString("MCP:" + tool) {
 			t.Errorf("recall matcher %q runs on the write %s", matcher, tool)
+		}
+	}
+}
+
+func TestWriteHooksMatchOnlyWholeToolNames(t *testing.T) {
+	for _, plugin := range []string{"claude-code", "claude-code-knowledge", "cursor-memory", "cursor-knowledge"} {
+		file, event := ".claude-plugin/plugin.json", "PreToolUse"
+		prefixes := []string{"mcp__demarkus-memory__"}
+		if strings.HasPrefix(plugin, "cursor") {
+			file, event = "hooks/hooks.json", "beforeMCPExecution"
+			prefixes = append(prefixes, "", "MCP:", "team_")
+		}
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugins", plugin, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest struct {
+			Hooks map[string][]struct{ Matcher string } `json:"hooks"`
+		}
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		var re *regexp.Regexp
+		for _, hook := range manifest.Hooks[event] {
+			if strings.Contains(hook.Matcher, "archive") {
+				re = regexp.MustCompile(hook.Matcher)
+			}
+		}
+		if re == nil {
+			t.Fatalf("%s: no write matcher", plugin)
+		}
+		for _, prefix := range prefixes {
+			for tool := range mcpfmt.StoreWriteTools {
+				if !re.MatchString(prefix+tool) || re.MatchString(prefix+"book"+tool) || re.MatchString(prefix+tool+"_preview") {
+					t.Errorf("%s: %q mismatches %q or a near miss", plugin, re, prefix+tool)
+				}
+			}
 		}
 	}
 }

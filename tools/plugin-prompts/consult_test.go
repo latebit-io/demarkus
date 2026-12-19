@@ -86,11 +86,11 @@ func TestRenderConsultBrands(t *testing.T) {
 	}
 	for _, name := range []string{"solo", "acme-knowledge", "plain"} {
 		pre, _ := hookMatchers(t, files[name+"/.claude-plugin/plugin.json"])
-		if !slices.Contains(pre, "mcp__.*") || strings.Count(files[name+"/.claude-plugin/plugin.json"], `/hooks/consult-pre.sh"`) != 1 {
-			t.Errorf("%s does not run consult-pre.sh once on MCP calls: %v", name, pre)
+		if !slices.Contains(pre, "mcp__.*") || strings.Count(files[name+"/.claude-plugin/plugin.json"], `/hooks/run.sh claude knowledge consult-first"`) != 1 {
+			t.Errorf("%s does not run consult-first once on MCP calls: %v", name, pre)
 		}
-		if files[name+"/hooks/consult-pre.sh"] == "" {
-			t.Errorf("%s lacks hooks/consult-pre.sh", name)
+		if files[name+"/hooks/run.sh"] == "" {
+			t.Errorf("%s lacks hooks/run.sh", name)
 		}
 	}
 	for _, name := range []string{"plain", "acme-brain"} {
@@ -101,8 +101,9 @@ func TestRenderConsultBrands(t *testing.T) {
 		}
 	}
 	if pre, _ := hookMatchers(t, files["acme-brain/.claude-plugin/plugin.json"]); !slices.Contains(pre, "*") ||
-		files["acme-brain/hooks/recall-pre.sh"] == "" {
-		t.Errorf("memory brand does not run recall-pre.sh on every call: %v", pre)
+		!strings.Contains(files["acme-brain/.claude-plugin/plugin.json"], `/hooks/run.sh claude memory recall-first"`) ||
+		files["acme-brain/hooks/run.sh"] == "" {
+		t.Errorf("memory brand does not run recall-first on every call: %v", pre)
 	}
 }
 
@@ -116,8 +117,8 @@ func TestRenderCursorConsultBrands(t *testing.T) {
 	for _, name := range []string{"solo", "gated", "plain"} {
 		hooks := cursorHooks(t, files[name+"/hooks/hooks.json"])["beforeMCPExecution"]
 		last := len(hooks) - 1
-		if last < 1 || hooks[last] != "./hooks/consult.sh\t\tfalse" || files[name+"/hooks/consult.sh"] == "" {
-			t.Errorf("%s beforeMCPExecution = %v, want consult.sh last, unmatched, failing open", name, hooks)
+		if last < 1 || hooks[last] != "./hooks/run.sh cursor knowledge consult-first\t\tfalse" || files[name+"/hooks/run.sh"] == "" {
+			t.Errorf("%s beforeMCPExecution = %v, want consult-first last, unmatched, failing open", name, hooks)
 		}
 		for _, hook := range hooks[:max(last, 0)] {
 			if !strings.HasSuffix(hook, "\ttrue") {

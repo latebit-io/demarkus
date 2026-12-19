@@ -4,7 +4,7 @@ Local, versioned project memory for [Cursor](https://cursor.com), via [demarkus]
 
 ## What it does
 
-- **Zero-config provisioning.** On each new conversation the `sessionStart` hook downloads the pinned demarkus binaries, generates a `0600` capability token, and spawns a managed local `demarkus-server`. The bundled `mcp.json` wires the `demarkus-memory` MCP server (`demarkus-plugin mcp-serve`).
+- **Zero-config provisioning.** When Cursor starts `demarkus-memory`, the launcher in `mcp.json` installs the helper. `demarkus-plugin launch` installs the pinned binaries, generates a private capability token, starts a managed local `demarkus-server` and serves MCP.
 - **Standing guidance.** "Recall first, record as you go" guidance is injected into every conversation so the agent self-documents to the soul.
 - **Publish tag-gate.** A tagless `mark_publish` is invisible to `mark_lookup` forever; the `beforeMCPExecution` hook makes that loud at write time (`warn` by default, `block` and `ask` available; Cursor supports `ask` natively).
 - **Destination gate.** When a repo is bound to a specific soul, a write aimed at a different soul is denied (default `block`).
@@ -36,15 +36,17 @@ git clone https://github.com/latebit-io/demarkus
 ln -s "$PWD/demarkus/plugins/cursor-memory" ~/.cursor/plugins/local/demarkus-memory
 ```
 
-Restart Cursor. The first conversation provisions the memory; if the `demarkus-memory` MCP server shows as failed before that (the binary is installed by the first `sessionStart`), toggle it once under Cursor Settings → MCP. Use `/soul-status` to diagnose and `/soul-init` to reconfigure (adopt an existing server, switch modes).
+Restart Cursor and run `/soul-status` in a new conversation to check the connection. Use `/soul-init` to adopt an existing server or switch modes.
 
 ### Update
 
 Marketplace installs refresh from the repository (enable **Auto Refresh** in marketplace settings, or click **Refresh**). A local symlink follows `git pull`. Restart Cursor after an update that changes the MCP wiring.
 
+Journal reminders carry over during upgrades and rollbacks for conversation IDs up to 128 characters using ASCII letters, digits, underscores and hyphens. For other IDs, the helper tracks reminders separately because the old hooks could map two IDs to the same file. Save any pending journal entry before switching versions in those conversations.
+
 ## Architecture
 
-- `hooks/hooks.json` and `hooks/*.sh`: zero-logic bash shims. Each pipes Cursor's hook payload to `~/.demarkus/bin/demarkus-plugin` with `--format cursor` and prints the binary's answer. They fail open when the binary is absent. `hooks/test.sh` is their contract test (a fake binary records the calls).
+- `hooks/hooks.json` routes Cursor events through `hooks/run.sh` to `demarkus-plugin`. The [hook tests](../../scripts/test-hook-commands.sh) exercise both plugins.
 - `scripts/bootstrap.sh`: installs the pinned `demarkus-plugin` binary; byte-identical across every plugin.
 - `mcp.json`: the local soul's server. Joined souls and knowledge systems are registered in `~/.cursor/mcp.json` by `demarkus-plugin registry mcp --harness cursor add|add-http|remove|list`.
 - `commands/*.md`, `context/`, and `skills/`: generated distribution artifacts. Edit the monorepo's `plugins/prompt-source/`, then run `cd tools && go run ./plugin-prompts write`.

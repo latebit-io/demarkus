@@ -4,15 +4,16 @@ Consult a shared catalog, check its health and promote reviewed notes. This plug
 
 ## Install
 
-Use the Codex CLI on macOS or Linux with Bash, curl, tar, install and either sha256sum or shasum. This checkout needs Go for the first build. From the repository root, skip the build and marketplace commands if you already ran them for Memory.
+Run these commands in a terminal on macOS or Linux. Skip the first command if you already added the Demarkus marketplace for Memory.
 
 ```bash
-bash scripts/build-codex-helper.sh
-codex plugin marketplace add "$PWD"
+codex plugin marketplace add latebit-io/demarkus
 codex plugin add demarkus-knowledge@demarkus
 ```
 
-In Codex, open `/hooks`, review and trust the Demarkus hooks and start a new session. Session start installs the shared helper and loads guidance for joined systems. Trusted hooks provide recall reminders and write checks. An `ask` verdict blocks the write because Codex cannot prompt for that hook decision. The broker enforces its own publishing policy.
+Open `/hooks` in Codex and review the Demarkus hooks. Once you trust them, start a new thread. The session hook installs the shared helper and loads guidance for joined systems. Codex uses Git for the marketplace. Setup uses Bash, curl, tar, install and either sha256sum or shasum.
+
+Trusted hooks provide recall reminders and write checks. An `ask` verdict blocks the write because Codex cannot prompt for that hook decision. The broker enforces its own publishing policy.
 
 ## Connect a broker
 
@@ -30,4 +31,15 @@ Start a new thread after adding or changing an endpoint. The write hook checks i
 
 A second `PreToolUse` hook refuses a listed live source once per turn until the knowledge system has been read. It is off until you list sources in `~/.demarkus/plugin-knowledge.consult-first`: [Consult-first check](../claude-code-knowledge/README.md#consult-first-check). Trust the new entry in `/hooks` after an update.
 
-The build installs `~/.demarkus/bin/demarkus-plugin-codex` for hooks and endpoint checks. A hook runs this build when the shared helper is missing, predates Codex, or cannot confirm that hook and this build can. After updating the checkout, rebuild the helper, rerun `codex plugin add demarkus-knowledge@demarkus`, review changed hooks and restart Codex. Edit prompts in [prompt-source](../prompt-source/).
+## Update
+
+```bash
+codex plugin marketplace upgrade demarkus
+codex plugin add demarkus-knowledge@demarkus
+```
+
+If you registered a local checkout, pull its latest changes in place of the marketplace upgrade.
+
+Codex can ask for fresh hook approval even when only the plugin version changed. Open `/hooks` and review the Demarkus entries. If an open thread still says `plugin contents changed; hook approval required`, restart Codex and resume the thread to load the approved hooks.
+
+For local builds and tests, see [Development](../codex-memory/#development). Edit prompts in [prompt-source](../prompt-source/).

@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "demarkus-memory": {
-      "command": "${CURSOR_PLUGIN_ROOT}/scripts/mcp-launch.sh",
-      "args": ["mcp-serve"]
+      "command": "${CURSOR_PLUGIN_ROOT}/hooks/run.sh",
+      "args": ["cursor", "memory", "mcp-serve"]
     }
   }
 }

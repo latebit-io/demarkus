@@ -73,9 +73,7 @@ Use the exact configured target if pinned. Removal leaves shared registrations a
 
 ## Development
 
-Runtime prompt files under `commands/`, `context/`, and `skills/` are generated from `plugins/prompt-source/`. Edit the canonical templates, then run `cd tools && go run ./plugin-prompts write`; CI rejects manual drift.
-
-`src/package.ts` is a checked copy of the memory package's prompt-registration adapter. Both packages ship their own generated artifacts and have no cross-package runtime dependency. OpenCode remains outside the [brand generator's supported bases](../brands/README.md).
+Edit this package’s MCP configuration in `src/demarkus-knowledge.ts`. For shared event handlers, approval handling, helper calls and generated prompts, follow the [plugin maintenance guide](../README.md). Each package includes the files it needs to run independently.
 
 ```bash
 cd plugins/opencode-knowledge

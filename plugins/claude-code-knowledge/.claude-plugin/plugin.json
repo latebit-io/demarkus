@@ -1,6 +1,6 @@
 {
   "name": "demarkus-knowledge",
-  "version": "0.5.292",
+  "version": "0.5.293",
   "description": "Join an organizational demarkus knowledge system from Claude. Registers the broker as an OAuth MCP server, steers sessions to the shared catalog, and enforces publishing policy. Runs no local server; a shared helper binary provides gates and guidance.",
   "author": {
     "name": "latebit",
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-start.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude knowledge session-start",
             "timeout": 600
           }
         ]
@@ -22,12 +22,12 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)",
+        "matcher": "^mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)$",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/gate-pre.sh",
-            "timeout": 20
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude knowledge gate-pre",
+            "timeout": 26
           }
         ]
       },
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/consult-pre.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude knowledge consult-first",
             "timeout": 20
           }
         ]
@@ -44,11 +44,11 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)",
+        "matcher": "^mcp__.*__mark_(publish|append|archive|curate|promote|graph_publish)$",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/gate-post.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude knowledge gate-post",
             "timeout": 20
           }
         ]
@@ -59,7 +59,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/recall-nudge.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/run.sh claude knowledge recall",
             "timeout": 10
           }
         ]

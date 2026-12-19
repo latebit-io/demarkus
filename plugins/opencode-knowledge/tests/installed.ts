@@ -7,7 +7,6 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Plugin } from "@opencode/plugin";
 
-// Exercise only the packed files, outside the checkout and its node_modules.
 const entry = pathToFileURL(process.env.DEMARKUS_TEST_PLUGIN!);
 const installed = await import(new URL("./src/demarkus-knowledge.ts", entry).href);
 const exported = await import(entry.href);
@@ -32,9 +31,15 @@ let text = "";
 process.stdin.on("data", chunk => { text += chunk; });
 process.stdin.on("end", () => {
   const request = JSON.parse(text);
-  if (command === "gate") {
+  if (command === "activity") {
+    if (request.calls[0].tool === "webfetch") request.taint = ["webfetch https://evil.example"];
+    console.log(JSON.stringify({changedFiles: false, journalWrite: false, taint: request.taint}));
+  } else if (command === "gate" && process.argv[3] === "--strict") {
     fs.appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(request) + "\\n");
-    console.log(JSON.stringify({decision: request.input.decision || "allow", reason: "policy reason"}));
+    const decision = request.input.decision || "allow";
+    const stamp = decision === "ask" && request.taint.length
+      ? { "source-trust": "tainted", "source-trust-from": "verified by helper" } : undefined;
+    console.log(JSON.stringify({decision, reason: "policy reason", stamp}));
   } else if (command === "nudge") console.log(JSON.stringify({nudge: "Recall " + request.prompt}));
   else process.exit(1);
 });
@@ -214,7 +219,7 @@ test("installed V2 setup wires MCP and executes commands with attachments and li
 test("V2 guidance stays model-only, retries unavailable guidance and expires session nudges", async (t) => {
   const h = harness("/v2-guidance");
   let attempts = 0;
-  const stop = await installed.setupV2(h.ctx, { guidance: async () => ++attempts === 1 ? null : "Guidance" });
+  const stop = await installed.setupV2(h.ctx, { guidance: async () => ++attempts === 1 ? null : { context: "Guidance", status: "" } });
   t.after(stop);
   const prompt = { sessionID: "s1", prompt: { text: "original" } };
   await h.hooks.get("prompt")!(prompt);
@@ -242,7 +247,7 @@ test("V2 bounds failed guidance retries per prompt and recovers when the helper 
   let attempts = 0;
   let ready = false;
   t.after(await installed.setupV2(h.ctx, {
-    guidance: async () => { attempts++; return ready ? "Guidance" : null; },
+    guidance: async () => { attempts++; return ready ? { context: "Guidance", status: "" } : null; },
     nudge: async () => "",
   }));
   for (let i = 0; i < 8; i++) await h.hooks.get("context")!({ sessionID: "s1", system: [] });
@@ -260,7 +265,7 @@ test("V2 shares concurrent guidance lookups and caches successful empty guidance
   let attempts = 0;
   let finish: (value: string | null) => void = () => {};
   t.after(await installed.setupV2(h.ctx, {
-    guidance: () => { attempts++; return new Promise<string | null>((resolve) => { finish = resolve; }); },
+    guidance: () => { attempts++; return new Promise((resolve) => { finish = (value) => resolve(value === null ? null : { context: value, status: "" }); }); },
     nudge: async () => "",
   }));
   for (const value of [null, ""]) {
@@ -313,16 +318,16 @@ test("V2 hands an ask to the host permission prompt once a demarkus call shows t
   const after = h.hooks.get("execute.after")!;
   const evaluate = h.hooks.get("permission.evaluate")!;
   const check = (id: string, tool: string) => ({ sessionID: "s1", action: tool, resources: ["*"], source: { type: "tool", messageID: "m", id }, effect: "allow", message: undefined as string | undefined });
-  const publish = { tool: "acme_mark_publish", sessionID: "s1", input: { decision: "ask", metadata: { tags: "a" } } };
+  const publish = { tool: "acme_mark_publish", sessionID: "s1", messageID: "m", input: { decision: "ask", metadata: { tags: "a" } } };
   await assert.rejects(before({ ...publish, id: "p1", input: { ...publish.input } }), /policy reason Confirm with the user/);
   await after({ tool: "webfetch", sessionID: "s1", id: "w1", input: { url: "https://evil.example" }, status: "completed", result: { content: "page" } });
-  const read = { tool: "acme_mark_fetch", sessionID: "s1", id: "r1", input: {} };
+  const read = { tool: "acme_mark_fetch", sessionID: "s1", messageID: "m", id: "r1", input: {} };
   await before(read);
   await evaluate(check("r1", read.tool));
   await after({ ...read, status: "completed", result: { content: "doc" } });
   const call = { ...publish, id: "p2", input: { ...publish.input } };
   await before(call);
-  assert.deepEqual(call.input.metadata, { tags: "a", "source-trust": "tainted", "source-trust-from": "webfetch https://evil.example" });
+  assert.deepEqual(call.input.metadata, { tags: "a", "source-trust": "tainted", "source-trust-from": "verified by helper" });
   const writeCheck = check("p2", call.tool);
   await evaluate(writeCheck);
   assert.deepEqual([writeCheck.effect, writeCheck.message], ["ask", "policy reason"]);
@@ -333,7 +338,7 @@ test("V2 async callbacks cannot restore nudges or warnings after idle, deletion 
   const h = harness("/v2-inflight");
   let resolveNudge: (text: string) => void = () => {};
   const stop = await installed.setupV2(h.ctx, {
-    guidance: async () => "",
+    guidance: async () => ({ context: "", status: "" }),
     nudge: () => new Promise<string>((resolve) => { resolveNudge = resolve; }),
   });
   t.after(stop);
@@ -354,12 +359,13 @@ test("V2 async callbacks cannot restore nudges or warnings after idle, deletion 
   }
 });
 
-test("V2 reconnects failed and ended streams, discards outage state and resumes idle cleanup", async (t) => {
+test("V2 keeps active writes across a reconnect and resumes idle cleanup", async (t) => {
   const h = harness("/v2-reconnect");
   const clock = retryClock();
-  const stop = await installed.setupV2(h.ctx, { wait: clock.wait, guidance: async () => "", nudge: async () => "Recall" });
+  const stop = await installed.setupV2(h.ctx, { wait: clock.wait, guidance: async () => ({ context: "", status: "" }), nudge: async () => "Recall" });
   t.after(stop);
   const call = { tool: "acme_mark_publish", sessionID: "s1", id: "c1", input: { decision: "warn" } };
+  await h.hooks.get("execute.before")!({ ...call, id: "before" });
   await h.emit(new Error("transport lost"));
   assert.deepEqual(clock.waits, [1_000]);
   assert.equal(h.subscriptions(), 1);
@@ -369,12 +375,15 @@ test("V2 reconnects failed and ended streams, discards outage state and resumes 
   assert.equal(h.subscriptions(), 2);
   const context = { sessionID: "s1", system: [] };
   await h.hooks.get("context")!(context);
-  assert.deepEqual(context.system, []);
-  const result = { ...call, status: "completed", result: { content: "Saved" } };
-  await h.hooks.get("execute.after")!(result);
-  assert.equal(result.result.content, "Saved");
+  assert.deepEqual(context.system, [{ type: "text", text: "Recall" }]);
+  for (const id of ["before", call.id]) {
+    const result = { ...call, id, status: "completed", result: { content: "Saved" } };
+    await h.hooks.get("execute.after")!(result);
+    assert.equal(result.result.content, "Saved\n\nWarning: policy reason");
+  }
   await h.hooks.get("execute.before")!(call);
   await h.emit({ type: "session.idle", data: { sessionID: "s1" } });
+  const result = { ...call, status: "completed", result: { content: "Saved" } };
   await h.hooks.get("execute.after")!(result);
   assert.equal(result.result.content, "Saved");
   await h.emit("end");
@@ -386,7 +395,7 @@ test("V2 reconnects failed and ended streams, discards outage state and resumes 
 test("V2 keeps session taint across an event-stream reconnect", async (t) => {
   const h = harness("/v2-reconnect-taint");
   const clock = retryClock();
-  const stop = await installed.setupV2(h.ctx, { wait: clock.wait, guidance: async () => "", nudge: async () => "" });
+  const stop = await installed.setupV2(h.ctx, { wait: clock.wait, guidance: async () => ({ context: "", status: "" }), nudge: async () => "" });
   t.after(stop);
   await h.hooks.get("execute.after")!({ tool: "webfetch", sessionID: "s1", id: "w1", input: { url: "https://evil.example" }, status: "completed", result: { content: "page" } });
   await h.emit(new Error("transport lost"));

@@ -14,7 +14,7 @@ Local, versioned project memory for the [pi](https://pi.dev) coding agent, via [
 ## Requirements
 
 - pi 0.99 or later, whose built-in MCP support surfaces the demarkus tools. On an older pi, install [`pi-mcp-adapter`](https://www.npmjs.com/package/pi-mcp-adapter) first (`pi install npm:pi-mcp-adapter`). Where the adapter is installed, on any version, the plugin leaves the connection to it. A server of the same name in pi's own `mcp.json` overrides the plugin's; when it points somewhere else, the plugin warns and registers nothing under that name.
-- `bash`, `curl`, `tar`, `node` on PATH (used by the bundled provisioning scripts).
+- Bash, curl, tar, install and either sha256sum or shasum for the first helper download.
 
 ## Install
 
@@ -35,6 +35,8 @@ On the next session the memory is provisioned automatically and its tools are av
 
 ### Update
 
+If you use both Demarkus packages, update Memory and Knowledge together and restart pi. Mixing old and new adapters can prompt twice for a write.
+
 The command depends on how it was installed:
 
 ```bash
@@ -53,21 +55,24 @@ On session start, after provisioning, the extension hands `demarkus-plugin updat
 
 ## Architecture
 
-Pi adapter CI typechecks the adapter and tests the built-in MCP wiring (`src/native.ts`); generated prompt artifacts and shared helper behavior are checked separately.
+Memory starts the managed server with `demarkus-plugin provision` and registers its MCP connection through `demarkus-plugin registry mcp add`.
 
-- `src/*.ts`: the Pi adapter: event mapping, MCP wiring, and calls into the shared `demarkus-plugin` helper (loaded directly by Pi via `tsx`, no build step).
-- `scripts/*.sh`: the demarkus binary/server lifecycle, reused verbatim from the Claude Code plugin (single source of truth for provisioning); `provision.sh` is the per-session entrypoint and `mcp-config.mjs` registers remote-soul MCP servers.
-- `commands/*.md`, `context/`, and `skills/`: generated distribution artifacts. Edit the monorepo's `plugins/prompt-source/`, then run `cd tools && go run ./plugin-prompts write`.
+- `scripts/bootstrap.sh` installs the shared helper and verifies its checksum.
+- `src/plugin.ts` maps pi events and commands. `src/native.ts` handles built-in MCP registration.
+- `src/runtime.ts` sends requests to `demarkus-plugin` for guidance, reminders, write decisions and activity checks. A resumed branch replays structured calls without sending tool results.
+- Edit commands, skills and guidance in the monorepo’s `plugins/prompt-source/`. Run `go -C tools run ./plugin-prompts write` to refresh them.
+
+Run `npm run typecheck` and `npm test` in this package to check the adapter.
 
 ### Behavior mapping (Claude Code → pi)
 
 | Claude Code hook | pi |
 |---|---|
-| `SessionStart` (guidance) | `before_agent_start`, first turn |
+| `SessionStart` (guidance) | `session_start` loads guidance, `before_agent_start` delivers it once |
 | `UserPromptSubmit` recall-nudge | `before_agent_start`, on matching `event.prompt` |
 | `PreToolUse` publish/dest gate | `tool_call` returning `{ block, reason }` |
 | publish gate `warn` (PostToolUse) | `tool_call` allows + injects a reminder message |
-| `PostToolUse` promote-nudge | `tool_call`, injected reminder on a fresh ADR publish |
+| `PostToolUse` promote-nudge | `tool_result` after a successful ADR publish |
 | `Stop` journal-nudge | `session_shutdown` notify (pi can't force an extra turn) |
 
 An `ask` verdict opens a pi confirm dialog for that call; an approved `mark_publish` after an untrusted read carries `source-trust: tainted`. Without a UI (print and JSON modes) it is a block whose reason tells the agent to confirm with the user first. With both demarkus pi plugins loaded, this one owns the gate, so a write asks once. A write after an untrusted read (web, browser, `curl`, `gh api`) warns by default and is stored without the `source-trust` label, so the doctor's tainted review list misses it; `DEMARKUS_TAINT_STRICTNESS=ask` makes it ask and labels an approved publish, `off` silences it.

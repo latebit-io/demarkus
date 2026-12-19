@@ -11,8 +11,7 @@ state="$HOME/.demarkus"
 helper="$state/bin/demarkus-plugin"
 history="$tmp/history.jsonl"
 mkdir -p "$state/bin"
-ln -s "$root/tools/bin/codex-test-plugin" "$helper-codex"
-touch "$history" "$state/plugin-memory.conf"
+touch "$history"
 for surface in memory knowledge; do
   name="demarkus-$surface"
   plugin=$(jq -er --arg name "$name" '.plugins[] | select(.name==$name) | .source.path' .agents/plugins/marketplace.json)
@@ -28,8 +27,17 @@ cat > "$tmp/release/demarkus-plugin" <<'STUB'
 set -eu
 case "$1" in
   version) echo 999.0.0 ;;
-  provision) echo "$1" >> "$HOME/start"; exit "${provision_exit:-0}" ;;
-  mcp-serve) echo "$1" >> "$HOME/start" ;;
+  provision)
+    echo "$1" >> "$HOME/start"
+    exit "${provision_exit:-0}" ;;
+  hook) [[ $2 == supported ]] ;;
+  launch)
+    echo "$*" >> "$HOME/start"
+    if [[ -n ${request:-} ]]; then
+      IFS= read -r message
+      [[ $message == "$request" ]]
+      echo "ready"
+    fi ;;
   codex) exit 1 ;;
   *) exit 2 ;;
 esac
@@ -37,11 +45,17 @@ STUB
 cat > "$tmp/release/curl" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+[[ -z ${offline:-} ]] || exit 7
+echo curl >> "$HOME/downloads"
 while [[ $1 != -o ]]; do shift; done
 case "$2" in
   *.tar.gz) tar -C "$TMPDIR/release" -czf "$2" demarkus-plugin ;;
   */sums)
     cd "$(dirname "$2")"
+    if [[ -n ${corrupt:-} ]]; then
+      printf 'bad  %s\n' demarkus-plugin_*.tar.gz > sums
+      exit 0
+    fi
     if command -v sha256sum >/dev/null; then
       sha256sum demarkus-plugin_*.tar.gz > sums
     else
@@ -82,30 +96,137 @@ expect_silence() {
   [[ -z $output ]]
 }
 
-launch=$(jq -er '.mcpServers["demarkus-memory"] | select(.command=="bash" and .args[0]=="-c" and .startup_timeout_sec==60) | .args[1]' "$PLUGIN_ROOT/mcp.json")
-[[ ! -e $helper ]]
-PATH="$tmp/release:$PATH" bash "$PLUGIN_ROOT/scripts/install.sh"
-bash -c "$launch"
-[[ $(cat "$HOME/start") == $'provision\nactivated\nmcp-serve' ]]
+server=$(jq -ce '.mcpServers["demarkus-memory"] | select(.command=="bash" and .cwd=="." and .args[0]=="./hooks/run.sh")' "$PLUGIN_ROOT/mcp.json")
+launch=$(jq -er '[.command, .args[]] | @sh' <<<"$server")
+deadline=$(jq -er '.startup_timeout_sec' <<<"$server")
+step=$(sed -n 's/^setup_timeout=//p' "$PLUGIN_ROOT/hooks/run.sh")
+[[ $step =~ ^[0-9]+$ ]]
+(( step >= 300 && deadline > 2 * (step + 5) ))
+
+launch_mcp() (
+  cd "$PLUGIN_ROOT"
+  unset PLUGIN_ROOT
+  PATH="$tmp/release:$PATH" bash -c "$launch"
+)
+
+cancel_launch() {
+  local dir="$tmp/cancel" pid status=0 child retry
+  mkdir "$dir"
+  cat > "$dir/curl" <<'STUB'
+#!/usr/bin/env bash
+echo "$PPID $$" > "$HOME/downloading"
+exec /bin/sleep 15
+STUB
+  cat > "$dir/sleep" <<'STUB'
+#!/usr/bin/env bash
+if [[ $1 == 300 ]]; then echo "$PPID $$" > "$HOME/watching"; fi
+exec /bin/sleep "$@"
+STUB
+  chmod +x "$dir/"*
+  PATH="$dir:$PATH" bash "$PLUGIN_ROOT/hooks/run.sh" codex memory mcp-serve >"$tmp/out" 2>"$tmp/error" &
+  pid=$!
+  for retry in {1..100}; do
+    [[ -s $HOME/downloading && -s $HOME/watching ]] && break
+    sleep 0.05
+  done
+  kill -TERM "$pid"
+  wait "$pid" || status=$?
+  [[ $status == 143 && ! -s $tmp/out && ! -e $helper ]]
+  [[ -s $HOME/downloading && -s $HOME/watching ]]
+  for child in $(cat "$HOME/downloading" "$HOME/watching"); do
+    if kill -0 "$child" 2>/dev/null; then
+      echo "Canceled launcher left process $child running" >&2
+      exit 1
+    fi
+  done
+}
+cancel_launch
+
 rc=0
-PATH="$tmp/release:$PATH" provision_exit=1 bash "$PLUGIN_ROOT/scripts/install.sh" || rc=$?
+corrupt=1 launch_mcp >"$tmp/out" 2>"$tmp/error" || rc=$?
+[[ $rc == 1 && ! -e $helper && ! -e $HOME/start && ! -s $tmp/out ]]
+grep -q 'checksum mismatch' "$tmp/error"
+grep -q 'Helper missing' "$tmp/error"
+: > "$HOME/downloads"
+export request='{"method":"initialize"}'
+launch_mcp <<<"$request" >"$tmp/out" 2>"$tmp/error"
+[[ $(cat "$tmp/out") == ready && $(cat "$HOME/start") == launch ]]
+[[ $(cat "$HOME/downloads") == $'curl\ncurl' ]]
+if grep -q 'Terminated' "$tmp/error"; then cat "$tmp/error" >&2; exit 1; fi
+: > "$HOME/start"
+offline=1 launch_mcp <<<"$request" >"$tmp/out" 2>"$tmp/error"
+[[ $(cat "$tmp/out") == ready && $(cat "$HOME/start") == launch ]]
+unset request
+: > "$HOME/start"
+PATH="$tmp/release:$PATH" bash "$PLUGIN_ROOT/scripts/install.sh" >"$tmp/out"
+[[ $(cat "$HOME/start") == $'provision\nactivated' ]]
+rc=0
+PATH="$tmp/release:$PATH" provision_exit=1 bash "$PLUGIN_ROOT/scripts/install.sh" >"$tmp/out" || rc=$?
 [[ $rc == 1 && $(tail -1 "$HOME/start") == provision ]]
 mv "$helper" "$tmp/shared"
+ln -s "$root/tools/bin/codex-test-plugin" "$helper-codex"
 printf 'SOUL_DIR=/no/such/dir\nPORT=6310\nMODE=default\n' > "$state/plugin-memory.conf"
 printf '#!/bin/bash\n[[ $1 == -host ]] && echo fallback >> "$HOME/start"\n' > "$state/bin/demarkus-mcp"
 chmod +x "$state/bin/demarkus-mcp"
-bash -c "$launch"
+offline=1 launch_mcp 2>"$tmp/error"
 [[ $(tail -1 "$HOME/start") == fallback ]]
 mv "$tmp/shared" "$helper"
 : > "$HOME/start"
+codex_hook UserPromptSubmit '{}' >/dev/null
+cat > "$helper" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+case $1 in
+  version) echo 0.0.1 ;;
+  hook|launch) exit 1 ;;
+  codex) [[ $2 == supported ]] || echo legacy-hook >> "$HOME/start" ;;
+  mcp-serve) echo legacy-launch >> "$HOME/start" ;;
+esac
+STUB
+offline=1 launch_mcp 2>"$tmp/error"
+PATH="$tmp/release:$PATH" offline=1 codex_hook SessionStart '{}' 2>"$tmp/error"
+[[ $(cat "$HOME/start") == $'legacy-launch\nlegacy-hook' ]]
+export real="$root/tools/bin/codex-test-plugin"
+export HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY=""
+cat > "$helper" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+if [[ $1 == version ]]; then echo 999.0.0; exit; fi
+echo "$*" >> "$HOME/start"
+exec "$real" "$@"
+STUB
+chmod +x "$helper"
+offline=1 launch_mcp > "$tmp/out" 2>"$tmp/error"
+grep -q 'Provisioning failed' "$tmp/error"
+[[ ! -s $tmp/out && $(tail -1 "$HOME/start") == fallback ]]
+first_call=$(jq -cn --arg cwd "$root" '{cwd:$cwd,session_id:"first",turn_id:"t1",tool_name:"mcp__demarkus_memory__mark_lookup",tool_input:{query:"project"}}')
+for surface in memory knowledge; do
+  event=RecallFirst
+  [[ $surface == memory ]] || event=ConsultFirst
+  jq -e --arg command "bash \"\${PLUGIN_ROOT}/scripts/codex.sh\" $surface $event || exit 0" \
+    'any(.hooks.PreToolUse[].hooks[]; .command==$command and .timeout>=10)' "$HOME/$surface/hooks/hooks.json" >/dev/null
+  : > "$HOME/start"
+  if [[ $surface == knowledge ]]; then
+    PLUGIN_ROOT="$HOME/$surface" bash "$HOME/$surface/scripts/codex.sh" "$surface" "$event" <<<'{}'
+    [[ ! -s $HOME/start ]]
+    echo 'Jira: mcp__jira__.*' > "$state/plugin-knowledge.consult-first"
+  fi
+  PLUGIN_ROOT="$HOME/$surface" bash "$HOME/$surface/scripts/codex.sh" "$surface" "$event" <<<"$first_call" >"$tmp/out"
+  [[ ! -s $tmp/out ]]
+  grep -Fxq "codex $surface $event" "$HOME/start"
+done
+: > "$HOME/start"
 printf '%s\tgone\n' "$root" > "$state/project-souls"
-codex_hook SessionStart '{}' | jq -e '.hookSpecificOutput.additionalContext |
+codex_hook SessionStart '{}' 2>"$tmp/memory" | jq -e '.hookSpecificOutput.additionalContext |
   contains("$demarkus-memory:soul-join or rebind with $demarkus-memory:soul-default") and
   (split("\n\n# ")[0] | contains("$demarkus-memory:soul-status"))' >/dev/null
 PLUGIN_ROOT="$HOME/knowledge"
-codex_hook SessionStart '{}' | jq -e '[.systemMessage,.hookSpecificOutput.additionalContext] |
+codex_hook SessionStart '{}' 2>"$tmp/knowledge" | jq -e '[.systemMessage,.hookSpecificOutput.additionalContext] |
   all(contains("$demarkus-knowledge:knowledge-join <broker-url>"))' >/dev/null
-[[ $(cat "$HOME/start") == provision ]]
+grep -q 'Provisioning failed' "$tmp/memory"
+if grep -q 'Provisioning failed' "$tmp/knowledge"; then exit 1; fi
+grep -Fxq 'hook codex memory SessionStart' "$HOME/start"
+grep -Fxq 'hook codex knowledge SessionStart' "$HOME/start"
 echo team > "$state/knowledge-systems"
 printf 'team\thttps://team.example.org/\n' > "$state/knowledge-urls"
 for surface in memory knowledge; do
@@ -157,20 +278,27 @@ set -eu
 jq -cn --arg bin "$HOME/.demarkus/bin/demarkus-plugin" '[{name:"work",enabled:true,transport:{type:"stdio",command:$bin,args:["mcp-serve","--memory","work"]}}]'
 STUB
 export PATH="$tmp/release:$PATH"
+offline_start() {
+  local fields
+  fields=$(jq -cn --arg session "$1" --arg source "$2" '{session_id:$session,source:$source}')
+  codex_hook SessionStart "$fields" >/dev/null 2>"$tmp/startup" || { cat "$tmp/startup" >&2; return 1; }
+  grep -q 'Provisioning failed' "$tmp/startup" || { cat "$tmp/startup" >&2; return 1; }
+}
+
 printf 'work\tmark://old.example.org\t0\t-\n' > "$state/souls"
 printf '%s\twork\n' "$root" > "$state/project-souls"
 remote=$(jq -c '.tool_name="mcp__work__mark_publish" | .session_id="remote"' <<< "$tagged")
-codex_hook SessionStart '{"session_id":"remote","source":"startup"}' >/dev/null
+offline_start remote startup
 expect_silence PreToolUse "$remote"
 printf 'work\tmark://new.example.org\t0\t-\n' > "$state/souls"
-codex_hook SessionStart '{"session_id":"remote","source":"compact"}' >/dev/null
+offline_start remote compact
 codex_hook PreToolUse "$remote" | jq -e '.hookSpecificOutput | .permissionDecision=="deny" and (.permissionDecisionReason|contains("new Codex session"))' >/dev/null
-codex_hook SessionStart '{"session_id":"remote","source":"clear"}' >/dev/null
+offline_start remote clear
 codex_hook PreToolUse "$remote" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null
 cleared=$(jq -c '.session_id="cleared"' <<< "$remote")
-codex_hook SessionStart '{"session_id":"cleared","source":"compact"}' >/dev/null
+offline_start cleared compact
 codex_hook PreToolUse "$cleared" | jq -e '.hookSpecificOutput.permissionDecision=="deny"' >/dev/null
-codex_hook SessionStart '{"session_id":"cleared","source":"clear"}' >/dev/null
+offline_start cleared clear
 expect_silence PreToolUse "$cleared"
 
 pick_stub() {

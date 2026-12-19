@@ -60,7 +60,7 @@ It owns the `plugin-knowledge.*` namespace and never writes the memory plugin's 
 
 ## Architecture
 
-- `hooks/hooks.json` and `hooks/*.sh`: zero-logic bash shims. Each pipes Cursor's hook payload to `~/.demarkus/bin/demarkus-plugin` with `--format cursor` and prints the binary's answer. They fail open when the binary is absent. `hooks/test.sh` is their contract test (a fake binary records the calls).
+- `hooks/hooks.json` routes Cursor events through `hooks/run.sh` to `demarkus-plugin`. The [hook tests](../../scripts/test-hook-commands.sh) exercise both plugins.
 - `scripts/bootstrap.sh`: installs the pinned `demarkus-plugin` binary; byte-identical across every plugin.
 - No bundled `mcp.json`: joined systems are remote HTTP servers registered per machine in `~/.cursor/mcp.json` by `/knowledge-join`.
 - `commands/*.md`, `context/`, and `skills/`: generated distribution artifacts. Edit the monorepo's `plugins/prompt-source/`, then run `cd tools && go run ./plugin-prompts write`.

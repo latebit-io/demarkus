@@ -31,9 +31,6 @@ func TestEnsureAbortsOnUnknownOwnership(t *testing.T) {
 	}
 }
 
-// TestEnsure spawns the stub as the managed server, adopts it while current,
-// restarts it when the recorded version is stale, and reports a spawn that
-// cannot bind its port.
 func TestEnsure(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -44,7 +41,9 @@ func TestEnsure(t *testing.T) {
 	versionFile := filepath.Join(memory, ".server-version")
 	t.Cleanup(func() {
 		if pid := procscan.ReadPID(pidFile); pid > 0 {
-			_ = procscan.Signal(pid, syscall.SIGKILL)
+			if err := procscan.Signal(pid, syscall.SIGKILL); err != nil && !procscan.AlreadyExited(err) {
+				t.Error(err)
+			}
 		}
 	})
 	if err := Ensure(memory, port); err != nil {
@@ -59,6 +58,18 @@ func TestEnsure(t *testing.T) {
 	}
 	if procscan.PortIsFree(port) {
 		t.Errorf("port %d is free after spawn", port)
+	}
+
+	for _, invalid := range []int{-1, 0, 65536} {
+		if err := Ensure(memory, invalid); err == nil {
+			t.Fatalf("accepted invalid port %d", invalid)
+		}
+		if procscan.ReadPID(pidFile) != pid || !lockdir.PidAlive(pid) {
+			t.Fatalf("invalid port %d displaced server %d", invalid, pid)
+		}
+	}
+	if err := Ensure(filepath.Join(home, "contested"), port); err == nil || !strings.Contains(err.Error(), "failed to start") {
+		t.Fatalf("occupied port reported ready: %v", err)
 	}
 
 	if err := Ensure(memory, port); err != nil {
@@ -82,9 +93,6 @@ func TestEnsure(t *testing.T) {
 		t.Errorf("stale server pid %d still alive after restart", pid)
 	}
 
-	// A binary that dies at startup is reported with its log and leaves no
-	// bookkeeping behind. Nothing reaps it here: Ensure must see the exit
-	// itself, since kill 0 reports an unreaped child as alive.
 	provisiontest.WriteBinary(t, home, "demarkus-server", []byte("#!/bin/sh\necho boom >&2\nexit 1\n"))
 	other := filepath.Join(home, "other")
 	err := Ensure(other, provisiontest.FreePort(t))
