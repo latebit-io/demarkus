@@ -193,6 +193,10 @@ legacy_cursor_activity() {
   [[ -n $fields ]] || return 0
   read -r id action <<<"$fields"
   if [[ $action == afterMCPExecution ]]; then
+    if [[ ! -x $helper ]]; then
+      echo "[demarkus] Helper missing. Cannot check the journal write." >&2
+      return 0
+    fi
     "$helper" journal-write <<<"$1" || rc=$?
     [[ $rc != 1 ]] || return 0
     [[ $rc == 0 ]] || return 1
@@ -216,7 +220,7 @@ legacy_cursor_activity() {
     afterMCPExecution) [[ -f journal-write ]] || : > journal-write ;;
     sessionEnd) rm -f changed journal-write nudged && rmdir "$dir" ;;
     stop)
-      [[ -f changed && ! -f journal-write && ! -f nudged ]] || return 0
+      [[ -x $helper && -f changed && ! -f journal-write && ! -f nudged ]] || return 0
       verdict=$(cd "$OLDPWD" && "$helper" nudge --event session-end --changed-files --format cursor <<<"$1") || return 1
       [[ -n $verdict && ! -e journal-write && ! -e nudged ]] || return 0
       : > nudged && printf '%s\n' "$verdict" ;;
@@ -292,6 +296,9 @@ if [[ -x $helper ]]; then
     *) (hook_command "$@") && exit 0 ;;
   esac
   echo "[demarkus] $agent $event failed (exit $?)." >&2
+elif [[ $agent:$surface:$event == cursor:memory:activity ]]; then
+  legacy_hook || echo "[demarkus] Cursor activity failed (exit $?)." >&2
+  exit 0
 elif [[ $event == gate-pre ]]; then
   echo "[demarkus] $helper missing. Allowing the write." >&2
   case $agent in

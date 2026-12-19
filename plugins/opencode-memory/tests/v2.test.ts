@@ -135,6 +135,12 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
   const gateCalls: unknown[] = [];
   const gateTaint: unknown[] = [];
   const sessionEndCwds: unknown[] = [];
+  const recall = Promise.withResolvers<string>();
+  const emit = async (type: string, sessionID: string) => {
+    const event = { type, data: { sessionID } };
+    if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(event); } else events.push(event);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
   const lifecycle: string[] = [];
   const notices: string[] = [];
   const originalError = console.error;
@@ -156,6 +162,7 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
     guidance: async () => ({ context: "Recall first", status: "demarkus: soul s · project p (new)" }),
     nudge: async (input) => {
       if (input.event === "session-end") sessionEndCwds.push(input.cwd);
+      if (input.prompt === "waiting") return recall.promise;
       return input.event === "recall" ? "Recall nudge" : input.event === "promote" ? "Promote nudge" : "Journal nudge";
     },
     gate: async (tool, input, directory, taint) => {
@@ -169,6 +176,7 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
   assert.deepEqual(notices, ["[demarkus-memory] bootstrap failed"]);
   const prompt = { sessionID: "s1", prompt: { text: "original" } };
   await hooks.get("prompt")!(prompt);
+  await emit("session.idle", "s1");
   assert.equal(prompt.prompt.text, "original");
   const context = { sessionID: "s1", system: [] as Array<{ type: string; text: string }> };
   const info = console.info;
@@ -184,6 +192,14 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
   const continuation = { sessionID: "s1", system: [] as Array<{ type: string; text: string }> };
   await hooks.get("context")!(continuation);
   assert.deepEqual(continuation.system, [{ type: "text", text: "Recall first" }]);
+  const prompting = hooks.get("prompt")!({ sessionID: "s1", prompt: { text: "waiting" } });
+  await emit("session.idle", "s1");
+  const pendingContext = { sessionID: "s1", system: [] };
+  const preparing = hooks.get("context")!(pendingContext);
+  await new Promise((resolve) => setImmediate(resolve));
+  recall.resolve("Delayed recall");
+  await Promise.all([prompting, preparing]);
+  assert.deepEqual(pendingContext.system, [{ type: "text", text: "Recall first" }, { type: "text", text: "Delayed recall" }]);
   assert.equal(gateCalls.length, 0);
   await assert.rejects(hooks.get("execute.before")!({ tool: "demarkus-memory_mark_publish", sessionID: "s1", id: "blocked", input: { block: true } }), /write denied/);
   const call = { tool: "demarkus-memory_mark_publish", sessionID: "s1", id: "allowed", input: { url: "/note.md" } };
@@ -198,11 +214,8 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
   assert.deepEqual(gateTaint.at(-1), ["webfetch https://evil.example"]);
 
   await hooks.get("execute.after")!({ tool: "patch", sessionID: "s2", id: "edit", input: {}, status: "completed", result: {} });
-  const idle = { type: "session.idle", data: { sessionID: "s2" } };
-  if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(idle); } else events.push(idle);
-  await new Promise((resolve) => setImmediate(resolve));
-  if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(idle); } else events.push(idle);
-  await new Promise((resolve) => setImmediate(resolve));
+  await emit("session.idle", "s2");
+  await emit("session.idle", "s2");
   const nextPrompt = { sessionID: "s2", prompt: { text: "Continue" } };
   await hooks.get("prompt")!(nextPrompt);
   assert.equal(nextPrompt.prompt.text, "Continue");
@@ -225,18 +238,14 @@ test("V2 registers MCP, guards writes and delivers guidance and nudges", async (
     await hooks.get("execute.after")!({ tool: "patch", sessionID, id: "edit", input: {}, status: "completed", result: {} });
     await hooks.get("execute.after")!({ tool: "demarkus-memory_mark_publish", sessionID, id: "w", input: { url }, status: "completed", result: { content: "Saved" } });
     if (editAfter) await hooks.get("execute.after")!({ tool: "patch", sessionID, id: "edit2", input: {}, status: "completed", result: {} });
-    const idleN = { type: "session.idle", data: { sessionID } };
-    if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(idleN); } else events.push(idleN);
-    await new Promise((resolve) => setImmediate(resolve));
+    await emit("session.idle", sessionID);
     const ctxN = { sessionID, system: [] as Array<{ type: string; text: string }> };
     await hooks.get("context")!(ctxN);
     assert.equal(ctxN.system.some((p) => p.text === "Journal nudge"), nudged, `${sessionID} ${url}`);
   }
   assert.ok(sessionEndCwds.length > 0 && sessionEndCwds.every((cwd) => cwd === "/test/project"), `session-end cwd: ${sessionEndCwds}`);
   for (const sessionID of ["s3", "s4"]) {
-    const created = { type: "session.created", data: { sessionID } };
-    if (nextEvent) { const resolve = nextEvent; nextEvent = undefined; resolve(created); } else events.push(created);
-    await new Promise((resolve) => setImmediate(resolve));
+    await emit("session.created", sessionID);
     assert.deepEqual(servers.get("demarkus-memory"), { type: "local", command: ["bin", "mcp-serve"] });
   }
   assert.deepEqual(lifecycle, ["start", "start", "connect", "start"]);

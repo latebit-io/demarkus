@@ -115,6 +115,43 @@ test("OpenCode retries unreadable guidance after the helper reports a failure wi
   assert.match((await host.context())[0].text, /Recovered/);
 });
 
+test("interrupted activity checks preserve completed edits and journal writes", async (t) => {
+  const { observeActivity } = await import("../plugins/opencode-memory/src/runtime.ts");
+  const { Sessions } = await import("../plugins/opencode-memory/src/sessions.ts");
+  const broken = join(home, "interrupted");
+  writeFileSync(broken, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  t.mock.method(console, "error", () => {});
+  const helper = process.env.DEMARKUS_TEST_HELPER;
+  let bin = helper;
+  const sessions = new Sessions("memory", home, {
+    observe: (state, calls) => observeActivity(state, calls, bin),
+    nudge: async () => "Journal reminder",
+  });
+  t.after(() => sessions.dispose());
+  const edit = { sessionID: "s", tool: "patch" };
+  await sessions.after(edit);
+  await sessions.idle("s");
+  bin = broken;
+  await sessions.after({ sessionID: "s", tool: "org_mark_append", args: { route: "today" } });
+  assert.equal(await sessions.get("s").takeJournal(), undefined);
+  bin = helper;
+  await sessions.idle("s");
+  assert.equal(await sessions.get("s").takeJournal(), undefined);
+  await sessions.after(edit);
+  await sessions.idle("s");
+  assert.equal(await sessions.get("s").takeJournal(), "Journal reminder");
+  let state = { changedFiles: false, journalWrite: false, taint: [] };
+  for (const call of [
+    { tool: "Edit" }, { tool: "mark_publish", url: "/p/journal/today.md" }, { tool: "mark_fetch" },
+    { tool: "org_NotebookEdit" }, { tool: "bookmark_publish", url: "/p/journal/test.md" },
+    { tool: "mark_append", route: "today" }, { tool: "multiedit" }, { tool: "mark_publish", url: "/p/notes.md" },
+  ]) {
+    const offline = await observeActivity(state, [call], broken);
+    state = await observeActivity(state, [call], helper);
+    assert.deepEqual(offline, { ...state, taint: ["unverified tool activity"] }, call.tool);
+  }
+});
+
 test("pi tree changes replace branch trust and keep session activity", async (t) => {
   const branch = [];
   const extension = await pi("memory", async () => true, branch);

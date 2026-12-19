@@ -38,6 +38,7 @@ echo "Checking for tracked binaries..."
 bash scripts/check-no-binaries.sh
 
 echo "Checking plugin hooks..."
+go -C tools test -count=1 ./demarkus-plugin/internal/gate
 bash scripts/test-hook-commands.sh
 bash scripts/test-codex-plugins.sh
 if command -v node >/dev/null && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)'; then

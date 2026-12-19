@@ -29,7 +29,7 @@ export class Session {
   loading?: Promise<void>;
   attempts = 0;
   delivered = false;
-  recall?: { text?: string };
+  recall?: Promise<string>;
   journal?: { text?: string } | "delivered";
 
   constructor(observe?: typeof observeActivity) {
@@ -83,6 +83,10 @@ export class Sessions {
     return session;
   }
 
+  current(id: string | undefined, session: Session): boolean {
+    return this.active.get(id ?? "default") === session;
+  }
+
   drop(id: string): void {
     this.active.get(id)?.clearPending();
     this.active.delete(id);
@@ -128,7 +132,7 @@ export class Sessions {
     if (call.callID) session.warnings.delete(call.callID);
     if (call.status !== undefined && call.status !== "completed") return "";
     const { journalWrite } = await session.activity.record(call.tool, call.args);
-    if (this.active.get(call.sessionID ?? "default") !== session) return "";
+    if (!this.current(call.sessionID, session)) return "";
     if (journalWrite && session.journal !== "delivered") session.journal = undefined;
     const messages: string[] = [];
     if (reason && ownsGate(this.surface, this.adapters)) messages.push(this.warning(reason));
@@ -136,19 +140,18 @@ export class Sessions {
       const nudge = await this.nudge({ event: "promote", tool: call.tool, input: call.args ?? {} });
       if (nudge) messages.push(nudge);
     }
-    return this.active.get(call.sessionID ?? "default") === session ? messages.join("\n\n") : "";
+    return this.current(call.sessionID, session) ? messages.join("\n\n") : "";
   }
 
   async idle(id: string): Promise<Session | undefined> {
     const session = this.active.get(id);
     if (!session) return;
-    session.recall = undefined;
     if (this.surface === "knowledge") {
-      session.warnings.clear();
+      session.clearPending();
       return;
     }
     const { changedFiles, journalWrite } = await session.activity.snapshot();
-    if (!changedFiles || journalWrite || session.journal || this.active.get(id) !== session) return;
+    if (!changedFiles || journalWrite || session.journal || !this.current(id, session)) return;
     const pending: { text?: string } = {};
     session.journal = pending;
     try {

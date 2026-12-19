@@ -167,9 +167,8 @@ async function registerContext(ctx: Plugin.Context, sessions: Sessions, surface:
     if (sessions.disposed) return;
     const session = sessions.get(event.sessionID);
     (surface === "knowledge" ? shared : session).attempts = 0;
-    const pending: { text?: string } = {};
-    session.recall = pending;
-    pending.text = await sessions.nudge({ event: "recall", surface, prompt: event.prompt.text });
+    session.recall = sessions.nudge({ event: "recall", surface, prompt: event.prompt.text });
+    await session.recall;
   });
   await ctx.session.hook("context", async (event) => {
     if (sessions.disposed) return;
@@ -183,13 +182,15 @@ async function registerContext(ctx: Plugin.Context, sessions: Sessions, surface:
         if (fresh.status) console.info(fresh.status);
       }).finally(() => { cache.loading = undefined; });
     }
-    await cache.loading;
+    const pending = session.recall;
+    const [recall] = await Promise.all([pending, cache.loading]);
     const journal = await session.takeJournal();
-    if (sessions.disposed) return;
-    for (const text of [cache.guidance?.context, journal, session.recall?.text]) {
+    if (!sessions.current(event.sessionID, session)) return;
+    const deliver = session.recall === pending;
+    if (deliver) session.recall = undefined;
+    for (const text of [cache.guidance?.context, journal, deliver && recall]) {
       if (text) event.system.push({ type: "text", text });
     }
-    session.recall = undefined;
   });
 }
 

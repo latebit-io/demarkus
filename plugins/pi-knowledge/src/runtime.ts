@@ -35,8 +35,12 @@ export function isRecord(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function writeVerb(tool: string): string | undefined {
+  return /(?:^|_)mark_(publish|append|archive|curate|promote|graph_publish)$/.exec(tool)?.[1];
+}
+
 export function isGatedWrite(tool: string): boolean {
-  return /(?:^|_)mark_(?:publish|append|archive|curate|promote|graph_publish)$/.test(tool);
+  return writeVerb(tool) !== undefined;
 }
 
 export function setupStep(cmd: string, args: string[], timeout: number): Promise<string> {
@@ -140,7 +144,23 @@ export async function observeActivity(state: Activity, calls: ObservedCall[], bi
     return { changedFiles: result.changedFiles, journalWrite: result.journalWrite, taint: result.taint };
   }
   console.error("[demarkus] Cannot verify tool activity. Treating the session as untrusted.");
-  return { ...state, journalWrite: false, taint: unverified(state.taint) };
+  return offlineActivity(state, calls);
+}
+
+function offlineActivity(state: Activity, calls: ObservedCall[]): Activity {
+  const next = { ...state, taint: unverified(state.taint) };
+  for (const { tool, url, route, command } of calls) {
+    const verb = writeVerb(tool);
+    if (/^(edit|write|patch|multiedit|notebookedit)$/i.test(tool) || /_(Edit|Write|NotebookEdit)$/.test(tool)) {
+      next.changedFiles = true;
+      next.journalWrite = false;
+    } else if ((verb === "append" || verb === "publish") && (route === "today" || url?.includes("/journal/"))) {
+      next.journalWrite = true;
+    } else if (command !== undefined) {
+      next.journalWrite = false;
+    }
+  }
+  return next;
 }
 
 function unverified(taint: string[]): string[] {
