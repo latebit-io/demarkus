@@ -26,6 +26,13 @@ func inputBudget(h host.Host) time.Duration {
 	return invocationInputBudget
 }
 
+func toolBudget(hostHook bool) time.Duration {
+	if hostHook {
+		return toolInputBudget
+	}
+	return hookInputBudget
+}
+
 type hookPipe struct {
 	*os.File
 	until time.Time

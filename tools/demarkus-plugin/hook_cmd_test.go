@@ -170,9 +170,13 @@ func TestIncompleteLegacyWrite(t *testing.T) {
 			t.Parallel()
 			const partial = `{"tool_name":"mark_append","tool_input":`
 			for _, input := range []io.Reader{strings.NewReader(partial), openHookPipe(t, partial)} {
+				start := time.Now()
 				out, err := gateResponse(format, nil, input, false)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if _, open := input.(*os.File); open && format == "cursor" && time.Since(start) < toolInputBudget {
+					t.Error("Cursor denied the write before its input deadline")
 				}
 				raw, err := json.Marshal(out)
 				if err != nil || !strings.Contains(string(raw), want) {

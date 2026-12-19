@@ -155,12 +155,22 @@ func TestCursorWaitsForConcurrentEdit(t *testing.T) {
 	if err := syscall.Flock(int(guard.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(errors.Join(err, guard.Close()))
 	}
-	released := make(chan error, 1)
-	time.AfterFunc(400*time.Millisecond, func() { released <- guard.Close() })
 	path := filepath.Join(t.TempDir(), "chat")
-	_, err = c.update(path)
-	if releaseErr := <-released; releaseErr != nil || err != nil {
-		t.Fatal(releaseErr, err)
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		close(started)
+		_, err := c.update(path)
+		done <- err
+	}()
+	<-started
+	select {
+	case updateErr := <-done:
+		t.Fatalf("update completed while locked: %v", errors.Join(updateErr, guard.Close()))
+	case <-time.After(400 * time.Millisecond):
+	}
+	if err := errors.Join(guard.Close(), <-done); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(path, cursorChanged)); err != nil {
 		t.Fatal(err)

@@ -136,9 +136,13 @@ func (h *hook) start(stdin io.Reader) (any, error) {
 }
 
 func (h *hook) protect(stdin io.Reader) (any, error) {
-	deadline := time.Now().Add(writeBudget)
+	budget := toolInputBudget
+	if h.Name == "claude" && h.event == "gate-pre" {
+		budget = writeBudget
+	}
 	if h.Name == "antigravity" && h.event == "gate-pre" {
-		raw, err := hookPayload(stdin, time.Until(deadline))
+		deadline := time.Now().Add(budget)
+		raw, err := hookPayload(stdin, budget)
 		if err != nil {
 			return nil, err
 		}
@@ -165,13 +169,14 @@ func (h *hook) protect(stdin io.Reader) (any, error) {
 			return nil, err
 		}
 		stdin = bytes.NewReader(raw)
+		budget = min(writeBudget, time.Until(deadline))
 	}
 	args := []string{"gate", "--strict", "--format", h.preFormat()}
 	if h.event == "consent-pre" {
 		args = []string{"consent", "--format", h.preFormat()}
 	}
 	var data bytes.Buffer
-	if err := runHelper(args, time.Until(deadline), stdin, &data); err != nil {
+	if err := runHelper(args, budget, stdin, &data); err != nil {
 		return nil, fmt.Errorf("%s failed, call blocked: %w", h.event, err)
 	}
 	reply := bytes.TrimSpace(data.Bytes())

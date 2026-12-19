@@ -407,14 +407,8 @@ func gateResponse(format string, check gateCheck, stdin io.Reader, strict bool) 
 		return nil, fmt.Errorf("%w: %s", errGateFormat, format)
 	}
 	first := check != nil
-	budget := hookInputBudget
-	if first || phase == host.GatePost {
-		budget = toolInputBudget
-	} else if ok {
-		budget = writeBudget
-	}
 	var in gate.Input
-	if err := decodeHookWithin(h, stdin, &in, budget); err != nil {
+	if err := decodeHookWithin(h, stdin, &in, toolBudget(first || ok)); err != nil {
 		if !strict && !first && phase != host.GatePost {
 			fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate:", err)
 			d := gate.Decision{Decision: "block", Reason: "Demarkus could not read the write. Retry the call."}
@@ -478,9 +472,9 @@ func consentEvent(event, format string, stdin io.Reader) error {
 		}
 		return nil
 	}
-	h, _, _ := host.ForGate(format)
+	h, _, ok := host.ForGate(format)
 	var in gate.Input
-	if err := decodeHook(h, stdin, &in); err != nil {
+	if err := decodeHookWithin(h, stdin, &in, toolBudget(ok)); err != nil {
 		return fmt.Errorf("parse input: %w", err)
 	}
 	if h.Name == "antigravity" && (in.ToolName == "" || in.ToolName == "call_mcp_tool") {
