@@ -6,8 +6,6 @@ package facts
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -159,76 +157,6 @@ func classifySegment(tokens []string) (Check, bool) {
 		}
 	}
 	return "", false
-}
-
-// wrappers run the command after their options and numeric values (timeout
-// 10s, nice -n 5): the TS adapters' set.
-var wrappers = map[string]bool{"sudo": true, "doas": true, "env": true, "exec": true, "nohup": true, "time": true,
-	"nice": true, "timeout": true, "xargs": true, "stdbuf": true, "command": true}
-
-// describes: command -v and -V (clustered too) name their operand, run nothing.
-var describes = regexp.MustCompile(`^-[A-Za-z]*[vV]`)
-
-// keywords precede a command and run nothing themselves: the TS adapters'
-// set, and the brace that opens a group.
-var keywords = map[string]bool{"if": true, "then": true, "elif": true, "else": true, "do": true, "while": true,
-	"until": true, "!": true, "{": true}
-
-// numericArg is a wrapper option value: 10, 2.5, 10s, 1m.
-var numericArg = regexp.MustCompile(`^\d[0-9.]*[smhd]?$`)
-
-// Runs names the first of programs some pipeline stage of command runs, or "":
-// quotes respected, keywords, env assignments and wrappers (sudo -E) skipped,
-// a path compared by its base name, a quoted name read bare ('wget' is wget).
-func Runs(command string, programs ...[]string) string {
-	segs, _ := splitSegments(command)
-	for _, seg := range segs {
-		for _, stage := range append([]string{seg.stage}, seg.later...) {
-			tokens := strings.Fields(stage)
-			for i, t := range tokens {
-				tokens[i] = bare.Replace(t)
-			}
-			tokens = commandWords(tokens)
-			if i := slices.IndexFunc(programs, func(p []string) bool { return hasPrefix(tokens, p) }); i >= 0 {
-				return strings.Join(programs[i], " ")
-			}
-		}
-	}
-	return ""
-}
-
-// bare drops what the shell drops from a name: quotes, backslashes, an
-// escaped newline.
-var bare = strings.NewReplacer("\\\n", "", "'", "", `"`, "", `\`, "")
-
-// commandWords drops what precedes the command a stage runs: keywords, a
-// subshell's parenthesis, assignments, wrappers and the wrappers' options.
-func commandWords(tokens []string) []string {
-	for len(tokens) > 0 {
-		if t := strings.TrimLeft(tokens[0], "("); t != tokens[0] {
-			tokens = tokens[1:]
-			if t != "" {
-				tokens = append([]string{t}, tokens...)
-			}
-			continue
-		}
-		name := filepath.Base(tokens[0])
-		switch {
-		case keywords[tokens[0]] || isEnvAssignment(tokens[0]):
-			tokens = tokens[1:]
-		case wrappers[name]:
-			tokens = tokens[1:]
-			for len(tokens) > 0 && (strings.HasPrefix(tokens[0], "-") || numericArg.MatchString(tokens[0])) {
-				if name == "command" && describes.MatchString(tokens[0]) {
-					return nil
-				}
-				tokens = tokens[1:]
-			}
-		default:
-			return tokens
-		}
-	}
-	return tokens
 }
 
 func hasPrefix(tokens, prefix []string) bool {

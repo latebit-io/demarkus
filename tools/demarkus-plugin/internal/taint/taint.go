@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -59,11 +60,7 @@ func Of(c *Call, memoryID func(tool string) string) string {
 	case (c.Name == "Agent" || c.Name == "Task") && c.Input.SubagentType == "web-fetch":
 		return "web-fetch agent"
 	case c.Name == "Bash":
-		// The program only: its arguments carry URLs and tokens.
-		if p := facts.Runs(c.Input.Command, downloaders...); p != "" {
-			return "shell download: " + p
-		}
-		return ""
+		return shellSource(c.Input.Command)
 	}
 	if pt, ok := toolname.Parse(c.Name); ok {
 		return foreignRead(c, pt, memoryID)
@@ -87,12 +84,21 @@ func publicURL(raw string) string {
 // foreignRead flags a soul tool that is not a write and names a full mark://
 // URL: the bound store takes bare paths, so a host is someone else's server.
 func foreignRead(c *Call, pt toolname.Parsed, memoryID func(string) string) string {
-	if pt.StoreWrite() || !strings.HasPrefix(c.Input.URL, "mark://") || memoryID(c.Name) == "" {
+	if pt.StoreWrite() || !markURL(c.Input.URL) || memoryID(c.Name) == "" {
 		return ""
 	}
-	target, err := links.ParseMark(c.Input.URL)
+	return markSource(c.Input.URL)
+}
+
+func markURL(raw string) bool {
+	scheme, _, ok := strings.Cut(raw, "://")
+	return ok && strings.EqualFold(scheme, "mark")
+}
+
+func markSource(raw string) string {
+	target, err := links.ParseMark(raw)
 	if err != nil {
-		return Clean(c.Input.URL)
+		return "invalid mark URL"
 	}
 	return Clean(target.AuthorityURL())
 }
@@ -107,7 +113,7 @@ func Clean(s string) string {
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return s[:n]
+	return strings.Clone(s[:n])
 }
 
 // Merge cleans, dedups and caps sources, first seen first.
@@ -284,4 +290,18 @@ func (s *scanner) add(source string) {
 	if source != "" && !slices.Contains(s.found, source) && !s.full() {
 		s.found = append(s.found, source)
 	}
+}
+
+func shellSource(command string) string {
+	program, err := facts.Runs(command, downloaders...)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[demarkus-plugin] shell classification:", err)
+		if program == "" {
+			return "unclassified shell command"
+		}
+	}
+	if program != "" {
+		return "shell download: " + program
+	}
+	return ""
 }

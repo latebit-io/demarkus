@@ -223,12 +223,64 @@ func release(lockDir string) error {
 	return nil
 }
 
-func withGuard(lockDir string, attempts int, fn func() error) (err error) {
-	// This file is permanent: unlinking it can split flock users across inodes.
+func withGuard(lockDir string, attempts int, fn func() error) error {
 	guard, err := os.OpenFile(lockDir+".guard", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return fmt.Errorf("open lock transition guard: %w", err)
 	}
+	return withGuardFile(guard, attempts, fn)
+}
+
+// WithPrivateGuard serializes updates using a temporary private file.
+func WithPrivateGuard(path string, budget time.Duration, fn func() error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	for until := time.Now().Add(budget); time.Now().Before(until); {
+		guard, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
+		if err != nil {
+			return err
+		}
+		var acquired bool
+		err = withGuardFile(guard, 1, func() error {
+			current, err := currentGuard(guard)
+			if err != nil || !current {
+				return err
+			}
+			acquired = true
+			return errors.Join(fn(), os.Remove(path))
+		})
+		if !acquired && errors.Is(err, errGuardTimeout) {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		if err != nil || acquired {
+			return err
+		}
+	}
+	return fmt.Errorf("%w after %s, retry the update", errGuardTimeout, budget)
+}
+
+func currentGuard(guard *os.File) (bool, error) {
+	info, err := guard.Stat()
+	if err != nil {
+		return false, err
+	}
+	current, err := os.Lstat(guard.Name())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !os.SameFile(info, current) {
+		return false, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Geteuid() || stat.Nlink != 1 || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() != 0 {
+		return false, fmt.Errorf("unsafe lock file %s", guard.Name())
+	}
+	return true, nil
+}
+
+func withGuardFile(guard *os.File, attempts int, fn func() error) (err error) {
 	locked := false
 	for attempt := range attempts {
 		lockErr := syscall.Flock(int(guard.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
@@ -245,7 +297,7 @@ func withGuard(lockDir string, attempts int, fn func() error) (err error) {
 	}
 	if !locked {
 		if closeErr := guard.Close(); closeErr != nil {
-			return errors.Join(fmt.Errorf("%w after %s", errGuardTimeout, time.Duration(attempts)*guardSleep), closeErr)
+			return fmt.Errorf("%v after %s: %w", errGuardTimeout, time.Duration(attempts)*guardSleep, closeErr)
 		}
 		return errGuardTimeout
 	}

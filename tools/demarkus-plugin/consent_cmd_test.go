@@ -156,6 +156,44 @@ func TestHookSessionAntigravity(t *testing.T) {
 	}
 }
 
+func TestAntigravityConsent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DEMARKUS_MEMORY_CONSENT", "")
+	t.Setenv("DEMARKUS_KNOWLEDGE_CONSENT", "")
+	brand := filepath.Join(t.TempDir(), "brand.json")
+	t.Setenv(config.BrandFileEnv, brand)
+	for _, tc := range []struct {
+		surface, name, args, decision, reason string
+	}{
+		{"memory", "call_mcp_tool", `{"ServerName":"acme-memory","ToolName":"mark_fetch","Arguments":{"url":"/doc.md"}}`, "deny", "mark_fetch"},
+		{"memory", "call_mcp_tool", `{"ServerName":"acme-memory","ToolName":"mark_publish","Arguments":{"url":"/doc.md"}}`, "deny", "mark_publish"},
+		{"memory", "mcp_acme-memory_mark_fetch", `{"url":"/doc.md"}`, "deny", "mark_fetch"},
+		{"knowledge", "call_mcp_tool", `{"ServerName":"acme-knowledge","ToolName":"mark_publish","Arguments":{"url":"mark://team/n.md"}}`, "deny", "mark://team/n.md"},
+		{"knowledge", "call_mcp_tool", `{"ServerName":"acme-knowledge","ToolName":"mark_fetch","Arguments":{"url":"mark://team/n.md"}}`, "", ""},
+		{"memory", "read_file", `{}`, "", ""},
+	} {
+		t.Run(tc.surface+"/"+tc.name, func(t *testing.T) {
+			configJSON := fmt.Sprintf(`{"plugin_name":"acme-%s","consent_mode":"opt-in","surface":%q}`, tc.surface, tc.surface)
+			if err := os.WriteFile(brand, []byte(configJSON), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			payload := fmt.Sprintf(`{"conversationId":"chat","toolCall":{"name":%q,"args":%s}}`, tc.name, tc.args)
+			out := captureStdout(t, func() {
+				if err := runConsent([]string{"--format", "antigravity-pre"}, strings.NewReader(payload)); err != nil {
+					t.Error(err)
+				}
+			})
+			var reply struct{ Decision, Reason string }
+			if err := json.Unmarshal([]byte(out), &reply); err != nil {
+				t.Fatal(err)
+			}
+			if reply.Decision != tc.decision || !strings.Contains(reply.Reason, tc.reason) {
+				t.Errorf("got %s, want %q containing %q", out, tc.decision, tc.reason)
+			}
+		})
+	}
+}
+
 func TestRunConsentCursor(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CURSOR_PROJECT_DIR", t.TempDir())
