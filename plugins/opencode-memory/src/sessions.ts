@@ -29,9 +29,8 @@ export class Session {
   loading?: Promise<void>;
   attempts = 0;
   delivered = false;
-  idleNudged = false;
   recall?: { text?: string };
-  journal?: string;
+  journal?: { text?: string } | "delivered";
 
   constructor(observe?: typeof observeActivity) {
     this.activity = new SessionActivity(observe);
@@ -40,6 +39,15 @@ export class Session {
   clearPending(): void {
     this.warnings.clear();
     this.recall = undefined;
+    this.journal = undefined;
+  }
+
+  async takeJournal(): Promise<string | undefined> {
+    const pending = this.journal;
+    if (pending === "delivered" || !pending?.text) return;
+    if ((await this.activity.snapshot()).journalWrite || this.journal !== pending) return;
+    this.journal = "delivered";
+    return pending.text;
   }
 }
 
@@ -120,26 +128,36 @@ export class Sessions {
     if (call.callID) session.warnings.delete(call.callID);
     if (call.status !== undefined && call.status !== "completed") return "";
     const { journalWrite } = await session.activity.record(call.tool, call.args);
-    if (journalWrite) session.journal = undefined;
+    if (this.active.get(call.sessionID ?? "default") !== session) return "";
+    if (journalWrite && session.journal !== "delivered") session.journal = undefined;
     const messages: string[] = [];
     if (reason && ownsGate(this.surface, this.adapters)) messages.push(this.warning(reason));
     if (this.surface === "memory" && call.tool.endsWith("mark_publish")) {
       const nudge = await this.nudge({ event: "promote", tool: call.tool, input: call.args ?? {} });
       if (nudge) messages.push(nudge);
     }
-    return this.disposed ? "" : messages.join("\n\n");
+    return this.active.get(call.sessionID ?? "default") === session ? messages.join("\n\n") : "";
   }
 
-  async idle(id: string): Promise<string> {
+  async idle(id: string): Promise<Session | undefined> {
     const session = this.active.get(id);
-    if (!session) return "";
-    session.clearPending();
-    if (this.surface !== "memory") return "";
+    if (!session) return;
+    session.recall = undefined;
+    if (this.surface === "knowledge") {
+      session.warnings.clear();
+      return;
+    }
     const { changedFiles, journalWrite } = await session.activity.snapshot();
-    if (!changedFiles || journalWrite || session.idleNudged) return "";
-    session.idleNudged = true;
-    const reminder = await this.nudge({ event: "session-end", cwd: this.directory, changedFiles, journalWrite });
-    if (this.active.get(id) !== session || (await session.activity.snapshot()).journalWrite) return "";
-    return reminder;
+    if (!changedFiles || journalWrite || session.journal || this.active.get(id) !== session) return;
+    const pending: { text?: string } = {};
+    session.journal = pending;
+    try {
+      const text = await this.nudge({ event: "session-end", cwd: this.directory, changedFiles, journalWrite });
+      if (!text || (await session.activity.snapshot()).journalWrite || session.journal !== pending) return;
+      pending.text = text;
+      return session;
+    } finally {
+      if (!pending.text && session.journal === pending) session.journal = undefined;
+    }
   }
 }

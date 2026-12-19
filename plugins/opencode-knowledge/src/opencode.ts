@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Plugin } from "@opencode/plugin";
-import { HostAsks, unpromptedWarning } from "./host-ask.ts";
+import { HostAsks, callKey, unpromptedWarning } from "./host-ask.ts";
 import { assertPackageInstall, loadCommand as readCommand, loadCommands, registerPrompts } from "./package.ts";
 import { ASSETS, callGuidance, prepare, type Fields, type Guidance, type Surface } from "./runtime.ts";
 import { Sessions, type Session, type ToolServices } from "./sessions.ts";
@@ -120,7 +120,8 @@ function legacy(surface: Surface, wire: (mcp: Fields) => void) {
         if (event.type === "session.created") start();
         if (event.type === "session.deleted" && event.properties?.info?.id) sessions.drop(event.properties.info.id);
         if (event.type === "session.idle") {
-          const nudge = await sessions.idle(event.properties?.sessionID ?? "default");
+          const session = await sessions.idle(event.properties?.sessionID ?? "default");
+          const nudge = await session?.takeJournal();
           if (nudge) await toast(nudge);
         }
       },
@@ -136,13 +137,15 @@ async function registerTools(ctx: Plugin.Context, sessions: Sessions, asks: Host
   await ctx.permission?.hook?.("evaluate", (event) => asks.evaluate(event));
   await ctx.tool.hook("execute.before", async (event) => {
     if (sessions.disposed) return;
-    const { tool, sessionID, id: callID } = event;
+    const { tool, sessionID } = event;
+    const callID = callKey(event);
     const args = (event.input ?? {}) as Fields;
     await sessions.before({ tool, sessionID, callID }, args, (reason) => asks.defer(sessionID, callID, reason));
     if (!sessions.disposed) asks.expect(tool, sessionID, callID);
   });
   await ctx.tool.hook("execute.after", async (event) => {
-    const { tool, sessionID, id: callID, status } = event;
+    const { tool, sessionID, status } = event;
+    const callID = callKey(event);
     const reason = asks.settle(sessionID, callID);
     const unprompted = reason && status === "completed" ? unpromptedWarning(tool, reason) : "";
     if (unprompted) console.error(`[demarkus] ${unprompted}`);
@@ -181,12 +184,12 @@ async function registerContext(ctx: Plugin.Context, sessions: Sessions, surface:
       }).finally(() => { cache.loading = undefined; });
     }
     await cache.loading;
+    const journal = await session.takeJournal();
     if (sessions.disposed) return;
-    for (const text of [cache.guidance?.context, session.journal, session.recall?.text]) {
+    for (const text of [cache.guidance?.context, journal, session.recall?.text]) {
       if (text) event.system.push({ type: "text", text });
     }
     session.recall = undefined;
-    session.journal = undefined;
   });
 }
 
@@ -204,11 +207,7 @@ async function subscribe(
           sessions.drop(event.data.sessionID);
           asks.dropSession(event.data.sessionID);
         }
-        if (event.type === "session.idle") {
-          const id = event.data.sessionID;
-          const nudge = await sessions.idle(id);
-          if (nudge && !signal.aborted) sessions.get(id).journal = nudge;
-        }
+        if (event.type === "session.idle") await sessions.idle(event.data.sessionID);
       }
       if (!signal.aborted) console.error("[demarkus] Event subscription ended. Reconnecting.");
     } catch (error) {

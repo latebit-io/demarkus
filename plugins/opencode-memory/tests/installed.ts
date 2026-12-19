@@ -110,6 +110,7 @@ test("V1 adapter delivers every gated write's warn and blocks an ask", async (t)
   assert.deepEqual(config.mcp["demarkus-memory"], { type: "local", command: [join(bin, "demarkus-plugin"), "mcp-serve"], enabled: true });
   const call = { tool: "demarkus-memory_mark_archive", sessionID: "s1", callID: "c1", args: { url: "/x.md" } };
   await legacy["tool.execute.before"](call, { args: { url: "/x.md", decision: "warn" } });
+  await legacy.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
   const output = { output: "Archived" };
   await legacy["tool.execute.after"](call, output);
   assert.equal(output.output, "Archived\n\n⚠️ policy gate");

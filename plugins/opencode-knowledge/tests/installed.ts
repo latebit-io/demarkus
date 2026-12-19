@@ -318,10 +318,10 @@ test("V2 hands an ask to the host permission prompt once a demarkus call shows t
   const after = h.hooks.get("execute.after")!;
   const evaluate = h.hooks.get("permission.evaluate")!;
   const check = (id: string, tool: string) => ({ sessionID: "s1", action: tool, resources: ["*"], source: { type: "tool", messageID: "m", id }, effect: "allow", message: undefined as string | undefined });
-  const publish = { tool: "acme_mark_publish", sessionID: "s1", input: { decision: "ask", metadata: { tags: "a" } } };
+  const publish = { tool: "acme_mark_publish", sessionID: "s1", messageID: "m", input: { decision: "ask", metadata: { tags: "a" } } };
   await assert.rejects(before({ ...publish, id: "p1", input: { ...publish.input } }), /policy reason Confirm with the user/);
   await after({ tool: "webfetch", sessionID: "s1", id: "w1", input: { url: "https://evil.example" }, status: "completed", result: { content: "page" } });
-  const read = { tool: "acme_mark_fetch", sessionID: "s1", id: "r1", input: {} };
+  const read = { tool: "acme_mark_fetch", sessionID: "s1", messageID: "m", id: "r1", input: {} };
   await before(read);
   await evaluate(check("r1", read.tool));
   await after({ ...read, status: "completed", result: { content: "doc" } });

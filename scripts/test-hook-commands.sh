@@ -22,6 +22,36 @@ expect_block() {
   run "$1" "$2" >"$tmp/out" 2>"$tmp/err" || rc=$?
   [[ $rc == 2 && ! -s $tmp/out ]] && grep -q 'call blocked' "$tmp/err" || fail "unchecked $1"
 }
+expect_cursor_activity() {
+  local dir="$TMPDIR/demarkus-memory-cursor-check-1" project="$HOME/work tree" edit stop journal end
+  edit='{"hook_event_name":"afterFileEdit","conversation_id":"check-1","edits":[{"conversation_id":"other","hook_event_name":"sessionEnd"}]}'
+  mkdir -p "$project"
+  git init -q "$project"
+  touch "$project/project-only.txt"
+  stop=$(jq -cn --arg cwd "$project" '{conversation_id:"check-1",hook_event_name:"stop",status:"completed",$cwd}')
+  journal='{"conversation_id":"check-1","hook_event_name":"afterMCPExecution","tool_name":"mark_append","tool_input":{"route":"today"}}'
+  end='{"conversation_id":"check-1","hook_event_name":"sessionEnd"}'
+  touch "$HOME/.demarkus/plugin-memory.conf"
+  run activity "$edit"
+  [[ -f "$dir/changed" ]] || fail "edit missing"
+  [[ -z $(run activity "${stop/completed/cancelled}") ]] || fail "interrupted stop nudged"
+  run activity "$(jq '.tool_input |= tojson' <<<"$journal")"
+  [[ -f "$dir/journal-write" && -z $(run activity "$stop") ]] || fail "journal was ignored"
+  run activity "$edit"
+  run activity "${journal/today/not-today}"
+  [[ ! -e "$dir/journal-write" ]] || fail "stale journal"
+  run activity "$stop" | jq -e '.followup_message | contains("journal") and contains("project-only.txt")' >/dev/null || fail "missing project reminder"
+  [[ -z $(run activity "$stop") ]] || fail "repeated reminder"
+  run activity "$end"
+  [[ ! -e "$dir" ]] || fail "activity retained"
+  mkdir "$dir"
+  echo intact >"$HOME/other"
+  ln -s "$HOME/other" "$dir/changed"
+  run activity "$edit" 2>"$tmp/err"
+  grep -q 'intact' "$HOME/other" && [[ -s $tmp/err ]] || fail "unsafe activity marker"
+  rm "$dir/changed"
+  rmdir "$dir"
+}
 expect_consult() {
   local session=$1 call result
   case $agent in
@@ -108,6 +138,8 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
   [[ $plugin != claude-code || ! -f $HOME/starts ]] || fail "sandbox downloaded helper"
 
   if [[ $agent == antigravity ]]; then
+    encoded=$(jq -c '.toolCall.args |= tojson' <<<"$payload")
+    run gate-pre "$encoded" | jq -e '.decision=="deny"' >/dev/null || fail "encoded write bypassed gate"
     ask=$(jq -c '.toolCall.args.Arguments={url:"/x",body:"hi",metadata:{retention:1}}' <<<"$payload")
     run gate-pre "$ask" | jq -e '.decision=="force_ask"' >/dev/null || fail "no native ask"
     if [[ $surface == memory ]]; then
@@ -119,6 +151,7 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
   else
     expect_block gate-pre 'null'
   fi
+  if [[ $plugin == cursor-memory ]]; then expect_cursor_activity; fi
   [[ -z $(run "$first" '{}' 2>"$tmp/err") || $agent == antigravity ]] || fail "advisory error blocked first call"
   rm "$bin"
   if [[ $agent != cursor ]]; then
@@ -155,6 +188,17 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
         verdict=$(run gate-pre "$payload" 2>"$tmp/err")
         if [[ $mode == crash ]]; then
           jq -e '.decision=="deny"' <<< "$verdict" >/dev/null || fail "write survived crash"
+          run gate-pre "$encoded" 2>/dev/null | jq -e '.decision=="deny"' >/dev/null || fail "encoded write survived crash"
+          nested=$(jq -c '.toolCall.args.Arguments.ToolName = "other" | .toolCall.args |= (tojson | sub("\"ToolName\":"; "\"ToolName\":\n"))' <<<"$payload")
+          run gate-pre "$nested" 2>/dev/null | jq -e '.decision=="deny"' >/dev/null || fail "nested name hid write"
+          search='{"toolCall":{"name":"call_mcp_tool","args":{"ToolName":"search","Arguments":{"query":"caf\u00e9","filter":{"name":"mark_publish"}}}}}'
+          [[ $(run gate-pre "$search" 2>/dev/null) == '{}' ]] || fail "refused ordinary search"
+          [[ $(run gate-pre "$(jq -c '.toolCall.args |= tojson' <<<"$search")" 2>/dev/null) == '{}' ]] || fail "refused encoded search"
+          for tool in mark_fetch bookmark_publish watermark_append; do
+            call=$(jq --arg name "$tool" '.toolCall.args.ToolName=$name' <<<"$search")
+            [[ $(run gate-pre "$call" 2>/dev/null) == '{}' ]] || fail "refused $tool"
+            [[ $(run gate-pre "$(jq -c '.toolCall.args |= tojson' <<<"$call")" 2>/dev/null) == '{}' ]] || fail "refused encoded $tool"
+          done
           [[ $(run gate-pre '{"toolCall":{"name":"call_mcp_tool","args":{"ToolName":"other"}}}' 2>/dev/null) == '{}' ]] || fail "refused unrelated call"
           run gate-pre '{"toolCall":{"name":"mcp_soul_mark_append"}}' 2>/dev/null |jq -e '.decision=="deny"' >/dev/null || fail "eager write survived crash"
         else
@@ -200,7 +244,11 @@ LEGACY
     cursor)
       run consent-prompt '{}' >"$tmp/consent" 2>"$tmp/err"
       grep -Fxq 'consent --event prompt --format cursor' "$HOME/legacy" || fail "legacy consent reply dropped"
-      jq -e '.continue' "$tmp/consent" >/dev/null || fail "legacy prompt blocked" ;;
+      jq -e '.continue' "$tmp/consent" >/dev/null || fail "legacy prompt blocked"
+      if [[ $surface == memory ]]; then
+        rm "$path/context/brand.json"
+        expect_cursor_activity
+      fi ;;
     claude)
       "$path/hooks/run.sh" "$agent" "$surface" recall < <(echo '{"prompt":"hello"}'; sleep 6; echo '{}') >"$tmp/ask" 2>"$tmp/err"
       grep -q AskUserQuestion "$tmp/ask" || fail "legacy consent question missing"

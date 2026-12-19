@@ -141,11 +141,94 @@ if [[ $event == session-start ]] && needs_bootstrap; then
     echo "[demarkus] bootstrap failed. Trying the installed helper." >&2
 fi
 
+fallback_fields() {
+  LC_ALL=C awk -v agent="$agent" '
+    function scan(data, root,   part, n, i, j, path, depth, sep, key, c) {
+      gsub(/\\\\/, "\034", data)
+      gsub(/\\"/, "\035", data)
+      n = split(data, part, /"/)
+      for (i = 1; i <= n; i += 2) {
+        sep = part[i]
+        gsub(/[[:space:]]/, "", sep)
+        key = part[i-1] ~ /^(conversation_id|hook_event_name|status|toolCall|args|name|ToolName)$/ ? part[i-1] : "?"
+        if (sep == ":" && depth <= 3 && key != "?") field[path[depth] "." key] = part[i+1]
+        for (j = 1; j <= length(sep); j++) {
+          c = substr(sep, j, 1)
+          if ((c == "}" || c == "]") && --depth < 0) invalid = 1
+          if (c == "{" || c == "[") {
+            if (depth < 3) path[depth+1] = !depth ? root : (sep == ":{" ? path[depth] "." key : "?")
+            depth++
+          }
+        }
+      }
+      if (invalid || depth || n % 2 == 0) exit 1
+    }
+    { body = body $0 }
+    END {
+      scan(body, "")
+      if (agent == "antigravity") {
+        if (field[".toolCall.name"] != "call_mcp_tool") exit 1
+        if (".toolCall.args" in field) {
+          args = field[".toolCall.args"]
+          gsub(/\\[nrt]/, " ", args)
+          gsub(/\035/, "\"", args)
+          gsub(/\034/, "\\", args)
+          scan(args, ".toolCall.args")
+        }
+        tool = field[".toolCall.args.ToolName"]
+        sub(/^MCP:/, "", tool)
+        if (tool !~ /^[a-zA-Z0-9_.:-]+$/ || tool ~ /(^|_)mark_(publish|append|archive|curate|promote|graph_publish)$/) exit 1
+        exit
+      }
+      id = field[".conversation_id"]
+      event = field[".hook_event_name"]
+      if (event == "stop" && field[".status"] != "completed") exit
+      if (id ~ /^[A-Za-z0-9_-]+$/ && length(id) <= 128 && event ~ /^(afterFileEdit|afterMCPExecution|stop|sessionEnd)$/) print id, event
+    }'
+}
+
+legacy_cursor_activity() {
+  local fields id action dir marker verdict rc=0
+  fields=$(fallback_fields <<<"$1") || return 1
+  [[ -n $fields ]] || return 0
+  read -r id action <<<"$fields"
+  if [[ $action == afterMCPExecution ]]; then
+    "$helper" journal-write <<<"$1" || rc=$?
+    [[ $rc != 1 ]] || return 0
+    [[ $rc == 0 ]] || return 1
+  fi
+  dir="${TMPDIR:-/tmp}/demarkus-memory-cursor-$id"
+  [[ $dir == /* && ! -L $dir ]] || return 1
+  umask 077
+  if [[ ! -d $dir ]]; then
+    [[ $action == after* ]] || return 0
+    mkdir "$dir" || [[ -d $dir ]] || return 1
+  fi
+  [[ -O $dir ]] && cd -P "$dir" && [[ -O . && . -ef $dir && ! -L $dir ]] && chmod 700 . || return 1
+  for marker in changed journal-write nudged; do
+    [[ ! -L $marker && ( ! -e $marker || -f $marker && -O $marker && ! -s $marker ) ]] || return 1
+  done
+  set -C
+  case $action in
+    afterFileEdit)
+      [[ -f changed ]] || : > changed || return 1
+      rm -f journal-write ;;
+    afterMCPExecution) [[ -f journal-write ]] || : > journal-write ;;
+    sessionEnd) rm -f changed journal-write nudged && rmdir "$dir" ;;
+    stop)
+      [[ -f changed && ! -f journal-write && ! -f nudged ]] || return 0
+      verdict=$(cd "$OLDPWD" && "$helper" nudge --event session-end --changed-files --format cursor <<<"$1") || return 1
+      [[ -n $verdict && ! -e journal-write && ! -e nudged ]] || return 0
+      : > nudged && printf '%s\n' "$verdict" ;;
+  esac
+}
+
 legacy_hook() {
   local format="$agent-pre" payload verdict rc=0 grace=0
   [[ $agent != cursor ]] || format=cursor
   export DEMARKUS_BRAND_FILE="$PLUGIN_ROOT/context/brand.json"
   case $event in
+    activity) [[ $agent:$surface == cursor:memory ]] || return 1 ;;
     gate-pre|consent-pre) exec "$helper" "${event%-pre}" --format "$format" ;;
     gate-post) set -- gate --format "$agent-post" ;;
     recall-first|consult-first) set -- gate "--$event" --format "$format" ;;
@@ -161,6 +244,10 @@ legacy_hook() {
   esac
   payload=$(bounded 4 cat) || rc=$?
   [[ $rc == 0 || $rc == 124 && $payload =~ \}[[:space:]]*$ ]] || return 1
+  if [[ $event == activity ]]; then
+    legacy_cursor_activity "$payload"
+    return
+  fi
   verdict=$("$helper" "$@" <<<"$payload") || return 1
   if [[ -n $verdict ]]; then printf '%s\n' "$verdict"
   elif [[ $agent == antigravity ]]; then echo '{}'; fi
@@ -193,10 +280,10 @@ if [[ -x $helper ]]; then
     ((write_timeout > 0)) || write_timeout=1
     check_write "$@" <<<"$payload" && exit 0
     echo "[demarkus] Write check failed or timed out." >&2
-    if grep -Eq '"(ToolName|name)"[[:space:]]*:[[:space:]]*"(mcp_[^"]*_)?mark_(publish|append|archive|curate|promote|graph_publish)"' <<<"${payload//$'\n'/ }"; then
-      echo '{"decision":"deny","reason":"Demarkus write check failed. Retry or reinstall the helper."}'
-    else
+    if fallback_fields <<<"$payload"; then
       echo '{}'
+    else
+      echo '{"decision":"deny","reason":"Demarkus write check failed. Retry or reinstall the helper."}'
     fi
     exit 0
   fi

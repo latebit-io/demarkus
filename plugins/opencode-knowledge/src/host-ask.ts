@@ -1,6 +1,12 @@
+type ToolCall = { readonly messageID: string; readonly id: string };
+
+export function callKey(call: ToolCall): string {
+  return JSON.stringify([call.messageID, call.id]);
+}
+
 export interface Evaluation {
   readonly sessionID: string;
-  readonly source?: { readonly type: string; readonly id: string };
+  readonly source?: ToolCall & { readonly type: string };
   effect: "allow" | "deny" | "ask";
   message?: string;
 }
@@ -22,7 +28,7 @@ export class HostAsks {
 
   evaluate(event: Evaluation): void {
     if (event.source?.type !== "tool") return;
-    const key = `${event.sessionID}:${event.source.id}`;
+    const key = `${event.sessionID}:${callKey(event.source)}`;
     const reason = this.pending.get(key);
     if (reason === undefined) return;
     this.pending.delete(key);
