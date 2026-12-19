@@ -22,11 +22,17 @@ and Knowledge, update both plugins. Start a new session when you’re done.
 | Agent | How to update |
 |---|---|
 | Claude Code or Cowork | Refresh the Demarkus marketplace and update the plugin in your plugin manager. |
-| Codex | Run `codex plugin marketplace upgrade demarkus` or pull your local checkout. Rerun `codex plugin add demarkus-memory@demarkus` for Memory and `codex plugin add demarkus-knowledge@demarkus` for Knowledge. Review changed hooks in `/hooks`. |
+| Codex | Run `codex plugin marketplace upgrade demarkus` once for all installed Demarkus plugins. Restart Codex and [review changed hooks](/troubleshooting/#codex-hooks) if prompted. |
 | Cursor | Choose **Refresh** in marketplace settings. Restart Cursor if the connection settings changed. |
 | OpenCode | Run `opencode plugin check` and follow the [package update steps](https://github.com/latebit-io/demarkus/tree/main/plugins/opencode-memory/#update). |
 | Antigravity | For each plugin you use, rerun the `agy plugin install` command from the [Memory](/install/#antigravity) or [Knowledge](/knowledge/#antigravity) guide. |
 | pi | [Update the package](https://github.com/latebit-io/demarkus/tree/main/plugins/pi-memory/#update) using the same source you installed it from. |
+
+If you registered a **local checkout** as your Codex marketplace, pull the
+changes there instead. Rerun only the `codex plugin add` line for each
+installed plugin ([Memory](https://github.com/latebit-io/demarkus/tree/main/plugins/codex-memory/#install),
+[Knowledge](https://github.com/latebit-io/demarkus/tree/main/plugins/codex-knowledge/#install)),
+then restart Codex.
 
 ## Team knowledge bases
 {: #knowledge-systems }

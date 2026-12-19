@@ -25,9 +25,22 @@ still can’t see the tools, check your agent’s settings.
 - In **Cursor**, open **Settings → MCP**. If `demarkus-memory` shows a failure before your first chat, turn it off and back on once.
 - In **OpenCode**, restart the app. The first session sets up your memory.
 - In **pi** with the older MCP adapter, run `/mcp` or restart to connect.
-- In **Codex**, open `/hooks`, review the Demarkus hooks, and [finish the setup](/install/#codex) in a fresh thread.
+- In **Codex**, [review the Demarkus hooks](#codex-hooks) and [finish setup](/install/#codex) in a fresh thread.
 
 Use `/soul-init` if you need to set up local memory again.
+
+### Codex asks you to approve hooks
+{: #codex-hooks }
+
+After a plugin update, restart the Codex CLI. An open session can still show
+the previous hooks as active.
+
+1. Choose **Review hooks** at startup or enter `/hooks`.
+2. Select an event with a **Review** count and press `Enter`.
+3. Read the Demarkus command. Press `t` to trust that hook, then repeat for the others. Press `Esc` to return to the event list.
+
+On the event list, `t` trusts **all** pending hooks. If there’s no **Review**
+column after restarting, the session has no hooks waiting for approval.
 
 ### You can’t connect to a knowledge base
 {: #knowledge-system-wont-connect }
