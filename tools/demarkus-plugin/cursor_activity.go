@@ -51,8 +51,11 @@ func cursorActivity(stdin io.Reader) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := sha256.Sum256([]byte(call.Conversation))
-	return call.update(filepath.Join(home, "cursor-activity", fmt.Sprintf("%x", key)))
+	return call.update(filepath.Join(home, "cursor-activity", call.key()))
+}
+
+func (c *cursorEvent) key() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Conversation)))
 }
 
 func (c *cursorEvent) update(path string) (out any, err error) {
@@ -81,7 +84,7 @@ func (c *cursorEvent) update(path string) (out any, err error) {
 	if err != nil || !os.SameFile(info, current) {
 		return nil, errors.Join(err, errors.New("changed Cursor activity directory"))
 	}
-	if current.Mode().Perm()&0o022 != 0 {
+	if current.Mode().Perm()&0o077 != 0 {
 		if err := root.Chmod(".", 0o700); err != nil {
 			return nil, err
 		}
@@ -97,7 +100,11 @@ func (c *cursorEvent) record(root *os.Root, info os.FileInfo) (out any, err erro
 			return nil, err
 		}
 	}
-	err = lockdir.WithDirectory(root, func() error {
+	home, err := config.Home()
+	if err != nil {
+		return nil, err
+	}
+	err = lockdir.WithPrivateGuard(filepath.Join(home, "cursor-locks", c.key()), func() error {
 		linked, err := os.Lstat(root.Name())
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

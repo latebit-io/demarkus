@@ -231,13 +231,53 @@ func withGuard(lockDir string, attempts int, fn func() error) error {
 	return withGuardFile(guard, attempts, fn)
 }
 
-// WithDirectory serializes updates on an open directory.
-func WithDirectory(root *os.Root, fn func() error) error {
-	dir, err := root.Open(".")
-	if err != nil {
+// WithPrivateGuard serializes updates using a temporary private file.
+func WithPrivateGuard(path string, fn func() error) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return withGuardFile(dir, guardAttempts, fn)
+	for range guardAttempts {
+		guard, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
+		if err != nil {
+			return err
+		}
+		var acquired bool
+		err = withGuardFile(guard, 1, func() error {
+			current, err := currentGuard(guard)
+			if err != nil || !current {
+				return err
+			}
+			acquired = true
+			return errors.Join(fn(), os.Remove(path))
+		})
+		if !acquired && errors.Is(err, errGuardTimeout) {
+			time.Sleep(guardSleep)
+			continue
+		}
+		if err != nil || acquired {
+			return err
+		}
+	}
+	return errGuardTimeout
+}
+
+func currentGuard(guard *os.File) (bool, error) {
+	info, err := guard.Stat()
+	if err != nil {
+		return false, err
+	}
+	current, err := os.Lstat(guard.Name())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !os.SameFile(info, current) {
+		return false, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Geteuid() || stat.Nlink != 1 || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() != 0 {
+		return false, fmt.Errorf("unsafe lock file %s", guard.Name())
+	}
+	return true, nil
 }
 
 func withGuardFile(guard *os.File, attempts int, fn func() error) (err error) {
@@ -257,7 +297,7 @@ func withGuardFile(guard *os.File, attempts int, fn func() error) (err error) {
 	}
 	if !locked {
 		if closeErr := guard.Close(); closeErr != nil {
-			return errors.Join(fmt.Errorf("%w after %s", errGuardTimeout, time.Duration(attempts)*guardSleep), closeErr)
+			return fmt.Errorf("%v after %s: %w", errGuardTimeout, time.Duration(attempts)*guardSleep, closeErr)
 		}
 		return errGuardTimeout
 	}

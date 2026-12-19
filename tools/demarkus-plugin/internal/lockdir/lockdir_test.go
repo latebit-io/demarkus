@@ -1,14 +1,109 @@
 package lockdir
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func TestPrivateGuardRejectsUntrustedFiles(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for name, data := range map[string]string{"target": "", "linked": "", "shared": "", "nonempty": "content"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := root.Chmod("shared", 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Symlink("target", "symlink"); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Link("linked", "hardlink"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"shared", "nonempty", "symlink", "hardlink"} {
+		if err := WithPrivateGuard(filepath.Join(dir, name), func() error {
+			t.Errorf("locked %s", name)
+			return nil
+		}); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+func TestPrivateGuardReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "chat")
+	old, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := old.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := currentGuard(old); current || err != nil {
+		t.Fatal("removed guard", current, err)
+	}
+	failed := errors.New("failed update")
+	err = WithPrivateGuard(path, func() error {
+		if current, err := currentGuard(old); current || err != nil {
+			t.Error("replaced guard", current, err)
+		}
+		return failed
+	})
+	if !errors.Is(err, failed) {
+		t.Fatal("update failure lost", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("guard retained", err)
+	}
+}
+
+func TestPrivateGuardHandoff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "guards", "chat")
+	var inside atomic.Int32
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			for range 5 {
+				if err := WithPrivateGuard(path, func() error {
+					if inside.Add(1) != 1 {
+						t.Error("simultaneous guard owners")
+					}
+					time.Sleep(time.Millisecond)
+					inside.Add(-1)
+					return nil
+				}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("guard retained", err)
+	}
+}
 
 func TestWithLock(t *testing.T) {
 	t.Run("serializes concurrent holders", func(t *testing.T) {

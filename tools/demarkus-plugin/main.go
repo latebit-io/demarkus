@@ -102,7 +102,7 @@ var sentinelSafeRe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 // readNudgeInput decodes the payload; empty input is zero.
 func readNudgeInput(h host.Host, r io.Reader) (nudge.Input, error) {
 	var in nudge.Input
-	raw, err := readHook(h, r)
+	raw, err := readHook(h, r, hookInputBudget)
 	if err != nil || raw == nil {
 		return in, err
 	}
@@ -407,9 +407,14 @@ func gateResponse(format string, check gateCheck, stdin io.Reader, strict bool) 
 	if !ok && format != "json" {
 		return nil, fmt.Errorf("%w: %s", errGateFormat, format)
 	}
-	raw, err := readHook(h, stdin)
+	first := check != nil
+	budget := hookInputBudget
+	if first {
+		budget = firstCallInputBudget
+	}
+	raw, err := readHook(h, stdin, budget)
 	if err != nil {
-		if !strict && check == nil && phase != host.GatePost && errors.Is(err, os.ErrDeadlineExceeded) {
+		if !strict && !first && phase != host.GatePost && errors.Is(err, os.ErrDeadlineExceeded) {
 			d := gate.Decision{Decision: "block", Reason: "Demarkus timed out reading the write. Retry the call."}
 			return decisionResponse(d, format, &gate.Input{}), nil
 		}
@@ -429,7 +434,6 @@ func gateResponse(format string, check gateCheck, stdin io.Reader, strict bool) 
 		}
 		in.Tool, in.Input = tool, input
 	}
-	first := check != nil
 	if !first {
 		in.Post = phase == host.GatePost
 		check = gate.Evaluate

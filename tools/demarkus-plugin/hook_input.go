@@ -13,7 +13,10 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 )
 
-const hookInputBudget = 2 * time.Second
+const (
+	hookInputBudget      = 2 * time.Second
+	firstCallInputBudget = 20 * time.Second
+)
 
 type hookPipe struct {
 	*os.File
@@ -50,8 +53,8 @@ func hookPayload(r io.Reader, budget time.Duration) (json.RawMessage, error) {
 	return raw, err
 }
 
-func readHook(h host.Host, r io.Reader) ([]byte, error) {
-	raw, err := hookPayload(r, hookInputBudget)
+func readHook(h host.Host, r io.Reader, budget time.Duration) ([]byte, error) {
+	raw, err := hookPayload(r, budget)
 	if errors.Is(err, io.EOF) {
 		return nil, nil
 	}
@@ -66,7 +69,7 @@ func readHook(h host.Host, r io.Reader) ([]byte, error) {
 }
 
 func decodeHook(h host.Host, r io.Reader, target any) error {
-	raw, err := readHook(h, r)
+	raw, err := readHook(h, r, hookInputBudget)
 	if err != nil {
 		return err
 	}

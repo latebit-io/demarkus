@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -132,13 +133,22 @@ func TestCursorSessionLifecycle(t *testing.T) {
 		t.Fatalf("%d reminders", got.Load())
 	}
 	send(id, "sessionEnd", "")
-	entries, err = os.ReadDir(dir)
-	if err != nil || len(entries) != 0 {
-		t.Fatal(entries, err)
+	for _, path := range []string{dir, filepath.Join(home, ".demarkus", "cursor-locks")} {
+		entries, err := os.ReadDir(path)
+		if err != nil || len(entries) != 0 {
+			t.Fatal(path, entries, err)
+		}
 	}
 }
 
 func TestCursorEditsDuringStop(t *testing.T) {
+	for _, event := range []string{"afterMCPExecution", "sessionEnd"} {
+		t.Run(event, func(t *testing.T) { cursorDuringStop(t, event) })
+	}
+}
+
+func cursorDuringStop(t *testing.T, event string) {
+	t.Helper()
 	home := registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
 	t.Setenv(config.BrandFileEnv, "")
 	t.Setenv("TMPDIR", t.TempDir())
@@ -170,12 +180,12 @@ func TestCursorEditsDuringStop(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	send("chat25", "afterFileEdit")
-	send("chat0", "afterMCPExecution")
+	send("chat0", event)
 	if err := os.WriteFile(filepath.Join(home, "ready"), nil, 0o600); err != nil {
 		t.Error(err)
 	}
 	if <-stop != nil {
-		t.Error("stop ignored a concurrent journal entry")
+		t.Errorf("stop ignored concurrent %s", event)
 	}
 	if send("chat25", "stop") == nil {
 		t.Error("other conversation lost its edit")
@@ -207,14 +217,31 @@ func TestCursorShellHandoff(t *testing.T) {
 	}
 	mark("changed")
 	mark("journal-write")
-	if err := os.Chmod(dir, 0o775); err != nil {
+	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if send("stop") != nil {
-		t.Fatal("old journal ignored")
+	inherited, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatal("unsafe marker directory", err)
+	defer func() {
+		if err := inherited.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := syscall.Flock(int(inherited.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []os.FileMode{0o755, 0o775} {
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		if send("stop") != nil {
+			t.Fatal("old journal ignored")
+		}
+		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("unsafe marker directory after handoff from %o: %v", mode, err)
+		}
 	}
 	send("afterFileEdit")
 	if _, err := os.Stat(filepath.Join(dir, "journal-write")); !errors.Is(err, os.ErrNotExist) {

@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
@@ -48,6 +50,27 @@ func TestRunGate(t *testing.T) {
 func agyLive(prompt string) string {
 	return `{"conversationId":"a1","rootConversationId":"a1","lastUserInput":"` + prompt + `","toolCall":{"name":"call_mcp_tool",` +
 		`"args":{"ServerName":"incident-io","ToolName":"list_incidents","Arguments":{}}}}`
+}
+
+func TestFirstCheckWaitsForDelayedInput(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"knowledge-systems": "knowledge\n", "plugin-knowledge.consult-first": "Jira: mcp__jira__.*\n"})
+	t.Setenv("DEMARKUS_CONSULT_FIRST", "")
+	t.Setenv(config.BrandFileEnv, "")
+	r, w := hookStream(t, `{"session_id":"s1","prompt_id":"p1",`)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		time.Sleep(hookInputBudget + 200*time.Millisecond)
+		if _, err := w.WriteString(`"tool_name":"mcp__jira__search","tool_input":{}}`); err != nil {
+			t.Error(err)
+		}
+	})
+	got := captureStdout(t, func() {
+		runGate([]string{"--consult-first", "--format", "claude-pre"}, r)
+	})
+	wg.Wait()
+	if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "Jira") {
+		t.Fatalf("delayed first check: %q", got)
+	}
 }
 
 func TestRunGateConsultFirst(t *testing.T) {

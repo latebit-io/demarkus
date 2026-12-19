@@ -28,6 +28,12 @@ func TestHookSupportWithoutProfile(t *testing.T) {
 
 func openHookPipe(t *testing.T, payload string) *os.File {
 	t.Helper()
+	r, _ := hookStream(t, payload)
+	return r
+}
+
+func hookStream(t *testing.T, payload string) (reader, writer *os.File) {
+	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +55,7 @@ func openHookPipe(t *testing.T, payload string) *os.File {
 	if _, err := w.WriteString(payload); err != nil {
 		t.Fatal(err)
 	}
-	return r
+	return r, w
 }
 
 func TestHookReadDeadline(t *testing.T) {
@@ -75,7 +81,7 @@ func TestHookReadDeadline(t *testing.T) {
 }
 
 func TestEmptyHookInput(t *testing.T) {
-	if raw, err := readHook(host.Claude, strings.NewReader(" \n")); raw != nil || err != nil {
+	if raw, err := readHook(host.Claude, strings.NewReader(" \n"), hookInputBudget); raw != nil || err != nil {
 		t.Fatal(string(raw), err)
 	}
 	if err := consentPrompt(strings.NewReader("")); !errors.Is(err, io.EOF) {
