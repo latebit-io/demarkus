@@ -23,6 +23,26 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/promote"
 )
 
+func cmdCursorAgent(args []string) {
+	name := config.LocalMemoryID
+	var err error
+	switch {
+	case len(args) == 1 && args[0] == "memory":
+		err = mcpconfig.CursorMemory()
+	case len(args) == 2 && args[0] == "knowledge":
+		name, err = mcpconfig.CursorKnowledge(args[1])
+	default:
+		fail("usage: demarkus-plugin cursor-agent memory | knowledge <broker-url>")
+	}
+	if err != nil {
+		fail(err.Error())
+	}
+	fmt.Printf("Configured %s in ~/.cursor/mcp.json. Run cursor-agent mcp enable %s\n", name, name)
+	if args[0] == "knowledge" {
+		fmt.Printf("Sign in with cursor-agent mcp login %s\n", name)
+	}
+}
+
 // cmdProvision runs the server lifecycle (binary install, config, managed server,
 // token, seed). Replaces setup.sh / provision.sh / the lib.sh lifecycle.
 func cmdProvision(args []string) {

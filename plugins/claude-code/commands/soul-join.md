@@ -40,13 +40,16 @@ Hosted soul: skip the QUIC join and MCP-registration steps below, but still appl
 
 ## Join
 
-1. Check for manually configured souls without exposing credentials.
+1. Check for existing manual connections. Never show raw MCP configuration.
 
    ```bash
    "$HOME/.demarkus/bin/demarkus-plugin" registry detect-manual
    ```
 
-   Error or unexpected output: report it and stop. `NONE`: continue. `MANUAL`: offer the listed hosts (name, host, insecure flag, token present). Declined: continue. Selected: use the host below, ask about `--insecure`, follow Secret Boundary. After registration verify the new connection with `mark_fetch`. Failure: report it, keep the original entry and stop. On success offer `claude mcp remove <shell-escaped-old-name>` only for a distinct old name. Require confirmation. Report removal failure.
+   - `NONE`: join the requested host.
+   - `MANUAL` with rows: offer adoption by name and host. Show only insecure and token-present flags. Declined: join the requested host. Selected: use that host in step 2, confirm `--insecure`, follow Secret Boundary. After step 3 verify the new connection with `mark_fetch`. Failure: report it, keep the old entry and stop. Success with distinct names: offer `claude mcp remove <shell-escaped-old-name>` only after confirmation. Report removal failure.
+   - `FAIL: registry: unknown subcommand 'detect-manual'`: report that the installed helper cannot check manual connections. Adoption requested: stop and advise updating the helper. Otherwise join only the user's explicit host and preserve existing entries.
+   - Other failure or unexpected output: report it and stop.
 
 2. Validate, store credentials, add the soul catalog row, bind the absolute current project directory (a git worktree: its main checkout):
 

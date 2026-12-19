@@ -3,6 +3,7 @@
 package mcpconfig
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,9 +16,6 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 )
 
-// loadMcp reads ~/.config/mcp/mcp.json, normalizing to a {mcpServers:{}} object.
-// Array-shaped JSON (a top-level [] or array mcpServers) is rejected to an empty
-// object so a named property can't be silently dropped by Marshal.
 func loadMcp(path string) (map[string]any, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -27,12 +25,11 @@ func loadMcp(path string) (map[string]any, error) {
 		return nil, err
 	}
 	var obj any
-	if json.Unmarshal(b, &obj) != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if !json.Valid(b) || dec.Decode(&obj) != nil {
 		return nil, errors.New(path + " is not valid JSON; fix it by hand before retrying")
 	}
-	// Refuse to clobber a malformed-but-present config: a top-level array/scalar
-	// or an array-valued mcpServers is surfaced as an error rather than silently
-	// reset (which would drop the user's existing servers on the next write).
 	m, ok := obj.(map[string]any)
 	if !ok {
 		return nil, errors.New(path + " is not a JSON object; fix it by hand before retrying")
@@ -50,24 +47,33 @@ func loadMcp(path string) (map[string]any, error) {
 }
 
 func saveMcp(path string, m map[string]any) error {
-	out, err := json.MarshalIndent(m, "", "  ")
+	change, err := mcpMutation(path, m)
 	if err != nil {
 		return err
 	}
-	// The config is the user's file: write through a symlink to its target and
-	// keep the existing mode, which may be 0600 because other servers' keys live there.
-	target, perm := path, os.FileMode(0o644)
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		target = resolved
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("resolve %s: %w", path, err)
+	return statefile.Apply([]statefile.Mutation{change})
+}
+
+func mcpMutation(path string, m map[string]any) (statefile.Mutation, error) {
+	out, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return statefile.Mutation{}, err
 	}
-	if info, err := os.Stat(target); err == nil {
+	target, perm := path, os.FileMode(0o644)
+	if _, err := os.Lstat(path); err == nil {
+		target, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return statefile.Mutation{}, fmt.Errorf("resolve %s: %w", path, err)
+		}
+		info, err := os.Stat(target)
+		if err != nil {
+			return statefile.Mutation{}, fmt.Errorf("stat %s: %w", target, err)
+		}
 		perm = info.Mode().Perm()
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("stat %s: %w", target, err)
+		return statefile.Mutation{}, fmt.Errorf("stat %s: %w", path, err)
 	}
-	return statefile.WriteFile(target, append(out, '\n'), perm)
+	return statefile.Put(target, append(out, '\n'), perm)
 }
 
 func servers(m map[string]any) map[string]any { return m["mcpServers"].(map[string]any) }

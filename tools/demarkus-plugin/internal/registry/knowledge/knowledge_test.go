@@ -128,3 +128,15 @@ func TestRegisterIsAtomicAcrossBothFiles(t *testing.T) {
 		t.Fatalf("slug stored after a failed url write: %v", systems)
 	}
 }
+
+func TestRegisterRejectsAmbiguousNames(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"knowledge-systems": "TEAM_ONE\ndemarkus-memory\n"})
+	for _, name := range []string{"team-one", "TEAM-ONE", "demarkus-memory"} {
+		if err := Register(name, "https://team-one.example"); err == nil {
+			t.Errorf("accepted conflicting name %q", name)
+		}
+	}
+	if urls, err := config.Records("knowledge-urls"); err != nil || len(urls) != 0 {
+		t.Fatalf("unexpected URLs %v, %v", urls, err)
+	}
+}

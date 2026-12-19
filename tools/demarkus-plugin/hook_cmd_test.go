@@ -212,6 +212,9 @@ func TestHookFailures(t *testing.T) {
 	}{
 		{"session unknown", hook{Host: host.Claude, event: "recall-first"}, `{"tool_name":"Bash","tool_input":{}}`, ""},
 		{"malformed reply", hook{Host: host.Cursor, event: "consent-prompt"}, "{", `{"continue":true}`},
+		{"null", hook{Host: host.Antigravity, event: "gate-pre"}, "null", `{"decision":"deny"`},
+		{"unnamed", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{}}`, `{"decision":"deny"`},
+		{"unnamed proxy", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{"name":"call_mcp_tool"}}`, `{"decision":"deny"`},
 		{"invalid read", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"other","ToolName":"list","Arguments":"{"}}}`, "{}"},
 		{"invalid write", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"soul","ToolName":"mark_publish","Arguments":"{"}}}`, `{"decision":"deny"`},
 		{"unrelated", hook{Host: host.Antigravity, event: "gate-pre"}, `{"toolCall":{"name":"call_mcp_tool","args":{"ServerName":"example","ToolName":"list","Arguments":{"body":"mark_publish"}}}}`, "{}"},

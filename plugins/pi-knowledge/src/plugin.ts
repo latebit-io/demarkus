@@ -131,7 +131,7 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
     if (warning) ctx.ui.notify(warning, "warning");
     if (onReady) await onReady(ctx);
     report(ctx, native.start(pi, files(ctx)));
-    await Promise.all([loadGuidance(ctx), active(ctx)?.activity.snapshot()]);
+    await Promise.all([surface === "memory" && loadGuidance(ctx), active(ctx)?.activity.snapshot()]);
   });
 
   pi.on("session_tree", async (_event, ctx) => {

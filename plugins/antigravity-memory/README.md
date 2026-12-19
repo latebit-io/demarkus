@@ -52,6 +52,8 @@ The install copies the plugin to `~/.gemini/config/plugins/demarkus-memory`. Sta
 
 Antigravity calls MCP tools through `call_mcp_tool` (`ServerName`, `ToolName`, `Arguments`); the binary unwraps it to the same tool name and input the Claude Code hooks see.
 
+`agy plugin validate --strict` warns that the server prefix leaves 28 characters for a tool name. The [hook tests](../../scripts/test-hook-commands.sh) check each bundled Memory tool against Antigravity's 64-character limit, including the prefix.
+
 ## Syncing with the other plugins
 
 This package is developed in the [demarkus monorepo](https://github.com/latebit-io/demarkus) under `plugins/antigravity-memory/`. Binary pins move with the pin-bump workflow; the plugin version follows the Claude Code memory plugin's version line.

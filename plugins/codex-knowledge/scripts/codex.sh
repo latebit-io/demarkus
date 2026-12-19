@@ -9,8 +9,12 @@ probe() { "$@" </dev/null >/dev/null 2>&1; }
 if [[ $1 != endpoint && $2 == SessionStart ]]; then
   bash "${PLUGIN_ROOT:?}/scripts/bootstrap.sh" </dev/null >&2 ||
     echo "[demarkus] bootstrap failed. Trying the installed helper." >&2
+  if [[ ! -x $helper && -x $helper-codex ]]; then helper="$helper-codex"; fi
   if probe "$helper" hook supported; then
     exec "$helper" hook codex "$@"
+  fi
+  if [[ $1 == memory && -x $helper ]]; then
+    "$helper" provision </dev/null >&2 || echo "[demarkus] provisioning failed" >&2
   fi
 fi
 

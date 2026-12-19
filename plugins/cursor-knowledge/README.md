@@ -46,6 +46,20 @@ Restart Cursor, then join a system:
 
 Restart Cursor once more and complete OAuth when prompted under Settings → MCP. `/knowledge` lists joined systems and orients you on each `root` hub.
 
+### Cursor Agent
+
+If your installed helper does not list `cursor-agent` in its usage, run `go -C tools build -o bin/demarkus-plugin ./demarkus-plugin` from the repository root. Use `tools/bin/demarkus-plugin` for the setup command below and leave the installed helper in place.
+
+Cursor Agent loads hooks from `--plugin-dir`. To connect a broker from the CLI, run this once with the installed helper and your organization's broker URL.
+
+```bash
+"$HOME/.demarkus/bin/demarkus-plugin" cursor-agent knowledge https://knowledge.example.com
+```
+
+The command checks the broker and registers its write checks and MCP endpoint together. It keeps existing entries in `~/.cursor/mcp.json`, which the CLI shares with the IDE. Run the enable and login commands it prints. Cursor handles OAuth.
+
+For the example above, verify the connection with `cursor-agent mcp list-tools knowledge`. Start a session with the plugin's hooks and ask Cursor to list worlds using `mark_worlds`. For a local install, use `cursor-agent --plugin-dir "$HOME/.cursor/plugins/local/demarkus-knowledge"`. To include [Memory](../cursor-memory/README.md#cursor-agent), pass its directory with a second `--plugin-dir`.
+
 ### Update
 
 Marketplace installs refresh from the repository (enable **Auto Refresh** in marketplace settings, or click **Refresh**). A local symlink follows `git pull`.
@@ -62,7 +76,7 @@ It owns the `plugin-knowledge.*` namespace and never writes the memory plugin's 
 
 - `hooks/hooks.json` routes Cursor events through `hooks/run.sh` to `demarkus-plugin`. The [hook tests](../../scripts/test-hook-commands.sh) exercise both plugins.
 - `scripts/bootstrap.sh`: installs the pinned `demarkus-plugin` binary; byte-identical across every plugin.
-- No bundled `mcp.json`: joined systems are remote HTTP servers registered per machine in `~/.cursor/mcp.json` by `/knowledge-join`.
+- No bundled `mcp.json`: joined systems are remote HTTP servers registered per machine in `~/.cursor/mcp.json` by `/knowledge-join` or the Cursor Agent setup command.
 - `commands/*.md`, `context/`, and `skills/`: generated distribution artifacts. Edit the monorepo's `plugins/prompt-source/`, then run `cd tools && go run ./plugin-prompts write`.
 
 ### Behavior mapping (Claude Code → Cursor)
@@ -76,7 +90,7 @@ It owns the `plugin-knowledge.*` namespace and never writes the memory plugin's 
 | `PreToolUse` consult-first check (deny once per prompt) | `beforeMCPExecution` on every MCP call → `permission: deny`, once per `generation_id`; silent on a pass |
 | `claude mcp add --transport http` | `registry mcp --harness cursor add-http` → `~/.cursor/mcp.json` |
 
-Cloud agents run no session or MCP hooks and do not read the user-scope `~/.cursor/mcp.json`, so this plugin is for the desktop IDE. No `rules/` fallback ships: an `alwaysApply` rule would cost context on every request in the IDE to reach agents that cannot see the joined server anyway.
+Cloud agents run no session or MCP hooks and do not read the user-scope `~/.cursor/mcp.json`, so use the desktop IDE or a local Cursor Agent session. No `rules/` fallback ships: an `alwaysApply` rule would cost context on every request in the IDE to reach agents that cannot see the joined server anyway.
 
 ## Admin: publishing conventions
 
