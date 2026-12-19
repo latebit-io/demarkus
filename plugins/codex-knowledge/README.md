@@ -33,13 +33,14 @@ A second `PreToolUse` hook refuses a listed live source once per turn until the 
 
 ## Update
 
+Run this once to update all installed Demarkus plugins.
+
 ```bash
 codex plugin marketplace upgrade demarkus
-codex plugin add demarkus-knowledge@demarkus
 ```
 
-If you registered a local checkout, pull its latest changes in place of the marketplace upgrade.
+If you registered a **local checkout**, pull the changes there instead. Rerun only the `codex plugin add` line for each installed plugin ([Memory](../codex-memory/#install), [Knowledge](#install)).
 
-Codex can ask for fresh hook approval even when only the plugin version changed. Open `/hooks` and review the Demarkus entries. If an open thread still says `plugin contents changed; hook approval required`, restart Codex and resume the thread to load the approved hooks.
+Restart Codex before resuming your thread. If prompted, choose **Review hooks**. Select an event with a **Review** count and press `Enter`. Check each Demarkus command, then press `t` to trust that hook. On the event list, `t` trusts **all** pending hooks.
 
 For local builds and tests, see [Development](../codex-memory/#development). Edit prompts in [prompt-source](../prompt-source/).

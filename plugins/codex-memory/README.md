@@ -43,14 +43,15 @@ The helper reads completed Codex events directly from the transcript for untrust
 
 ## Update
 
+Run this once to update all installed Demarkus plugins.
+
 ```bash
 codex plugin marketplace upgrade demarkus
-codex plugin add demarkus-memory@demarkus
 ```
 
-If you registered a local checkout, pull its latest changes in place of the marketplace upgrade.
+If you registered a **local checkout**, pull the changes there instead. Rerun only the `codex plugin add` line for each installed plugin ([Memory](#install), [Knowledge](../codex-knowledge/#install)).
 
-Codex can ask for fresh hook approval even when only the plugin version changed. Open `/hooks` and review the Demarkus entries. If an open thread still says `plugin contents changed; hook approval required`, restart Codex and resume the thread to load the approved hooks.
+Restart Codex before resuming your thread. If prompted, choose **Review hooks**. Select an event with a **Review** count and press `Enter`. Check each Demarkus command, then press `t` to trust that hook. On the event list, `t` trusts **all** pending hooks.
 
 ## Development
 
