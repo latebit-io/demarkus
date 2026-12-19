@@ -1,8 +1,8 @@
-// Package provisiontest holds the fixtures the lifecycle packages' tests
-// share: a compiled demarkus-server stub, a fake demarkus-token, process control.
+// Package provisiontest provides lifecycle test fixtures.
 package provisiontest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/probe"
 )
 
 // StopProcess ends a helper process started by a test. Wait's error is the kill
@@ -148,27 +150,22 @@ type ServerArgs struct {
 	Env    []string // added to the environment, e.g. a launchd label
 }
 
-// StartServer runs the stub as a server at args.Root, the way a user-managed
-// server would run, and returns its pid.
+// StartServer runs a bound server stub.
 func StartServer(t *testing.T, exe string, args ServerArgs) int {
 	t.Helper()
 	cmd := exec.Command(exe, "-root", args.Root, "-port", strconv.Itoa(args.Port), "-tokens", args.Tokens) //nolint:gosec // the stub under test
 	cmd.Env = append(os.Environ(), args.Env...)
+	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server stub: %v", err)
 	}
 	t.Cleanup(func() { StopProcess(t, cmd) })
-	// The port is bound before the stub sleeps; a probe that raced it would read free.
-	for range 50 {
-		if conn, err := net.ListenPacket("udp", ":"+strconv.Itoa(args.Port)); err != nil {
-			return cmd.Process.Pid
-		} else if cerr := conn.Close(); cerr != nil {
-			t.Fatalf("close probe: %v", cerr)
-		}
-		time.Sleep(20 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := probe.WaitUDP(ctx, cmd.Process.Pid, args.Port); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("server stub never bound port %d", args.Port)
-	return 0
+	return cmd.Process.Pid
 }
 
 // FreePort returns a UDP port nothing owned a moment ago.

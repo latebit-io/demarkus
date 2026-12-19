@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/probe"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/procscan"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/release"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/seed"
@@ -93,30 +94,24 @@ func healReusedServer(root string, pid, port int) {
 		progress.Warnf("could not restart the reused server: %v", err)
 		return
 	}
-	fresh := awaitRespawn(root, pid, port)
-	if fresh == 0 {
-		progress.Warnf("%s %s was asked to restart, but no new server at %s came up within %s; run /soul-status to check", sup.Kind, sup.Unit, root, respawnWait)
+	fresh, err := awaitRespawn(root, pid, port)
+	if err != nil {
+		progress.Warnf("%s %s was asked to restart, but no new server at %s came up within %s: %v; run /soul-status to check", sup.Kind, sup.Unit, root, respawnWait, err)
 		return
 	}
 	progress.Logf("reused server restarted (pid %d) on %s", fresh, exe)
 }
 
-// awaitRespawn waits for a server at root other than old with its port bound
-// (an unknown port counts as bound); 0 when that did not happen within
-// respawnWait, a process that never listens included.
-func awaitRespawn(root string, old, port int) int {
-	fresh := 0
-	for deadline := time.Now().Add(respawnWait); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		if fresh == 0 {
-			if pid := procscan.PIDAtRoot(root); pid > 0 && pid != old {
-				fresh = pid
-			}
+func awaitRespawn(root string, old, port int) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), respawnWait)
+	defer cancel()
+	return probe.WaitServer(ctx, port, func() int {
+		pid := procscan.PIDAtRoot(root)
+		if pid == old {
+			return 0
 		}
-		if fresh != 0 && (port == 0 || !procscan.PortIsFree(port)) {
-			return fresh
-		}
-	}
-	return 0
+		return pid
+	})
 }
 
 // withProvisionLock serializes provisioning across processes (concurrent

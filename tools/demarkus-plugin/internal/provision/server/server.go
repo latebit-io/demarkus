@@ -1,9 +1,8 @@
-// Package server runs the managed demarkus-server: spawn, adopt when current,
-// stop and respawn when stale. A recorded .pid is only ever killed once proven
-// to be our server for this root.
+// Package server manages local demarkus-server processes.
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,12 +13,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/procscan"
-	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/release"
-
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/lockdir"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/probe"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/procscan"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/progress"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/release"
 )
 
 // loopbackHost is where a managed soul listens: its reads carry no token.
@@ -120,10 +119,11 @@ func abandonSpawn(proc *os.Process, files ...string) {
 	clearBookkeeping(files...)
 }
 
-// Ensure spawns a demarkus-server for memoryDir unless ours is
-// already running and current (default/isolated modes only). A recorded PID is
-// killed only once confirmed to be our server for this root; a stale PID is left alone.
+// Ensure starts or adopts the managed server.
 func Ensure(memoryDir string, port int) error {
+	if !probe.ValidPort(port) {
+		return fmt.Errorf("invalid managed server port %d", port)
+	}
 	pidFile := filepath.Join(memoryDir, ".pid")
 	versionFile := filepath.Join(memoryDir, ".server-version")
 
@@ -193,45 +193,24 @@ type spawned struct {
 	port                          int
 }
 
-// awaitReady polls until the server binds its port or dies. Reaped by this
-// process while it lives: kill 0 reports an unreaped child as alive, so
-// without Wait a server that died at startup would read as spawned.
 func (s *spawned) awaitReady(memoryDir string) error {
 	pid := s.cmd.Process.Pid
-	exited := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 	go func() {
-		defer close(exited)
+		defer cancel()
 		if err := s.cmd.Wait(); err != nil {
 			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 				progress.Warnf("wait for demarkus-server (pid=%d): %v", pid, err)
 			}
 		}
 	}()
-	hasExited := func() bool {
-		select {
-		case <-exited:
-			return true
-		default:
-			return false
-		}
-	}
-
-	// Bounded poll: fail fast if the process died (bind/startup error), succeed
-	// once the port is observed bound, or accept once the attempt cap is reached
-	// with the process still alive (permissive when the port probe is unavailable).
-	const maxAttempts = 20 // ~2s at 100ms
-	for range maxAttempts {
-		if hasExited() {
-			return s.startupFailure()
-		}
-		if !procscan.PortIsFree(s.port) {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	// An exit during the last sleep must not read as a spawn.
-	if hasExited() {
+	err := probe.WaitUDP(ctx, pid, s.port)
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return s.startupFailure()
+	}
+	if err != nil {
+		progress.Warnf("could not confirm demarkus-server startup: %v", err)
 	}
 	progress.Logf("spawned demarkus-server (pid=%d, port=%d, root=%s)", pid, s.port, memoryDir)
 	return nil
