@@ -38,6 +38,22 @@ ln -s "$PWD/demarkus/plugins/cursor-memory" ~/.cursor/plugins/local/demarkus-mem
 
 Restart Cursor and run `/soul-status` in a new conversation to check the connection. Use `/soul-init` to adopt an existing server or switch modes.
 
+### Cursor Agent
+
+If your installed helper does not list `cursor-agent` in its usage, run `go -C tools build -o bin/demarkus-plugin ./demarkus-plugin` from the repository root. Use `tools/bin/demarkus-plugin` for the setup command below and leave the installed helper in place.
+
+Cursor Agent loads hooks from `--plugin-dir`. Configure the local MCP server once so the CLI can also reach your soul. With the Memory plugin and its helper installed, run the following in a terminal.
+
+```bash
+"$HOME/.demarkus/bin/demarkus-plugin" cursor-agent memory
+cursor-agent mcp enable demarkus-memory
+cursor-agent mcp list-tools demarkus-memory
+```
+
+Look for `mark_fetch`. Start a session with the bundle's hooks and ask Cursor to fetch `/`. For a local install, use `cursor-agent --plugin-dir "$HOME/.cursor/plugins/local/demarkus-memory"`.
+
+The setup command adds the helper's `launch` command to `~/.cursor/mcp.json`, shared with the IDE. Rerunning it preserves an identical entry. If the name already points elsewhere, inspect your existing configuration before making changes. [Knowledge](../cursor-knowledge/README.md#cursor-agent) has a separate setup step.
+
 ### Update
 
 Marketplace installs refresh from the repository (enable **Auto Refresh** in marketplace settings, or click **Refresh**). A local symlink follows `git pull`. Restart Cursor after an update that changes the MCP wiring.
@@ -63,7 +79,7 @@ Journal reminders carry over during upgrades and rollbacks for conversation IDs 
 | `PreToolUse` recall-first check (deny once) | `preToolUse` on every tool → `permission: deny`; `beforeMCPExecution` on the read tools records a soul read (`preToolUse` names an MCP tool `MCP:<tool>`, without its server) |
 | `Stop` journal-nudge (transcript grep) | `afterFileEdit` and `afterMCPExecution` leave per-conversation sentinels; `stop` reads them and emits one `followup_message` (`loop_limit: 1`) |
 
-Cloud agents run none of the MCP or session hooks and cannot reach a local stdio server, so this plugin is for the desktop IDE.
+Cloud agents run none of the MCP or session hooks and cannot reach a local stdio server, so use the desktop IDE or a local Cursor Agent session.
 
 ## Syncing with the other plugins
 

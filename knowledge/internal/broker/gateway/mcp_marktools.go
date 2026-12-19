@@ -25,7 +25,7 @@ func (g *Gateway) toolBodies() (*marktools.Tools, error) {
 		Seen:    g.fetchSeen,
 		Looked:  g.lookedUp,
 		Writer:  g.toolWriter,
-		Agent:   mcpbind.ClientName,
+		Agent:   toolAgent,
 		User:    toolUser,
 		Graph:   g.toolGraph,
 		Style:   g.toolStyle,

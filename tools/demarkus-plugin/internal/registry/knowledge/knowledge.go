@@ -40,7 +40,7 @@ func checkURL(slug, url string) error {
 }
 
 // Register records a knowledge system and its broker.
-func Register(slug, url string) error {
+func Register(slug, url string, endpoints ...statefile.Mutation) error {
 	if err := checkSlug(slug); err != nil {
 		return err
 	}
@@ -65,20 +65,25 @@ func Register(slug, url string) error {
 				return fmt.Errorf("slug %q already names a remote soul", slug)
 			}
 		}
-		return statefile.WithLock(p, func() error { return registerLocked(p, slug, url) })
+		return statefile.WithLock(p, func() error { return registerLocked(p, slug, url, endpoints) })
 	})
 }
 
-func registerLocked(p, slug, url string) error {
+func registerLocked(p, slug, url string, endpoints []statefile.Mutation) error {
 	rows, err := config.Records("knowledge-systems")
 	if err != nil {
 		return err
 	}
+	if err := catalog.RejectLocalName(slug); err != nil {
+		return err
+	}
+	for _, name := range rows {
+		if name != slug && config.SameName(name, slug) {
+			return fmt.Errorf("knowledge system %q already uses the name %q", name, slug)
+		}
+	}
 	var mutations []statefile.Mutation
 	if !slices.Contains(rows, slug) {
-		if err := catalog.RejectLocalName(slug); err != nil {
-			return err
-		}
 		m, err := statefile.Put(p, []byte(strings.Join(append(rows, slug), "\n")+"\n"), 0o644)
 		if err != nil {
 			return err
@@ -101,7 +106,7 @@ func registerLocked(p, slug, url string) error {
 			mutations = append(mutations, m)
 		}
 	}
-	return statefile.Apply(mutations)
+	return statefile.Apply(append(mutations, endpoints...))
 }
 
 // Unregister drops the slug and its url from the registry, so the publish

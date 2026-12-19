@@ -52,10 +52,8 @@ func TestARequestMarksItsCallerPresent(t *testing.T) {
 	}
 }
 
-// Replicas share no sessions: one serving a session another opened still
-// lists the caller, whatever it knows of the client.
 func TestAnotherReplicasSessionStillMarksItsCaller(t *testing.T) {
-	t.Parallel()
+	t.Setenv("DEMARKUS_MCP_PLAIN_SESSION_IDS", "")
 	system := newWatchSystem(t)
 	opened, other := system.replica(), system.replica()
 	c, _ := readerClient(t, opened, "alice", legacyProtocol)
@@ -63,9 +61,8 @@ func TestAnotherReplicasSessionStillMarksItsCaller(t *testing.T) {
 	if resp.HTTPStatus != http.StatusOK {
 		t.Fatalf("status %d from the replica that did not open the session", resp.HTTPStatus)
 	}
-	people := other.gateway.present.People()
-	if len(people) != 1 || people[0].User != "alice@example.com" {
-		t.Errorf("present on the other replica = %+v, want alice", people)
+	if got, want := presentOn(other), []string{"alice@example.com on watch-test"}; !slices.Equal(got, want) {
+		t.Errorf("present on the other replica = %v, want %v", got, want)
 	}
 }
 

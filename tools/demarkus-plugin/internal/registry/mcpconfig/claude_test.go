@@ -3,6 +3,7 @@ package mcpconfig
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,8 @@ tokened: demarkus-mcp -token=SECRET -host=mark://test/#token=SECRET - Failed`
 
 func TestManualRowsUseJoinableTargets(t *testing.T) {
 	for line, want := range map[string]string{
+		"--host mark://team - ⏸ Pending approval (run `claude` to approve)":          "MANUAL\ns\tmark://team\t0\t0",
+		"--host mark://team - - Not checked (folder not trusted; run `claude` here)": "MANUAL\ns\tmark://team\t0\t0",
 		`-host mark://$SITE.example -token $P`:                                       "NONE",
 		`-host mark://public -token $P`:                                              "MANUAL\ns\tmark://public\t0\t1",
 		`-cache-dir /a - b -host mark://team - Failed to connect`:                    "MANUAL\ns\tmark://team\t0\t0",
@@ -47,6 +50,38 @@ func TestManualRowsUseJoinableTargets(t *testing.T) {
 	} {
 		if got := manualConnections("s: demarkus-mcp " + line); got != want {
 			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestClaudeEntry(t *testing.T) {
+	const bin = "/home/Foo Bar/.demarkus/bin/demarkus-plugin"
+	const prefix = "team:\n  Scope: User config (all projects)\n  Status: ✔ Connected\n  Type: stdio\n  Command: "
+	const managed = prefix + bin + "\n  Args: mcp-serve --memory team\n"
+	const manual = prefix + "demarkus-mcp\n  Args: --host mark://team\n"
+	for detail, want := range map[string]string{
+		managed: "MANAGED\tuser",
+		manual:  "DIRECT\tuser\tteam\tmark://team\t0\t0",
+		manual + "  Environment:\n    DEMARKUS_AUTH=PRIVATE\n":                           "DIRECT\tuser\tteam\tmark://team\t0\t1",
+		strings.Replace(manual, "User", "Project", 1):                                    "DIRECT\tproject\tteam\tmark://team\t0\t0",
+		strings.Replace(manual, "User", "Local", 1):                                      "DIRECT\tlocal\tteam\tmark://team\t0\t0",
+		prefix + "/a b/demarkus-mcp\n  Args: -host mark://team -insecure -token PRIVATE": "DIRECT\tuser\tteam\tmark://team\t1\t1",
+	} {
+		if got, err := claudeEntry(detail, "team", bin); err != nil || got != want {
+			t.Errorf("got %q, %v, want %q", got, err, want)
+		}
+	}
+	for _, detail := range []string{
+		"PRIVATE",
+		strings.Replace(managed, "User", "Unknown", 1),
+		strings.Replace(managed, "team:", "different:", 1),
+		strings.Replace(managed, bin, "/other/demarkus-plugin", 1),
+		strings.Replace(managed, "--memory team", "--memory other", 1),
+		strings.Replace(manual, "Connected", "Pending approval", 1),
+		managed + "  Environment:\n    DEMARKUS_AUTH=PRIVATE\n",
+	} {
+		if got, err := claudeEntry(detail, "team", bin); err == nil || got != "" || strings.Contains(err.Error(), "PRIVATE") {
+			t.Errorf("unverified entry: %q, %v", got, err)
 		}
 	}
 }

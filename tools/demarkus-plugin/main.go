@@ -60,6 +60,8 @@ func main() {
 		cmdGuidance()
 	case "update-check":
 		cmdUpdateCheck()
+	case "cursor-agent":
+		cmdCursorAgent(os.Args[2:])
 	case "registry":
 		cmdRegistry(os.Args[2:])
 	case "mcp-serve", "launch":
@@ -83,6 +85,7 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, "Commands:\n")
 	fmt.Fprintln(os.Stderr, "  hook      Handle a host's Memory or Knowledge event")
 	fmt.Fprintln(os.Stderr, "  activity  Update session signals from completed calls")
+	fmt.Fprintln(os.Stderr, "  cursor-agent  Configure Memory or Knowledge for Cursor Agent")
 	fmt.Fprintln(os.Stderr, "  launch    Provision and serve local memory over MCP")
 	fmt.Fprintf(os.Stderr, "  codex     Handle a Codex hook or verify an MCP endpoint\n")
 	fmt.Fprintf(os.Stderr, "  gate      Decide whether a mark_publish/mark_append should proceed (reads JSON on stdin)\n")

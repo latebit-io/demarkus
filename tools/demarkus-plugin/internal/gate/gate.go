@@ -232,11 +232,8 @@ func contentDecision(pt toolname.Parsed, args map[string]any) *Decision {
 		"demarkus %s to %s carries %s: %s. Fix: %s.", pt.Verb, target, contentcheck.Describe(findings), contentcheck.Summary(findings), contentcheck.Remedy(findings))}
 }
 
-// taintDecision escalates a write after an untrusted read, where a planted
-// instruction would act; an unreadable transcript asks. No scan when the
-// verdict cannot show: a block stands, or a post hook drops an ask.
 func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decision) (*Decision, []string, error) {
-	if !pt.StoreWrite() || d.Decision == "block" {
+	if !writes(pt, args) || d.Decision == "block" {
 		return nil, nil, nil
 	}
 	s, quiet, err := taintStrictness()
@@ -248,7 +245,6 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 		if found, err = taint.Transcript(in.TranscriptPath); err != nil {
 			unreadable := Ask
 			if in.Post {
-				// A post hook shows only a warn; an ask would drop every warning.
 				unreadable = Warn
 			}
 			return &Decision{Decision: string(unreadable), quiet: quiet, Reason: fmt.Sprintf(

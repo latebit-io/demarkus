@@ -234,6 +234,7 @@ func New(deps *Deps, version string, dispatcher dispatch.WorldDispatcher, profil
 	// constructed before the MCPServer because the hook closes over it.
 	fetchSeen := newSessionSeen(deps.Log, deps.Clock)
 	hooks := &mcpserver.Hooks{}
+	hooks.AddAfterInitialize(rememberAgent)
 	hooks.AddOnUnregisterSession(func(_ context.Context, session mcpserver.ClientSession) {
 		if session != nil {
 			fetchSeen.drop(session.SessionID())
@@ -374,7 +375,7 @@ func (g *Gateway) Register(mux *http.ServeMux, host string) {
 	// /mcp accepts both POST (request/notification) and GET (SSE
 	// listen channel) per the Streamable HTTP spec. No method filter
 	// on the route so mcp-go's transport sees every request type.
-	mux.Handle(host+core.MCPPath, g.gatewayAuth(httpauth.SubjectRateLimit(g.deps.SubjectLimiter, g.deps.Log, listenStreams(g.transport))))
+	mux.Handle(host+core.MCPPath, g.gatewayAuth(httpauth.SubjectRateLimit(g.deps.SubjectLimiter, g.deps.Log, sessionAgents(listenStreams(g.transport)))))
 	mux.HandleFunc("GET "+host+prmPath, g.oauthProtectedResource)
 	// prmPath+MCPPath is RFC 9728 §3.1's path-inserted form for a
 	// resource URL that carries a path. Same document.

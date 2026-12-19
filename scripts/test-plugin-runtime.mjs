@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -71,7 +71,7 @@ async function pi(surface, confirm, branch = [], startContext) {
   };
 }
 
-async function openCode(surface) {
+async function openCode(surface, overrides = {}) {
   const { setupV2 } = await import(`../plugins/opencode-${surface}/src/demarkus-${surface}.ts`);
   const { hook, run } = hookMap();
   const stop = await setupV2({
@@ -82,9 +82,10 @@ async function openCode(surface) {
     event: { subscribe: async function* ({ signal }) {
       if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
     } },
-  }, { transform: async () => {}, start: async () => "" });
+  }, { transform: async () => {}, start: async () => "", ...overrides });
   const event = (call, id, sessionID = "one") => ({ ...call, id, sessionID });
   return {
+    prompt: (text) => run("prompt", { sessionID: "one", prompt: { text } }),
     context: async () => {
       const request = { sessionID: "one", system: [] };
       await run("context", request);
@@ -100,6 +101,138 @@ async function openCode(surface) {
     stop,
   };
 }
+
+test("an unusable helper still blocks writes", async (t) => {
+  const { callGate } = await import("../plugins/opencode-memory/src/runtime.ts");
+  t.mock.method(console, "error", () => {});
+  const bin = join(home, "broken-link");
+  symlinkSync(join(home, "missing-target"), bin);
+  const check = (path) => callGate("org_mark_append", {}, home, [], path);
+  assert.equal((await check(bin)).decision, "block");
+  const file = join(home, "not-directory");
+  writeFileSync(file, "");
+  assert.equal((await check(join(file, "helper"))).decision, "block");
+});
+
+test("the legacy gate runs only on an unsupported strict flag and blocks on diagnostics", async (t) => {
+  const { callGate } = await import("../plugins/opencode-memory/src/runtime.ts");
+  t.mock.method(console, "error", () => {});
+  const tool = "demarkus-memory_mark_append";
+  const bin = join(home, "old-helper");
+  const install = (message, result) => writeFileSync(bin, `#!/bin/sh
+if [ "$2" = --strict ]; then
+  echo '${message}' >&2
+  exit 2
+fi
+cat >/dev/null
+${result}
+`, { mode: 0o755 });
+  const unsupported = "flag provided but not defined: -strict";
+  const allow = `echo '{"decision":"allow"}'`;
+  const check = () => callGate(tool, { body: "x".repeat(150000) }, home, [], bin);
+  const retried = join(home, "legacy-retry");
+  install(unsupported, `echo retried >> "$HOME/legacy-retry"; ${allow}`);
+  for (const surface of ["memory", "knowledge"]) {
+    const { tool, input } = publish(surface);
+    const guarded = await callGate(tool, input, home, ["unverified tool activity"], bin);
+    assert.equal(guarded.decision, "block");
+    assert.match(guarded.reason, /source-trust/);
+  }
+  assert.throws(() => readFileSync(retried), { code: "ENOENT" });
+  assert.equal((await callGate("org_mark_publish", {}, home, [], bin)).decision, "allow");
+  assert.equal((await check()).decision, "allow");
+  assert.equal(readFileSync(retried, "utf8"), "retried\nretried\n");
+  install(unsupported, `echo '{"decision":"ask","reason":"review"}'`);
+  assert.equal((await check()).decision, "ask");
+  install(unsupported, `echo "gate: unreadable registry" >&2; ${allow}`);
+  assert.equal((await check()).decision, "block");
+  install("could not check this write", allow);
+  assert.equal((await check()).decision, "block");
+});
+
+test("OpenCode recovers guidance on the same prompt after delayed setup", async (t) => {
+  for (const surface of ["memory", "knowledge"]) {
+    const setup = Promise.withResolvers();
+    let ready = false;
+    let loads = 0;
+    const host = await openCode(surface, {
+      start: () => setup.promise,
+      guidance: async () => {
+        loads++;
+        return ready ? { context: "Available", status: "" } : null;
+      },
+      nudge: async () => "",
+    });
+    t.after(host.stop);
+    await host.prompt("first");
+    for (let i = 0; i < 6; i++) assert.deepEqual(await host.context(), []);
+    assert.equal(loads, 2);
+    ready = true;
+    setup.resolve("");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(await host.context(), [{ type: "text", text: "Available" }]);
+    assert.equal(loads, 3);
+  }
+});
+
+for (const surface of ["memory", "knowledge"]) test(`OpenCode ${surface} discards pre-setup guidance even if it finishes late`, async (t) => {
+  t.mock.method(console, "error", () => {});
+  for (const order of ["early", "late", "concurrent"]) {
+    const setup = Promise.withResolvers();
+    const first = Promise.withResolvers();
+    let ready = false;
+    const host = await openCode(surface, {
+      start: () => setup.promise,
+      guidance: () => ready ? Promise.resolve({ context: "Ready" }) : first.promise,
+      nudge: async () => "",
+    });
+    t.after(host.stop);
+    const loading = host.context();
+    const previous = { context: surface === "knowledge" ? "No system joined" : "Unavailable" };
+    if (order === "early") {
+      first.resolve(previous);
+      assert.deepEqual(await loading, [{ type: "text", text: previous.context }]);
+    }
+    ready = true;
+    setup.resolve(surface === "knowledge" ? "" : "bootstrap failed, provisioned installed helper");
+    await new Promise((resolve) => setImmediate(resolve));
+    const expected = [{ type: "text", text: "Ready" }];
+    if (order === "concurrent") assert.deepEqual(await host.context(), expected);
+    first.resolve(previous);
+    if (order !== "early") assert.deepEqual(await loading, expected);
+    assert.deepEqual(await host.context(), expected);
+  }
+});
+
+test("a prompt queued during context assembly keeps its own reminder", async (t) => {
+  const loading = Promise.withResolvers();
+  const host = await openCode("memory", {
+    guidance: () => loading.promise,
+    nudge: async ({ prompt }) => prompt,
+  });
+  t.after(host.stop);
+  await host.prompt("first");
+  const context = host.context();
+  await host.prompt("second");
+  loading.resolve({ context: "Guidance" });
+  assert.deepEqual((await context).map((part) => part.text), ["Guidance", "first"]);
+  assert.deepEqual((await host.context()).map((part) => part.text), ["Guidance", "second"]);
+  assert.deepEqual((await host.context()).map((part) => part.text), ["Guidance"]);
+});
+
+test("queued OpenCode prompts retain a pending reminder once", async (t) => {
+  const first = Promise.withResolvers();
+  const host = await openCode("memory", {
+    guidance: async () => ({ context: "", status: "" }),
+    nudge: async ({ prompt }) => prompt === "what did we decide?" ? first.promise : "",
+  });
+  t.after(host.stop);
+  const prompts = [host.prompt("what did we decide?"), host.prompt("be brief")];
+  first.resolve("Recall");
+  await Promise.all(prompts);
+  assert.deepEqual(await host.context(), [{ type: "text", text: "Recall" }]);
+  assert.deepEqual(await host.context(), []);
+});
 
 test("OpenCode retries unreadable guidance after the helper reports a failure with exit zero", async (t) => {
   const dir = join(home, "fixture");

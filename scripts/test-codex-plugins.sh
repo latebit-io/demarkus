@@ -168,7 +168,8 @@ ln -s "$root/tools/bin/codex-test-plugin" "$helper-codex"
 printf 'SOUL_DIR=/no/such/dir\nPORT=6310\nMODE=default\n' > "$state/plugin-memory.conf"
 printf '#!/bin/bash\n[[ $1 == -host ]] && echo fallback >> "$HOME/start"\n' > "$state/bin/demarkus-mcp"
 chmod +x "$state/bin/demarkus-mcp"
-offline=1 launch_mcp 2>"$tmp/error"
+HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY="" offline=1 launch_mcp 2>"$tmp/error"
+grep -q 'Provisioning failed' "$tmp/error"
 [[ $(tail -1 "$HOME/start") == fallback ]]
 mv "$tmp/shared" "$helper"
 : > "$HOME/start"
@@ -180,12 +181,22 @@ case $1 in
   version) echo 0.0.1 ;;
   hook|launch) exit 1 ;;
   codex) [[ $2 == supported ]] || echo legacy-hook >> "$HOME/start" ;;
+  provision) echo legacy-provision >> "$HOME/start" ;;
   mcp-serve) echo legacy-launch >> "$HOME/start" ;;
 esac
 STUB
-offline=1 launch_mcp 2>"$tmp/error"
-PATH="$tmp/release:$PATH" offline=1 codex_hook SessionStart '{}' 2>"$tmp/error"
-[[ $(cat "$HOME/start") == $'legacy-launch\nlegacy-hook' ]]
+legacy_start() {
+  : >"$HOME/start"
+  offline=1 launch_mcp 2>"$tmp/error"
+  PATH="$tmp/release:$PATH" offline=1 codex_hook SessionStart '{}' 2>"$tmp/error"
+  [[ $(cat "$HOME/start") == $'legacy-provision\nlegacy-launch\nlegacy-provision\nlegacy-hook' ]]
+}
+legacy_start
+mv "$helper-codex" "$tmp/backup-codex"
+mv "$helper" "$helper-codex"
+legacy_start
+mv "$helper-codex" "$helper"
+mv "$tmp/backup-codex" "$helper-codex"
 export real="$root/tools/bin/codex-test-plugin"
 export HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY=""
 cat > "$helper" <<'STUB'

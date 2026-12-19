@@ -10,6 +10,11 @@ trap 'rm -rf "$tmp"' EXIT
     plugins/claude-code{,-knowledge}/.claude-plugin/plugin.json plugins/claude-code/.mcp.json \
     plugins/cursor-{memory,knowledge}/{.cursor-plugin/plugin,hooks/hooks}.json plugins/cursor-memory/mcp.json \
     plugins/antigravity-{memory,knowledge}/{plugin,hooks}.json plugins/antigravity-memory/mcp_config.json
+  jq -e --slurpfile plugin plugins/antigravity-memory/plugin.json --slurpfile mcp plugins/antigravity-memory/mcp_config.json '
+    ($mcp[0].mcpServers | keys[]) as $server |
+    .[] | "mcp_\($plugin[0].name)_\($server)_\(.name)" |
+    if length > 64 then error("Antigravity cannot load " + .) else . end
+  ' client/cmd/demarkus-mcp/testdata/tools-host-lean.json >/dev/null
 )
 go -C "$root/tools" build -o bin/hook-plugin ./demarkus-plugin
 export TMPDIR="$tmp"
@@ -17,6 +22,14 @@ unset DEMARKUS_TAINT_STRICTNESS DEMARKUS_KNOWLEDGE_STRICTNESS DEMARKUS_RECALL_FI
 unset DEMARKUS_MEMORY_CONSENT DEMARKUS_KNOWLEDGE_CONSENT
 fail() { echo "FAIL: $plugin $*" >&2; exit 1; }
 run() { (cd "$path" && ./hooks/run.sh "$agent" "$surface" "$1") <<<"$2" ; }
+mkfifo "$tmp/input"
+run_open() (
+  exec 3<>"$tmp/input"
+  { sleep "${3:-0}"; printf '%s' "$2" >&3; } &
+  writer=$!
+  "$path/hooks/run.sh" "$agent" "$surface" "$1" <&3 || exit 1
+  wait "$writer"
+)
 expect_block() {
   local rc=0
   run "$1" "$2" >"$tmp/out" 2>"$tmp/err" || rc=$?
@@ -32,8 +45,8 @@ expect_cursor_activity() {
   journal='{"conversation_id":"check-1","hook_event_name":"afterMCPExecution","tool_name":"mark_append","tool_input":{"route":"today"}}'
   end='{"conversation_id":"check-1","hook_event_name":"sessionEnd"}'
   touch "$HOME/.demarkus/plugin-memory.conf"
-  run activity "$edit"
-  [[ -f "$dir/changed" ]] || fail "edit missing"
+  run_open activity "$edit" 4.3
+  [[ -f "$dir/changed" ]] || fail "delayed edit missing"
   [[ -z $(run activity "${stop/completed/cancelled}") ]] || fail "interrupted stop nudged"
   run activity "$(jq '.tool_input |= tojson' <<<"$journal")"
   [[ -f "$dir/journal-write" && -z $(run activity "$stop") ]] || fail "journal was ignored"
@@ -57,6 +70,17 @@ expect_cursor_activity() {
   [[ ! -e "$dir/journal-write" ]] || fail "edit retained a stale journal without helper"
   run activity "$end"
   [[ ! -e "$dir" ]] || fail "activity retained without helper"
+  printf '#!/bin/bash\nif [[ $1 == hook && $2 == supported ]]; then echo "${3-}"; exit 0; fi\ncat >/dev/null\nexit 7\n' >"$bin"
+  chmod +x "$bin"
+  run activity "$edit" 2>"$tmp/err"
+  [[ -s $tmp/err && -e $dir/changed ]] || fail "lost edit after helper crash"
+  mv "$bin.paused" "$bin"
+  run activity "$stop" | jq -e '.followup_message | contains("project-only.txt")' >/dev/null || fail "no reminder after crash"
+  mv "$bin" "$bin.paused"
+  printf '#!/bin/bash\nexit 7\n' >"$bin"
+  chmod +x "$bin"
+  run activity "$end" 2>"$tmp/err"
+  [[ -s $tmp/err && ! -e $dir ]] || fail "activity retained after helper crash"
   mv "$bin.paused" "$bin"
   mkdir "$dir"
   echo intact >"$HOME/other"
@@ -157,6 +181,8 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
     ask=$(jq -c '.toolCall.args.Arguments={url:"/x",body:"hi",metadata:{retention:1}}' <<<"$payload")
     run gate-pre "$ask" | jq -e '.decision=="force_ask"' >/dev/null || fail "no native ask"
     if [[ $surface == memory ]]; then
+      run_open gate-pre "$ask" |
+        jq -e '.decision=="force_ask"' >/dev/null || fail "open input lost the approval"
       { sleep 2.3; printf '%s' "$ask"; } |
         "$path/hooks/run.sh" "$agent" "$surface" gate-pre |
         jq -e '.decision=="force_ask"' >/dev/null || fail "late input changed the write decision"
@@ -192,16 +218,19 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
     done
     rm "$bin"
   fi
-  for mode in missing crash; do
-    if [[ $mode == crash ]]; then
+  for mode in missing disabled crash; do
+    if [[ $mode == disabled ]]; then
+      touch "$bin"
+      chmod 600 "$bin"
+    elif [[ $mode == crash ]]; then
       printf '#!/usr/bin/env bash\nexit 7\n' > "$bin"
       chmod +x "$bin"
     fi
     case $agent in
       antigravity)
         verdict=$(run gate-pre "$payload" 2>"$tmp/err")
-        if [[ $mode == crash ]]; then
-          jq -e '.decision=="deny"' <<< "$verdict" >/dev/null || fail "write survived crash"
+        if [[ $mode != missing ]]; then
+          jq -e '.decision=="deny"' <<< "$verdict" >/dev/null || fail "write survived $mode"
           run gate-pre "$encoded" 2>/dev/null | jq -e '.decision=="deny"' >/dev/null || fail "encoded write survived crash"
           nested=$(jq -c '.toolCall.args.Arguments.ToolName = "other" | .toolCall.args |= (tojson | sub("\"ToolName\":"; "\"ToolName\":\n"))' <<<"$payload")
           run gate-pre "$nested" 2>/dev/null | jq -e '.decision=="deny"' >/dev/null || fail "nested name hid write"
@@ -220,7 +249,7 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
         fi ;;
       cursor|claude)
         expect_block consent-pre "$payload"
-        if [[ $mode == crash ]]; then
+        if [[ $mode != missing ]]; then
           expect_block gate-pre "$payload"
         elif [[ $agent == cursor ]]; then
           [[ $(run gate-pre "$payload" 2>/dev/null) == '{"permission":"allow"}' ]] || fail "missing helper"
@@ -248,6 +277,7 @@ case $1 in
   provision) echo preparing; exit 1 ;;
   mcp-serve) cat; exit 0 ;;
   guidance) echo "guidance unavailable" >&2; exit 0 ;;
+  gate) if [[ $2 == --format && ${legacy_allow:-} == 1 ]]; then echo '{"decision":"allow"}'; exit 0; fi ;;
 esac
 [[ $DEMARKUS_BRAND_FILE == "$PLUGIN_ROOT/context/brand.json" ]] || exit 7
 payload=$(cat) || exit 7
@@ -272,7 +302,11 @@ LEGACY
       grep -Fxq 'nudge --event consent --format claude --consent-brand' "$HOME/legacy" || fail "legacy consent missing"
       grep -Fxq 'consent --event settle' "$HOME/legacy" || fail "legacy consent never settled" ;;
     antigravity)
-      [[ $(run session-start '{}' 2>"$tmp/err") == '{}' ]] || fail "empty legacy guidance" ;;
+      [[ $(run session-start '{}' 2>"$tmp/err") == '{}' ]] || fail "empty legacy guidance"
+      [[ $(legacy_allow=1 run gate-pre "$payload" 2>"$tmp/err") == '{}' ]] || fail "legacy allow overrode Antigravity"
+      framed=$(jq '.toolCall.args.Arguments.body = ("}{\\\" café" * 1200) | .toolCall.args |= tojson' <<<"$ask")
+      run_open gate-pre "$framed" |
+        jq -e '.decision=="force_ask"' >/dev/null || fail "legacy open input lost approval" ;;
   esac
   if [[ $surface == knowledge ]]; then
     expect_consult legacy

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
@@ -27,6 +28,18 @@ type hook struct {
 func cmdHook(args []string) error {
 	if len(args) == 1 && args[0] == "supported" {
 		return nil
+	}
+	if len(args) == 2 && args[0] == "supported" && args[1] == "payload" {
+		_, err := fmt.Fprintln(os.Stdout, "payload")
+		return err
+	}
+	if len(args) == 1 && args[0] == "payload" {
+		raw, err := hookPayload(os.Stdin, toolInputBudget)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(raw)
+		return err
 	}
 	if len(args) != 3 || (args[1] != "memory" && args[1] != "knowledge") {
 		return errors.New("expected hook <host> <memory|knowledge> <event>")
@@ -152,9 +165,14 @@ func (h *hook) protect(stdin io.Reader) (any, error) {
 		if err := json.Unmarshal(raw, &event); err != nil {
 			return nil, err
 		}
-		call, err := host.AntigravityCall(event.ToolCall.Name, event.ToolCall.Args)
-		if event.ToolCall.Name == "call_mcp_tool" && call.Tool == "call_mcp_tool" {
-			if inner, ok := toolname.Parse(event.ToolCall.Args.First("ToolName")); ok && inner.StoreWrite() {
+		name := event.ToolCall.Name
+		innerName := event.ToolCall.Args.First("ToolName")
+		if strings.TrimSpace(name) == "" || (name == "call_mcp_tool" && strings.TrimSpace(innerName) == "") {
+			return nil, errors.New("missing tool name")
+		}
+		call, err := host.AntigravityCall(name, event.ToolCall.Args)
+		if name == "call_mcp_tool" && call.Tool == "call_mcp_tool" {
+			if inner, ok := toolname.Parse(innerName); ok && inner.StoreWrite() {
 				return nil, errors.New("no server for proxied write")
 			}
 		}

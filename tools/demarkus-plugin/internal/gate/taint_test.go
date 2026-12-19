@@ -78,7 +78,7 @@ func TestTaintGate(t *testing.T) {
 		t.Error("stamp mutated the caller's input")
 	}
 
-	for _, verb := range []string{"archive", "curate", "promote", "graph_publish", "append"} {
+	for _, verb := range []string{"archive", "graph_publish", "append"} {
 		d := mustEval(t, &Input{ToolName: "mcp__demarkus-memory__mark_" + verb, ToolInput: map[string]any{"url": "/x.md", "body": "x"}, TranscriptPath: web})
 		if d.Decision != "ask" || d.UpdatedInput != nil {
 			t.Errorf("tainted %s = %q, updated %v; want ask, no rewrite", verb, d.Decision, d.UpdatedInput)
@@ -113,6 +113,38 @@ func TestTaintGate(t *testing.T) {
 	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "warn")
 	if d := mustEval(t, &Input{ToolName: "mcp__demarkus-memory__mark_publish", ToolInput: publish, TranscriptPath: web}); d.Decision != "warn" || d.UpdatedInput != nil {
 		t.Errorf("taint warn = %q, updated %v", d.Decision, d.UpdatedInput)
+	}
+}
+
+func TestTaintChecksOnlyWritePhases(t *testing.T) {
+	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
+	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
+	gone := filepath.Join(t.TempDir(), "missing.jsonl")
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"demarkus-memory__mark_curate", map[string]any{}, "allow"},
+		{"demarkus-memory__mark_curate", map[string]any{"apply": true}, "ask"},
+		{"demarkus-memory__mark_promote", map[string]any{"phase": "stage"}, "allow"},
+		{"demarkus-memory__mark_promote", map[string]any{"phase": "stamp"}, "ask"},
+		{"demarkus-memory__mark_promote", map[string]any{"phase": "refresh"}, "allow"},
+		{"demarkus-memory__mark_promote", map[string]any{"phase": "refresh", "packet": "p"}, "ask"},
+		{"knowledge__mark_promote", map[string]any{"phase": "dry_run"}, "allow"},
+		{"knowledge__mark_promote", map[string]any{"phase": "apply"}, "ask"},
+		{"knowledge__mark_promote", map[string]any{}, "ask"},
+	} {
+		for _, input := range []Input{
+			{TranscriptPath: gone, RequireTranscript: true},
+			{RequireTranscript: true},
+			{Taint: []string{"WebFetch"}},
+		} {
+			input.ToolName, input.ToolInput = "mcp__"+tc.tool, tc.args
+			if d := mustEval(t, &input); d.Decision != tc.want || d.UpdatedInput != nil {
+				t.Errorf("%s %v: got %q (%s), want %s without rewrite", tc.tool, tc.args, d.Decision, d.Reason, tc.want)
+			}
+		}
 	}
 }
 
