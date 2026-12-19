@@ -3,14 +3,30 @@ set -euo pipefail
 
 provision="tools/demarkus-plugin/internal/provision/release/release.go"
 stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
 pending=()
+applying=""
+
+finish() {
+  local file failed=0
+  if [[ -n "$applying" ]]; then
+    for file in "${pending[@]}"; do
+      if ! cp -p "$stage/original/$file" "$file"; then
+        echo "error: restore $file from $stage/original/$file" >&2
+        failed=1
+      fi
+      if [[ $file == "$applying" ]]; then break; fi
+    done
+  fi
+  if (( failed == 0 )); then rm -rf "$stage"; fi
+}
+trap finish EXIT
 
 rewrite() {
   local file=$1
   shift
   if [[ ! -e "$stage/$file" ]]; then
-    mkdir -p "$stage/${file%/*}"
+    mkdir -p "$stage/${file%/*}" "$stage/original/${file%/*}"
+    cp -p "$file" "$stage/original/$file"
     cp -p "$file" "$stage/$file"
     pending+=("$file")
   fi
@@ -24,7 +40,11 @@ rewrite() {
 apply_updates() {
   local file
   for file in "${pending[@]}"; do
-    mv "$stage/$file" "$file"
+    applying=$file
+    mv "$stage/$file" "$file" || {
+      echo "error: could not replace $file, rolling back" >&2
+      exit 1
+    }
   done
 }
 
@@ -35,7 +55,7 @@ emit() {
 
 bump_manifest() {
   local file=$1 version
-  version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$")) |
+  version=$(jq -esr 'select(length == 1) | .[0].version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$")) |
     split(".") | .[2] = (.[2] | tonumber + 1 | tostring) | join(".")' "$file") || {
     echo "error: missing or invalid version in $file" >&2
     exit 1
@@ -43,8 +63,11 @@ bump_manifest() {
   rewrite "$file" jq --arg v "$version" '.version = $v'
   case $file in
     */package.json)
-      rewrite "${file%/*}/package-lock.json" jq -e --arg v "$version" \
-        'select(.packages[""].name == .name) | .version = $v | .packages[""].version = $v' ;;
+      rewrite "${file%/*}/package-lock.json" jq -es --arg v "$version" --slurpfile pkg "$file" \
+        'select(length == 1) | .[0] |
+          select(($pkg[0].name | type == "string" and length > 0) and
+          .name == $pkg[0].name and .packages[""].name == .name) |
+          .version = $v | .packages[""].version = $v' ;;
     */.claude-plugin/plugin.json)
       set_marketplace_version .claude-plugin/marketplace.json "./${file%/.claude-plugin/*}" "$version"
       emit "${2}_version" "$version" ;;
@@ -85,6 +108,7 @@ if (( $# )); then
   bump_surface memory
   bump_surface knowledge
   apply_updates
+  applying=""
   exit 0
 fi
 
@@ -152,3 +176,4 @@ fi
 apply_updates
 emit changed true
 echo "bumped: server $cur_server->$new_server, client $cur_client->$new_client, tools $cur_tools->$new_tools"
+applying=""

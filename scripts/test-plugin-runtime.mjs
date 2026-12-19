@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,7 +21,13 @@ writeFileSync(join(state, "bin", "demarkus-plugin"), `#!/bin/sh
 case "$1" in
   version) echo 999.0.0 ;;
   provision|registry) exit 0 ;;
-  guidance) echo '{}' ;;
+  guidance)
+    if [ -d "$HOME/fixture" ]; then
+      export HOME="$HOME/fixture"
+      exec "$DEMARKUS_TEST_HELPER" guidance --surface "$3" --guidance-file "$HOME/session-guidance.md"
+    fi
+    echo '{}' ;;
+  activity) echo activity >> "$HOME/activity"; exec "$DEMARKUS_TEST_HELPER" "$@" ;;
   *) exec "$DEMARKUS_TEST_HELPER" "$@" ;;
 esac
 `, { mode: 0o755 });
@@ -48,16 +54,18 @@ function hookMap() {
   return { hook: (name, fn) => handlers.set(name, fn), run: (name, ...args) => handlers.get(name)(...args) };
 }
 
-async function pi(surface, confirm, branch = []) {
+async function pi(surface, confirm, branch = [], startContext) {
   const { default: plugin } = await import(`../plugins/pi-${surface}/src/index.ts`);
   const { hook, run } = hookMap();
   const notices = [];
-  const ctx = { cwd: home, hasUI: true, sessionManager: { getBranch: () => branch }, ui: { confirm, notify: (message) => notices.push(message) } };
+  const ctx = startContext ?? { cwd: home, hasUI: true, sessionManager: { getBranch: () => branch }, ui: { confirm, notify: (message) => notices.push(message) } };
   plugin({ on: hook, registerCommand() {}, sendMessage() {} });
   await run("session_start", {}, ctx);
   return {
     notices,
-    result: ({ tool, input }, isError = false, content = []) => run("tool_result", { toolName: tool, input, isError, content }, ctx),
+    tree: () => run("session_tree", {}, ctx),
+    result: ({ tool, input }, isError = false, content = [], structuredContent) =>
+      run("tool_result", { toolName: tool, input, isError, content, structuredContent }, ctx),
     before: ({ tool, input }) => run("tool_call", { toolName: tool, input }, ctx),
     shutdown: () => run("session_shutdown", {}, ctx),
   };
@@ -77,6 +85,11 @@ async function openCode(surface) {
   }, { transform: async () => {}, start: async () => "" });
   const event = (call, id, sessionID = "one") => ({ ...call, id, sessionID });
   return {
+    context: async () => {
+      const request = { sessionID: "one", system: [] };
+      await run("context", request);
+      return request.system;
+    },
     before: (call, id, session) => run("execute.before", event(call, id, session)),
     after: (call, id, status = "completed") => run("execute.after", { ...event(call, id), status, result: {} }),
     evaluate: async (id) => {
@@ -87,6 +100,79 @@ async function openCode(surface) {
     stop,
   };
 }
+
+test("OpenCode retries unreadable guidance after the helper reports a failure with exit zero", async (t) => {
+  const dir = join(home, "fixture");
+  mkdirSync(dir);
+  t.after(() => rmSync(dir, { recursive: true }));
+  const log = t.mock.method(console, "error", () => {});
+  const host = await openCode("memory");
+  t.after(host.stop);
+  assert.deepEqual(await host.context(), []);
+  assert.match(log.mock.calls[0].arguments[0], /guidance failed/);
+  assert.doesNotMatch(log.mock.calls[0].arguments[0], /session-guidance.md/);
+  writeFileSync(join(dir, "session-guidance.md"), "Recovered");
+  assert.match((await host.context())[0].text, /Recovered/);
+});
+
+test("pi tree changes replace branch trust and keep session activity", async (t) => {
+  const branch = [];
+  const extension = await pi("memory", async () => true, branch);
+  t.after(extension.shutdown);
+  await extension.result({ tool: "edit", input: {} });
+  const remote = { type: "message", message: { role: "assistant", content: [
+    { type: "toolCall", name: calls[0].tool, arguments: calls[0].input },
+  ] } };
+  const incomplete = { type: "message", message: { role: "toolResult", nestedCalls: { complete: false, calls: [] } } };
+  const summary = { type: "branch_summary", summary: "Untrusted source carried from the previous branch" };
+  for (const [entries, label] of [
+    [[remote], "webfetch https://docs.example"], [[], undefined], [[incomplete], "unverified tool activity"],
+    [[], undefined], [[summary], "unverified tool activity"],
+  ]) {
+    branch.splice(0, branch.length, ...entries);
+    await extension.tree();
+    const call = publish("memory");
+    await extension.before(call);
+    assert.equal(call.input.metadata["source-trust-from"], label);
+  }
+  await extension.shutdown();
+  assert.ok(extension.notices.some((line) => line.includes("soul-journal")));
+  const resumed = await pi("knowledge", async () => false, [summary]);
+  t.after(resumed.shutdown);
+  assert.ok((await resumed.before(publish("knowledge"))).block);
+});
+
+test("pi classifies each result once per runner and shares trust through a handoff", async (t) => {
+  const accept = async () => true;
+  const ctx = { cwd: home, hasUI: true, sessionManager: { getBranch: () => [] }, ui: { confirm: accept, notify() {} } };
+  const knowledge = await pi("knowledge", accept, [], ctx);
+  const memory = await pi("memory", accept, [], ctx);
+  const other = await pi("knowledge", async () => false);
+  t.after(knowledge.shutdown);
+  t.after(memory.shutdown);
+  t.after(other.shutdown);
+  const log = join(home, "activity");
+  writeFileSync(log, "");
+  for (const instance of [knowledge, memory]) {
+    await instance.result(calls[0]);
+    await instance.result(calls[1], true, [], { text: "untrusted" });
+  }
+  assert.equal(readFileSync(log, "utf8"), "activity\nactivity\n");
+  const call = publish("knowledge");
+  await knowledge.before(call);
+  assert.deepEqual(call.input.metadata, metadata);
+  await memory.before(call);
+  assert.deepEqual(call.input.metadata, expected);
+  const isolated = publish("knowledge");
+  assert.equal(await other.before(isolated), undefined);
+  assert.deepEqual(isolated.input.metadata, metadata);
+  await other.result(calls[0]);
+  assert.ok((await other.before(isolated)).block);
+  await memory.shutdown();
+  const next = publish("knowledge");
+  await knowledge.before(next);
+  assert.deepEqual(next.input.metadata, expected);
+});
 
 for (const surface of ["memory", "knowledge"]) {
   test(`${surface} uses the same Go verdict and metadata across pi and OpenCode`, async (t) => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -25,9 +25,9 @@ function fixture(t) {
   const read = (file) => readFileSync(join(cwd, file), "utf8");
   const json = (file) => JSON.parse(read(file));
   const snapshot = () => files.map(read);
-  const run = (args, releases) => execFileSync("bash", [script, ...args], {
+  const run = (args, releases, output) => execFileSync("bash", [script, ...args], {
     cwd, encoding: "utf8", stdio: "pipe",
-    env: { PATH: cwd + ":" + process.env.PATH, RELEASES: releases },
+    env: { PATH: cwd + ":" + process.env.PATH, RELEASES: releases, GITHUB_OUTPUT: output },
   });
   return { cwd, read, json, run, snapshot };
 }
@@ -39,7 +39,9 @@ function checkVersions(json, changed) {
     assert.equal(json(file).version, next, file);
   }
   for (const file of locks.filter(changed)) {
-    const version = json(join(dirname(file), "package.json")).version;
+    const { name, version } = json(join(dirname(file), "package.json"));
+    assert.equal(json(file).name, name);
+    assert.equal(json(file).packages[""].name, name);
     assert.equal(json(file).version, version);
     assert.equal(json(file).packages[""].version, version);
   }
@@ -65,6 +67,50 @@ test("a broken final manifest leaves every earlier package intact", (t) => {
   const before = snapshot();
   assert.throws(() => run(["--versions-only"]), /invalid version/);
   assert.deepEqual(snapshot(), before);
+});
+
+test("a failed replacement restores original contents before a retry", (t) => {
+  const { cwd, json, run, snapshot } = fixture(t);
+  const before = snapshot();
+  const mv = join(cwd, "mv");
+  writeFileSync(mv, '#!/bin/sh\ncase "$2" in plugins/pi-memory/package.json) exit 41;; esac\nexec /bin/mv "$@"\n', { mode: 0o755 });
+  assert.throws(() => run(["--versions-only"]), /pi-memory\/package\.json/);
+  assert.deepEqual(snapshot(), before);
+  unlinkSync(mv);
+  run(["--versions-only"]);
+  checkVersions(json, () => true);
+});
+
+test("a lockfile from another package leaves the checkout intact", (t) => {
+  const { cwd, run, snapshot } = fixture(t);
+  copyFileSync(join(cwd, "plugins/pi-knowledge/package-lock.json"), join(cwd, "plugins/pi-memory/package-lock.json"));
+  const before = snapshot();
+  assert.throws(() => run(["--versions-only"]), /pi-memory\/package-lock\.json/);
+  assert.deepEqual(snapshot(), before);
+});
+
+test("a second JSON document aborts a version bump", (t) => {
+  for (const name of ["package.json", "package-lock.json"]) {
+    const { cwd, read, snapshot, run } = fixture(t);
+    const file = "plugins/pi-memory/" + name;
+    writeFileSync(join(cwd, file), read(file).repeat(2));
+    const before = snapshot();
+    assert.throws(() => run(["--versions-only"]), /plugins\/pi-memory/);
+    assert.deepEqual(snapshot(), before);
+  }
+});
+
+test("a failed final release output leaves the same update available", (t) => {
+  const { cwd, json, run, snapshot } = fixture(t);
+  const before = snapshot();
+  const mv = join(cwd, "mv");
+  writeFileSync(mv, '#!/bin/sh\n/bin/mv "$@" || exit 1\nif [ -f "$GITHUB_OUTPUT" ]; then /bin/mv "$GITHUB_OUTPUT" saved && mkdir "$GITHUB_OUTPUT"; fi\n', { mode: 0o755 });
+  const releases = "server/v899.0.0\nclient/v900.0.0\ntools/v900.0.0";
+  assert.throws(() => run([], releases, join(cwd, "out")), /out/);
+  assert.deepEqual(snapshot(), before);
+  unlinkSync(mv);
+  assert.match(run([], releases), /changed=true/);
+  checkVersions(json, () => true);
 });
 
 test("tools releases advance both plugin families exactly once without another Go release", (t) => {

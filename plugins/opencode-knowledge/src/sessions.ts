@@ -80,14 +80,10 @@ export class Sessions {
     this.active.delete(id);
   }
 
-  resetPending(): void {
-    for (const session of this.active.values()) session.clearPending();
-  }
-
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.resetPending();
+    for (const session of this.active.values()) session.clearPending();
     this.active.clear();
     this.release();
     if (!this.adapters.size) registry().delete(this.directory);

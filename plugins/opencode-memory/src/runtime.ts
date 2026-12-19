@@ -61,14 +61,19 @@ export async function prepare(surface: Surface): Promise<string> {
 export async function runBin(args: string[], payload?: unknown, bin = BIN): Promise<Fields | null> {
   try {
     const input = JSON.stringify(payload);
-    const text = await new Promise<string>((resolve, reject) => {
-      const child = execFile(bin, args, { encoding: "utf8", timeout: 5000, killSignal: "SIGKILL" }, (err, stdout) => {
+    const text = await new Promise<string | null>((resolve, reject) => {
+      const child = execFile(bin, args, { encoding: "utf8", timeout: 5000, killSignal: "SIGKILL" }, (err, stdout, stderr) => {
         if (err) reject(err);
+        else if (args[0] === "guidance" && !stdout.trim() && stderr.trim()) resolve(null);
         else resolve(stdout.trim());
       });
       child.stdin?.on("error", reject);
       child.stdin?.end(input);
     });
+    if (text === null) {
+      console.error("[demarkus] guidance failed: helper reported an error without returning guidance");
+      return null;
+    }
     if (!text && ["guidance", "nudge", "update-check"].includes(args[0])) return {};
     const result: unknown = JSON.parse(text);
     if (!isRecord(result)) throw new TypeError();
@@ -164,6 +169,11 @@ export class SessionActivity {
       });
     }
     return this.current;
+  }
+
+  switchBranch(calls: ObservedCall[], incomplete: boolean): Promise<Activity> {
+    this.current = this.current.then((state) => ({ ...state, taint: [] }));
+    return this.replay(calls, incomplete);
   }
 
   snapshot(): Promise<Activity> {

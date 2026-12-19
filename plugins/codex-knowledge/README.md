@@ -38,6 +38,8 @@ codex plugin marketplace upgrade demarkus
 codex plugin add demarkus-knowledge@demarkus
 ```
 
-If you registered a local checkout, pull its latest changes in place of the marketplace upgrade. Review changed hooks in `/hooks` and start a new thread.
+If you registered a local checkout, pull its latest changes in place of the marketplace upgrade.
+
+Codex can ask for fresh hook approval even when only the plugin version changed. Open `/hooks` and review the Demarkus entries. If an open thread still says `plugin contents changed; hook approval required`, restart Codex and resume the thread to load the approved hooks.
 
 For local builds and tests, see [Development](../codex-memory/#development). Edit prompts in [prompt-source](../prompt-source/).

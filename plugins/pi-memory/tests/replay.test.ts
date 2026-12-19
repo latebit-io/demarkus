@@ -23,3 +23,9 @@ test("resume replays structured assistant and nested calls without tool output",
   ]);
   assert.deepEqual(branchCalls([]), { calls: [], incomplete: false });
 });
+
+test("incomplete nested history stays unverified without retained calls", () => {
+  const nestedCalls = { complete: false, calls: [] };
+  const entry = { type: "message", message: { role: "toolResult", nestedCalls } };
+  assert.deepEqual(branchCalls([entry]), { calls: [], incomplete: true });
+});

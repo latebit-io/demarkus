@@ -217,7 +217,6 @@ async function subscribe(
     if (signal.aborted) return;
     if (wait) await wait(retryDelay, signal);
     else await delay(retryDelay, undefined, { signal, ref: false });
-    sessions.resetPending();
     retryDelay = Math.min(retryDelay * 2, 30_000);
   }
 }

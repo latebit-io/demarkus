@@ -14,7 +14,7 @@ Local, versioned project memory for the [pi](https://pi.dev) coding agent, via [
 ## Requirements
 
 - pi 0.99 or later, whose built-in MCP support surfaces the demarkus tools. On an older pi, install [`pi-mcp-adapter`](https://www.npmjs.com/package/pi-mcp-adapter) first (`pi install npm:pi-mcp-adapter`). Where the adapter is installed, on any version, the plugin leaves the connection to it. A server of the same name in pi's own `mcp.json` overrides the plugin's; when it points somewhere else, the plugin warns and registers nothing under that name.
-- `bash`, `curl`, `tar`, `node` on PATH (used by the bundled provisioning scripts).
+- Bash, curl, tar, install and either sha256sum or shasum for the first helper download.
 
 ## Install
 
@@ -34,6 +34,8 @@ pi install git:github.com/latebit-io/demarkus-pi-memory
 On the next session the memory is provisioned automatically and its tools are available in that session. With `pi-mcp-adapter`, run `/mcp` (or restart pi) once after the first session to connect the newly-registered `demarkus-memory` server. Use `/soul-status` to diagnose, `/soul-init` to reconfigure (adopt an existing server, switch modes). Remove with `pi remove ./demarkus/plugins/pi-memory`.
 
 ### Update
+
+If you use both Demarkus packages, update Memory and Knowledge together and restart pi. Mixing old and new adapters can prompt twice for a write.
 
 The command depends on how it was installed:
 

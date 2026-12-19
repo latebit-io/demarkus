@@ -38,6 +38,8 @@ Then join a system and connect it:
 
 The system connects on your next prompt; sign in with `/mcp login <slug>`. With `pi-mcp-adapter`, run `/mcp` to connect (and `/mcp-auth <slug>` if prompted). `/knowledge` lists joined systems and orients you on each `root` hub; `/knowledge-doctor` audits catalog hygiene. Remove with `pi remove ./demarkus/plugins/pi-knowledge`.
 
+If you use both Demarkus packages, update Memory and Knowledge together and restart pi. Mixing old and new adapters can prompt twice for a write.
+
 ## Architecture
 
 Knowledge checks the helper on session start and leaves broker sign-in to pi. It runs without a local memory server.

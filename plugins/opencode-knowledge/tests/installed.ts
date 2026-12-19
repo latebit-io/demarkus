@@ -359,12 +359,13 @@ test("V2 async callbacks cannot restore nudges or warnings after idle, deletion 
   }
 });
 
-test("V2 reconnects failed and ended streams, discards outage state and resumes idle cleanup", async (t) => {
+test("V2 keeps active writes across a reconnect and resumes idle cleanup", async (t) => {
   const h = harness("/v2-reconnect");
   const clock = retryClock();
   const stop = await installed.setupV2(h.ctx, { wait: clock.wait, guidance: async () => ({ context: "", status: "" }), nudge: async () => "Recall" });
   t.after(stop);
   const call = { tool: "acme_mark_publish", sessionID: "s1", id: "c1", input: { decision: "warn" } };
+  await h.hooks.get("execute.before")!({ ...call, id: "before" });
   await h.emit(new Error("transport lost"));
   assert.deepEqual(clock.waits, [1_000]);
   assert.equal(h.subscriptions(), 1);
@@ -374,12 +375,15 @@ test("V2 reconnects failed and ended streams, discards outage state and resumes 
   assert.equal(h.subscriptions(), 2);
   const context = { sessionID: "s1", system: [] };
   await h.hooks.get("context")!(context);
-  assert.deepEqual(context.system, []);
-  const result = { ...call, status: "completed", result: { content: "Saved" } };
-  await h.hooks.get("execute.after")!(result);
-  assert.equal(result.result.content, "Saved");
+  assert.deepEqual(context.system, [{ type: "text", text: "Recall" }]);
+  for (const id of ["before", call.id]) {
+    const result = { ...call, id, status: "completed", result: { content: "Saved" } };
+    await h.hooks.get("execute.after")!(result);
+    assert.equal(result.result.content, "Saved\n\nWarning: policy reason");
+  }
   await h.hooks.get("execute.before")!(call);
   await h.emit({ type: "session.idle", data: { sessionID: "s1" } });
+  const result = { ...call, status: "completed", result: { content: "Saved" } };
   await h.hooks.get("execute.after")!(result);
   assert.equal(result.result.content, "Saved");
   await h.emit("end");

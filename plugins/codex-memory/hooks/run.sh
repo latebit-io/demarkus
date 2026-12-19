@@ -44,14 +44,16 @@ bounded() {
   (
     sleep "$seconds"
     trap 'exit 124' TERM
-    terminate_group "$pid"
-    sleep "$grace"
+    if ((grace > 0)); then
+      terminate_group "$pid"
+      sleep "$grace"
+    fi
     signal_group KILL "$pid"
     exit 124
   ) </dev/null >/dev/null &
   timer=$!
   set +m
-  wait "$pid" || rc=$?
+  wait "$pid" 2>/dev/null || rc=$?
   signal_group TERM "$timer"
   wait "$timer" 2>/dev/null || timer_rc=$?
   if [[ $timer_rc == 124 ]]; then
@@ -77,22 +79,33 @@ launch_memory() {
   if "$helper" hook supported </dev/null >/dev/null 2>&1; then
     exec "$helper" launch "$@"
   fi
+  if [[ $agent != codex ]]; then
+    bounded "$setup_timeout" "$helper" provision </dev/null >&2 ||
+      echo "[demarkus] provision failed or timed out. Trying installed memory." >&2
+  fi
   exec "$helper" mcp-serve "$@"
 }
 
+opt_in() {
+  [[ -f $PLUGIN_ROOT/context/brand.json ]] && grep -Eq '"consent_mode"[[:space:]]*:[[:space:]]*"opt-in"' "$PLUGIN_ROOT/context/brand.json"
+}
+
 static_guidance() {
-  local text file="$PLUGIN_ROOT/context/session-guidance.md"
-  if [[ -f $PLUGIN_ROOT/context/brand.json ]] && grep -Eq '"consent_mode"[[:space:]]*:[[:space:]]*"opt-in"' "$PLUGIN_ROOT/context/brand.json"; then
+  local text="" body file="$PLUGIN_ROOT/context/session-guidance.md"
+  if opt_in; then
     if [[ $surface == memory ]]; then
-      echo "Memory is off this session. The helper cannot check consent."
-      return
+      text="Memory is off this session. The helper cannot check consent."
+    else
+      text="Knowledge writes are off this session. The helper cannot check consent."
     fi
-    echo "Knowledge writes are off this session. The helper cannot check consent."
   fi
-  text=$(awk '!body && (/^<!--.*-->$/ || /^$/) { next } { body = 1; print }' "$file") || {
-    echo "[demarkus] Could not read $file" >&2
-    return
-  }
+  if [[ -z $text || $surface == knowledge ]]; then
+    if body=$(awk '!body && (/^<!--.*-->$/ || /^$/) { next } { body = 1; print }' "$file"); then
+      text="${text:+$text$'\n'}$body"
+    else
+      echo "[demarkus] Could not read $file" >&2
+    fi
+  fi
   if [[ $agent == claude ]]; then
     printf '%s\n' "$text"
     return
@@ -128,20 +141,43 @@ if [[ $event == session-start ]] && needs_bootstrap; then
     echo "[demarkus] bootstrap failed. Trying the installed helper." >&2
 fi
 
-write_command() {
-  local operation=gate format="$agent-pre" rc=0
+legacy_hook() {
+  local format="$agent-pre" payload verdict rc=0 grace=0
+  [[ $agent != cursor ]] || format=cursor
+  export DEMARKUS_BRAND_FILE="$PLUGIN_ROOT/context/brand.json"
+  case $event in
+    gate-pre|consent-pre) exec "$helper" "${event%-pre}" --format "$format" ;;
+    gate-post) set -- gate --format "$agent-post" ;;
+    recall-first|consult-first) set -- gate "--$event" --format "$format" ;;
+    consent-prompt) set -- consent --event prompt --format cursor ;;
+    consent) set -- nudge --event consent --format claude --consent-brand ;;
+    consent-stop) exec "$helper" consent --event settle </dev/null ;;
+    recall|promote|session-end) set -- nudge --event "$event" --surface "$surface" --format "$agent" --consent-brand ;;
+    session-start)
+      set -- guidance --surface "$surface" --guidance-file "$PLUGIN_ROOT/context/session-guidance.md" --format "$agent"
+      if opt_in; then set -- "$@" --consent-brand
+      elif [[ $agent != antigravity ]]; then exec "$helper" "$@" </dev/null; fi ;;
+    *) echo "[demarkus] $event requires an updated helper." >&2; return 1 ;;
+  esac
+  payload=$(bounded 4 cat) || rc=$?
+  [[ $rc == 0 || $rc == 124 && $payload =~ \}[[:space:]]*$ ]] || return 1
+  verdict=$("$helper" "$@" <<<"$payload") || return 1
+  if [[ -n $verdict ]]; then printf '%s\n' "$verdict"
+  elif [[ $agent == antigravity ]]; then echo '{}'; fi
+}
+
+hook_command() {
+  local rc=0
   "$helper" hook supported </dev/null >/dev/null 2>&1 || rc=$?
   if [[ $rc == 0 ]]; then exec "$helper" hook "$@"; fi
   [[ $rc == 1 ]] || return 2
-  [[ $agent != cursor ]] || format=cursor
-  [[ $event != consent-pre ]] || operation=consent
-  export DEMARKUS_BRAND_FILE="$PLUGIN_ROOT/context/brand.json"
-  exec "$helper" "$operation" --format "$format"
+  legacy_hook
 }
 
 check_write() {
   local verdict
-  verdict=$(bounded "$write_timeout" write_command "$@") || return 2
+  verdict=$(bounded "$write_timeout" hook_command "$@") || return 2
+  [[ $agent != antigravity || -n $verdict ]] || return 2
   [[ -z $verdict ]] || printf '%s\n' "$verdict"
 }
 
@@ -149,7 +185,7 @@ if [[ -x $helper ]]; then
   if [[ $agent:$event == antigravity:gate-pre ]]; then
     payload=""
     deadline=$((SECONDS + write_timeout))
-    IFS= read -r -t "$write_timeout" -d '' payload || [[ $? == 1 ]] || {
+    IFS= read -r -t "$write_timeout" -d '' payload || [[ $? == 1 && -n $payload ]] || {
       echo '{"decision":"deny","reason":"Demarkus could not read the tool call."}'
       exit 0
     }
@@ -166,7 +202,7 @@ if [[ -x $helper ]]; then
   fi
   case $event in
     gate-pre|consent-pre) check_write "$@" && exit 0 ;;
-    *) "$helper" hook "$@" && exit 0 ;;
+    *) (hook_command "$@") && exit 0 ;;
   esac
   echo "[demarkus] $agent $event failed (exit $?)." >&2
 elif [[ $event == gate-pre ]]; then

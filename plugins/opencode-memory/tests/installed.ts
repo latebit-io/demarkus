@@ -77,7 +77,7 @@ test("package entrypoint registers generated commands, skill, MCP and policy hoo
   assert.equal(h.servers.has("demarkus-memory"), false);
   const deadline = Date.now() + 5000;
   while (!h.servers.has("demarkus-memory") && Date.now() < deadline) await delay(10);
-  assert.match(readFileSync(calls, "utf8"), /\["provision"\]/, "V2 connects after provisioning");
+  assert.match(readFileSync(calls, "utf8"), /\["provision"\]/);
   assert.deepEqual(h.servers.get("demarkus-memory"), { type: "local", command: [join(bin, "demarkus-plugin"), "mcp-serve"] });
   assert.equal(h.commands.has("soul-status"), false, "preserve user commands");
   const mention = { start: 0, end: 3, text: "arg" };
@@ -104,8 +104,10 @@ test("V1 adapter delivers every gated write's warn and blocks an ask", async (t)
   writeFileSync(calls, "");
   const legacy = await plugin.server({ client: {}, directory: "/v1-memory" });
   t.after(() => legacy.dispose());
-  await legacy.config({});
-  assert.match(readFileSync(calls, "utf8"), /\["provision"\]/, "V1 connects after provisioning");
+  const config = { mcp: {} as Record<string, unknown> };
+  await legacy.config(config);
+  assert.match(readFileSync(calls, "utf8"), /\["provision"\]/);
+  assert.deepEqual(config.mcp["demarkus-memory"], { type: "local", command: [join(bin, "demarkus-plugin"), "mcp-serve"], enabled: true });
   const call = { tool: "demarkus-memory_mark_archive", sessionID: "s1", callID: "c1", args: { url: "/x.md" } };
   await legacy["tool.execute.before"](call, { args: { url: "/x.md", decision: "warn" } });
   const output = { output: "Archived" };

@@ -3,12 +3,42 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { NativeServers, piConfigs } from "./native.ts";
 import {
-  ASSETS, SessionActivity, acquireAdapter, applyStamp, callGate, callGuidance, callNudge, isGatedWrite, isRecord, observedCall, prepare,
+  ASSETS, SessionActivity, applyStamp, callGate, callGuidance, callNudge, isGatedWrite, isRecord, observedCall, prepare,
   type Fields, type Guidance, type ObservedCall, type Surface,
 } from "./runtime.ts";
 
 const COMMANDS = join(ASSETS, "commands");
-const ADAPTERS = Symbol.for("io.demarkus.pi.gate-adapters");
+const RUNNERS = Symbol.for("io.demarkus.pi.runners");
+type Runner = { activity: SessionActivity; adapters: Map<symbol, Surface>; owner?: symbol };
+
+function joinRunner(ctx: ExtensionContext, surface: Surface) {
+  const root = globalThis as typeof globalThis & { [RUNNERS]?: WeakMap<ExtensionContext, Runner> };
+  const runners = root[RUNNERS] ??= new WeakMap<ExtensionContext, Runner>();
+  let runner = runners.get(ctx);
+  if (!runner?.adapters.size) {
+    const activity = new SessionActivity();
+    const { calls, incomplete } = branchCalls(ctx.sessionManager?.getBranch() ?? []);
+    activity.replay(calls, incomplete);
+    runner = { activity, adapters: new Map() };
+    runners.set(ctx, runner);
+  }
+  const id = Symbol(surface);
+  runner.adapters.set(id, surface);
+  return {
+    activity: runner.activity,
+    share(eventContext: ExtensionContext) {
+      runners.set(eventContext, runner);
+    },
+    ownsGate() {
+      runner.owner ??= [...runner.adapters].find(([, name]) => name === "memory")?.[0] ?? id;
+      return runner.owner === id;
+    },
+    release() {
+      runner.adapters.delete(id);
+      if (runner.owner === id) runner.owner = undefined;
+    },
+  };
+}
 
 function registerCommands(pi: ExtensionAPI, name: string): void {
   for (const file of readdirSync(COMMANDS).filter((f) => f.endsWith(".md")).sort()) {
@@ -52,7 +82,9 @@ export function branchCalls(entries: readonly unknown[]) {
     calls.push(observedCall(tool, args));
   };
   for (const entry of entries) {
-    if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+    if (!isRecord(entry)) continue;
+    if (entry.type === "branch_summary" && entry.summary) incomplete = true;
+    if (entry.type !== "message" || !isRecord(entry.message)) continue;
     const { role, content, nestedCalls } = entry.message;
     if (role === "assistant" && Array.isArray(content)) {
       for (const block of content) if (isRecord(block) && block.type === "toolCall") replay(block);
@@ -66,9 +98,6 @@ export function branchCalls(entries: readonly unknown[]) {
 
 export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: ExtensionContext) => Promise<void>): void {
   const name = `demarkus-${surface}`;
-  const root = globalThis as typeof globalThis & { [key: symbol]: Set<string> | undefined };
-  const adapters = root[ADAPTERS] ??= new Set<string>();
-  const ownsGate = () => surface === "memory" || !adapters.has("memory");
   const native = new NativeServers(surface);
   const files = (ctx: ExtensionContext) => piConfigs(ctx.cwd, ctx.isProjectTrusted?.() ?? false);
   const report = (ctx: ExtensionContext, errors: string[]) => {
@@ -76,7 +105,14 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
   };
   const remind = (content: string) => pi.sendMessage({ customType: name, content, display: false }, { triggerTurn: false });
 
-  let activity = new SessionActivity();
+  let runner: ReturnType<typeof joinRunner> | undefined;
+  let closed = false;
+  const active = (ctx: ExtensionContext) => {
+    if (closed) return;
+    if (runner) runner.share(ctx);
+    else runner = joinRunner(ctx, surface);
+    return runner;
+  };
   let guidance: Guidance | null = null;
   let delivered = false;
   const loadGuidance = async (ctx: ExtensionContext) => {
@@ -85,21 +121,33 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
   };
 
   registerCommands(pi, name);
-  let release: (() => void) | undefined = acquireAdapter(adapters, surface);
   pi.on("session_start", async (_event, ctx) => {
-    release ??= acquireAdapter(adapters, surface);
-    activity = new SessionActivity();
+    runner?.release();
+    runner = undefined;
+    closed = false;
     delivered = false;
     guidance = null;
     const warning = await prepare(surface);
     if (warning) ctx.ui.notify(warning, "warning");
     if (onReady) await onReady(ctx);
     report(ctx, native.start(pi, files(ctx)));
-    const { calls, incomplete } = branchCalls(ctx.sessionManager?.getBranch() ?? []);
-    await Promise.all([loadGuidance(ctx), activity.replay(calls, incomplete)]);
+    await Promise.all([loadGuidance(ctx), active(ctx)?.activity.snapshot()]);
+  });
+
+  pi.on("session_tree", async (_event, ctx) => {
+    const opening = !runner;
+    const current = active(ctx);
+    if (!current?.ownsGate()) return;
+    if (opening) {
+      await current.activity.snapshot();
+      return;
+    }
+    const { calls, incomplete } = branchCalls(ctx.sessionManager.getBranch());
+    await current.activity.switchBranch(calls, incomplete);
   });
 
   pi.on("before_agent_start", async (event, ctx) => {
+    await active(ctx)?.activity.snapshot();
     report(ctx, native.sync(pi, files(ctx)));
     const parts: string[] = [];
     if (!delivered) {
@@ -113,12 +161,13 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
   });
 
   pi.on("tool_call", async (event, ctx) => {
-    if (!ownsGate()) return;
+    const current = active(ctx);
+    if (!current?.ownsGate()) return;
     const input: Fields = event.input;
     const { tool, args } = normalize(event.toolName, input);
     if (!isGatedWrite(tool)) return;
     if (!args) return { block: true, reason: "Demarkus could not read the write arguments." };
-    const decision = await callGate(tool, args, ctx.cwd, (await activity.snapshot()).taint);
+    const decision = await callGate(tool, args, ctx.cwd, (await current.activity.snapshot()).taint);
     switch (decision.decision) {
       case "block":
         return { block: true, reason: decision.reason ?? "Demarkus blocked this write." };
@@ -137,21 +186,25 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
     }
   });
 
-  pi.on("tool_result", async (event) => {
+  pi.on("tool_result", async (event, ctx) => {
+    const current = active(ctx);
+    if (!current) return;
     const { tool, args } = normalize(event.toolName, event.input);
-    if (event.isError) {
-      if (event.content?.length || event.structuredContent !== undefined) await activity.replay([observedCall(tool, args)]);
-      return;
+    if (current.ownsGate()) {
+      if (!event.isError) await current.activity.record(tool, args);
+      else if (event.content?.length || event.structuredContent !== undefined) await current.activity.replay([observedCall(tool, args)]);
     }
-    await activity.record(tool, args);
-    if (surface !== "memory" || !tool.endsWith("mark_publish")) return;
+    if (event.isError || surface !== "memory" || !tool.endsWith("mark_publish")) return;
     const nudge = await callNudge({ event: "promote", tool, input: args });
     if (nudge) remind(nudge);
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
-    release?.();
-    release = undefined;
+    closed = true;
+    if (!runner) return;
+    const { activity } = runner;
+    runner.release();
+    runner = undefined;
     if (surface !== "memory") return;
     const { changedFiles, journalWrite } = await activity.snapshot();
     const nudge = await callNudge({ event: "session-end", cwd: ctx.cwd, changedFiles, journalWrite });

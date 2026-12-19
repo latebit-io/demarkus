@@ -22,6 +22,25 @@ expect_block() {
   run "$1" "$2" >"$tmp/out" 2>"$tmp/err" || rc=$?
   [[ $rc == 2 && ! -s $tmp/out ]] && grep -q 'call blocked' "$tmp/err" || fail "unchecked $1"
 }
+expect_consult() {
+  local session=$1 call result
+  case $agent in
+    claude) call='{"session_id":"SESSION","prompt_id":"p","tool_name":"mcp__jira__search","tool_input":{}}' ;;
+    cursor) call='{"conversation_id":"SESSION","generation_id":"g","tool_name":"search","mcp_server_name":"jira","tool_input":"{}"}' ;;
+    antigravity) call='{"conversationId":"SESSION","lastUserInput":"find","toolCall":{"name":"call_mcp_tool","args":{"ServerName":"jira","ToolName":"search","Arguments":{}}}}' ;;
+  esac
+  call=${call/SESSION/$session}
+  if [[ $agent == claude && $session == legacy ]]; then
+    result=$({ printf '%s' "${call%?}"; sleep 2.3; printf '}'; } | "$path/hooks/run.sh" "$agent" "$surface" consult-first)
+  else
+    result=$(run consult-first "$call")
+  fi
+  jq -e '(.hookSpecificOutput.permissionDecision // .permission // .decision) == "deny" and
+    ((.hookSpecificOutput.permissionDecisionReason // .agent_message // .reason) | startswith("Jira:"))' <<<"$result" >/dev/null ||
+    fail "$session missing consult refusal: $result"
+  result=$(run consult-first "$call")
+  [[ -z $result || ( $agent == antigravity && $result == '{}' ) ]] || fail "second consult refused"
+}
 
 checked=0
 for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,knowledge}; do
@@ -52,6 +71,9 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
     run consult-first '{}' >/dev/null
     [[ ! -f $HOME/probe/started ]] || fail "unconfigured consult started a process"
     mv -f "$HOME/probe/real" "$bin"
+    echo knowledge >"$HOME/.demarkus/knowledge-systems"
+    echo 'Jira: mcp__jira__.*' >"$HOME/.demarkus/plugin-knowledge.consult-first"
+    expect_consult current
   fi
   secret='-----BEGIN RSA PRIVATE KEY-----'
   payload=$(jq -cn --arg body "$secret" '{session_id:"s",conversation_id:"c",prompt_id:"p",tool_name:"mcp__demarkus-memory__mark_append",tool_input:{url:"/x",body:$body}}')
@@ -109,6 +131,12 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
     awk '!body && (/^<!--.*-->$/ || /^$/) {next} {body=1;print}' "$path/context/session-guidance.md" | diff - "$tmp/context" || fail "static fallback"
   fi
   echo '{"plugin_name":"example","consent_mode":"opt-in","surface":"'"$surface"'"}' > "$path/context/brand.json"
+  if [[ $agent == antigravity ]]; then
+    PATH=/usr/bin:/bin run session-start '{}' >"$tmp/fallback" 2>"$tmp/err"
+    jq -es --arg surface "$surface" 'length == 1 and (.[0].injectSteps[0].systemMessage.systemMessage |
+      contains("off this session") and (contains("mark_lookup") == ($surface == "knowledge")))' "$tmp/fallback" >/dev/null ||
+      fail "invalid opt-in fallback"
+  fi
   if [[ $agent == antigravity && $surface == memory ]]; then
     ln -s "$root/tools/bin/hook-plugin" "$bin"
     for tool in mark_fetch mark_append; do
@@ -154,14 +182,46 @@ for plugin in claude-code claude-code-knowledge {cursor,antigravity}-{memory,kno
     output=$(run "$first" '{}' 2>"$tmp/err") || fail "advisory check blocked on $mode"
     [[ -z $output || $output == '{}' ]] || fail "first call returned $output"
   done
-  if [[ $surface == memory ]]; then
-    cat >"$bin" <<'LEGACY'
+  cat >"$bin" <<'LEGACY'
 #!/bin/bash
 if [[ $1 == hook ]]; then exit 1; fi
-[[ $1 == gate && $2 == --format && -n $DEMARKUS_BRAND_FILE ]] || exit 7
-exec "$GATE_TEST_BINARY" "$@"
+echo "$*" >>"$HOME/legacy"
+case $1 in
+  provision) echo preparing; exit 1 ;;
+  mcp-serve) cat; exit 0 ;;
+  guidance) echo "guidance unavailable" >&2; exit 0 ;;
+esac
+[[ $DEMARKUS_BRAND_FILE == "$PLUGIN_ROOT/context/brand.json" ]] || exit 7
+payload=$(cat) || exit 7
+exec "$GATE_TEST_BINARY" "$@" <<<"$payload"
 LEGACY
-    export GATE_TEST_BINARY="$root/tools/bin/hook-plugin"
+  export GATE_TEST_BINARY="$root/tools/bin/hook-plugin"
+  case $agent in
+    cursor)
+      run consent-prompt '{}' >"$tmp/consent" 2>"$tmp/err"
+      grep -Fxq 'consent --event prompt --format cursor' "$HOME/legacy" || fail "legacy consent reply dropped"
+      jq -e '.continue' "$tmp/consent" >/dev/null || fail "legacy prompt blocked" ;;
+    claude)
+      "$path/hooks/run.sh" "$agent" "$surface" recall < <(echo '{"prompt":"hello"}'; sleep 6; echo '{}') >"$tmp/ask" 2>"$tmp/err"
+      grep -q AskUserQuestion "$tmp/ask" || fail "legacy consent question missing"
+      if grep -Eq 'Terminated|Killed' "$tmp/err"; then fail "legacy input timer reported a crash"; fi
+      run consent '{}' >"$tmp/consent" 2>"$tmp/err"
+      run consent-stop '{}' >"$tmp/consent" 2>"$tmp/err"
+      grep -Fxq 'nudge --event consent --format claude --consent-brand' "$HOME/legacy" || fail "legacy consent missing"
+      grep -Fxq 'consent --event settle' "$HOME/legacy" || fail "legacy consent never settled" ;;
+    antigravity)
+      [[ $(run session-start '{}' 2>"$tmp/err") == '{}' ]] || fail "empty legacy guidance" ;;
+  esac
+  if [[ $surface == knowledge ]]; then
+    expect_consult legacy
+  else
+    run recall-first '{}' >"$tmp/first" 2>"$tmp/err"
+    format=$agent-pre
+    if [[ $agent == cursor ]]; then format=cursor; fi
+    grep -Fxq "gate --recall-first --format $format" "$HOME/legacy" || fail "legacy recall missing"
+    [[ $(run mcp-serve initialize 2>"$tmp/err") == initialize ]] || fail "provision polluted MCP"
+    [[ $(tail -2 "$HOME/legacy") == $'provision\nmcp-serve' ]] && grep -q 'provision failed' "$tmp/err" ||
+      fail "legacy startup skipped provision"
     run gate-pre "$payload" >"$tmp/verdict" || fail "legacy helper unavailable"
     jq -e '(.hookSpecificOutput.permissionDecision // .permission // .decision) == "deny"' "$tmp/verdict" >/dev/null || fail "legacy gate bypassed"
     allowed=$(jq -c 'walk(if type=="object" and has("body") then .body="ok" else . end)' <<<"$payload")
@@ -170,6 +230,8 @@ LEGACY
     sed -e 's/^write_timeout=.*/write_timeout=1/' -e 's/^grace=.*/grace=1/' "$path/hooks/run.sh" >"$tmp/short"
     cp "$tmp/short" "$path/hooks/run.sh"
     if [[ $agent == antigravity ]]; then
+      "$path/hooks/run.sh" "$agent" "$surface" gate-pre < <(echo "$payload"; sleep 2) |
+        jq -e '.decision=="deny"' >/dev/null || fail "unclosed input lost the write verdict"
       cat >"$bin" <<'STOPPED'
 #!/bin/bash
 if [[ $2 == supported ]]; then exit 0; fi
