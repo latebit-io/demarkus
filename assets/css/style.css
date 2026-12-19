@@ -494,7 +494,7 @@ pre code {
     flex: none;
 }
 
-@media (max-width: 54rem) {
+@media (max-width: 58rem) {
     .agent-picker { flex-wrap: wrap; justify-content: center; }
     .agent-picker a { padding: .65rem .6rem; }
 }
@@ -866,4 +866,48 @@ figcaption {
     .chapter-index a, .live-example .text-link { font-size: .91rem; }
     .live-example .actions { gap: 1rem; }
     .live-example .button { font-size: .91rem; padding-inline: .85rem; }
+}
+
+@media (max-width: 58rem) {
+    .masthead {
+        position: relative;
+        flex-wrap: wrap;
+        height: auto;
+        gap: .6rem;
+        padding-block: 1rem .25rem;
+    }
+
+    .top-nav { flex-basis: 100%; }
+    .nav-actions { position: absolute; top: .7rem; right: 0; }
+    .nav-sections { width: 100%; justify-content: space-between; }
+    .nav-sections a { padding-inline: 0; }
+    .partners, .colophon, .colophon nav, .section-heading, .actions { flex-wrap: wrap; }
+    .partners { justify-content: center; }
+    .universe-plate { width: 100%; }
+}
+
+@media (max-width: 50rem) {
+    .hero, .primer, .live-example, .ownership {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+    }
+
+    .hero h1 { font-size: clamp(2.6rem, 10vw, 3.6rem); }
+    .hero-copy { max-width: 36rem; }
+    .hero .atlas { width: min(100%, 26rem); justify-self: center; }
+    .actions { margin-top: 1.5rem; gap: .5rem 1rem; }
+    .primer { margin-top: 1.5rem; }
+    .chapter-index a { padding-block: .6rem; }
+}
+
+@media (max-width: 26rem) {
+    .masthead .brand { font-size: 1.2rem; }
+    .nav-actions { gap: .85rem; }
+    .github-link .icon, .github-link .brand-icon { display: none; }
+    .top-nav .nav-install { padding: .45rem .7rem; }
+    .nav-sections { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .nav-sections a { justify-content: center; }
+    .chapter-index a { gap: .5rem; font-size: .84rem; }
+    .chapter-index span { font-size: 1.5rem; }
+    .colophon nav { gap: .6rem 1.25rem; }
 }

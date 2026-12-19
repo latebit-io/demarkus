@@ -8,13 +8,6 @@
     font-size: clamp(1.5rem, 4.35vw, 4.1rem);
 }
 
-@media (max-width: 30rem) {
-    .opening #knowledge-base {
-        max-width: 7em;
-        text-wrap: wrap;
-    }
-}
-
 .opening .hero-copy {
     max-width: min(36rem, 94%);
 }
@@ -903,4 +896,37 @@ kbd {
     width: .44rem;
     border-radius: 50%;
     background: var(--accent);
+}
+
+@media (max-width: 50rem) {
+    .opening.compact, .guide-head, .guide-head:has(.illustration), .story,
+    .library-row, .library-row.image-first, .guide-group:not([hidden]) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+    }
+
+    .guide-head h1, .opening h1 { font-size: clamp(2.3rem, 9vw, 3.5rem); }
+    .opening #knowledge-base { font-size: min(8.4vw, 3.5rem); }
+    .guide-head .medallion { max-width: 9rem; }
+    .guide-head .illustration { width: min(100%, 22rem); justify-self: center; }
+    .image-first .library-preview { grid-row: auto; }
+    .install-links { flex-wrap: wrap; gap: .75rem 1.5rem; }
+    .star-chart, .conversation { grid-template-columns: minmax(0, 1fr); }
+    .map-detail, .conversation li + li { border-left: 0; border-top: 1px solid var(--rule); }
+    .map-detail section, .conversation li { padding: 1.25rem; }
+    .essays a { grid-template-columns: 1fr auto; gap: 1rem; }
+    .essays time { grid-column: 1 / -1; }
+
+    .prose table:has(th:nth-child(4)) {
+        display: block;
+        overflow-x: auto;
+        scroll-padding-inline: 32%;
+        overflow-wrap: normal;
+    }
+}
+
+@media (max-width: 30rem) {
+    .map-controls a { font-size: .72rem; padding: .5em .4em; }
+    .map-controls a::before, .search-field kbd { display: none; }
+    .prose th, .prose td { padding: .6rem; }
 }
