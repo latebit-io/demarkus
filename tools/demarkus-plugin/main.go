@@ -101,11 +101,7 @@ var sentinelSafeRe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
 func readNudgeInput(h host.Host, r io.Reader) (nudge.Input, error) {
 	var in nudge.Input
-	budget := hookInputBudget
-	if h.Defers {
-		budget = invocationInputBudget
-	}
-	raw, err := readHook(h, r, budget)
+	raw, err := readHook(h, r, inputBudget(h))
 	if err != nil || raw == nil {
 		return in, err
 	}
@@ -412,20 +408,19 @@ func gateResponse(format string, check gateCheck, stdin io.Reader, strict bool) 
 	}
 	first := check != nil
 	budget := hookInputBudget
-	if first {
-		budget = firstCallInputBudget
+	if first || phase == host.GatePost {
+		budget = toolInputBudget
+	} else if ok {
+		budget = writeBudget
 	}
-	raw, err := readHook(h, stdin, budget)
-	if err != nil {
-		if !strict && !first && phase != host.GatePost && errors.Is(err, os.ErrDeadlineExceeded) {
-			d := gate.Decision{Decision: "block", Reason: "Demarkus timed out reading the write. Retry the call."}
+	var in gate.Input
+	if err := decodeHookWithin(h, stdin, &in, budget); err != nil {
+		if !strict && !first && phase != host.GatePost {
+			fmt.Fprintln(os.Stderr, "[demarkus-plugin] gate:", err)
+			d := gate.Decision{Decision: "block", Reason: "Demarkus could not read the write. Retry the call."}
 			return decisionResponse(d, format, &gate.Input{}), nil
 		}
 		return nil, err
-	}
-	var in gate.Input
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return nil, fmt.Errorf("parse input: %w", err)
 	}
 	if strict {
 		tool, input := toolname.Qualify(in.ToolName, in.McpServerName), in.ToolInput

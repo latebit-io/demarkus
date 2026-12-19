@@ -16,6 +16,8 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/mcpconfig"
 )
 
+const codexWriteBudget = 16 * time.Second
+
 func cmdCodex(args []string) error {
 	if len(args) > 0 && args[0] == "supported" {
 		return codexSupported(args[1:])
@@ -40,7 +42,7 @@ func cmdCodex(args []string) error {
 		return nil
 	}
 	if args[1] == "PreToolUse" {
-		timer := time.AfterFunc(16*time.Second, func() {
+		timer := time.AfterFunc(codexWriteBudget, func() {
 			fmt.Fprintln(os.Stderr, "[demarkus] write check timed out")
 			os.Exit(2)
 		})
@@ -76,13 +78,26 @@ func codexSupported(call []string) error {
 	return fmt.Errorf("unsupported Codex call %q", call)
 }
 
+func codexInputBudget(event string) time.Duration {
+	switch event {
+	case "PreToolUse":
+		return codexWriteBudget
+	case "PostToolUse":
+		return toolInputBudget
+	case "Stop":
+		return 15 * time.Second
+	default:
+		return invocationInputBudget
+	}
+}
+
 func codexHook(surface, event string, stdin io.Reader) (any, error) {
 	var in struct {
 		nudge.Input
 		EventName string `json:"hook_event_name"`
 		Source    string `json:"source"`
 	}
-	if err := decodeHook(host.Codex, stdin, &in); err != nil {
+	if err := decodeHookWithin(host.Codex, stdin, &in, codexInputBudget(event)); err != nil {
 		return nil, err
 	}
 	if in.EventName != event {

@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
@@ -32,9 +30,10 @@ func TestRunGate(t *testing.T) {
 		name, format, stdin, want string
 	}{
 		{"cursor text tool_input is read", "cursor", string(call), `{"agent_message":"demarkus append to /p/notes.md carries a secret`},
-		{"cursor bad input prints nothing", "cursor", `{`, ``},
-		{"json bad input allows", "json", `{`, `{"decision":"allow"}`},
-		{"claude-pre bad input is silent", "claude-pre", `{`, ""},
+		{"cursor unreadable write denied", "cursor", `{`, `{"agent_message":"Demarkus could not read the write.`},
+		{"json unreadable write blocked", "json", `{`, `{"decision":"block"`},
+		{"claude unreadable write denied", "claude-pre", `{`, `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"`},
+		{"claude unreadable post stays silent", "claude-post", `{`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := strings.TrimSpace(captureStdout(t, func() {
@@ -56,18 +55,10 @@ func TestFirstCheckWaitsForDelayedInput(t *testing.T) {
 	registrytest.SetupHomeWith(t, map[string]string{"knowledge-systems": "knowledge\n", "plugin-knowledge.consult-first": "Jira: mcp__jira__.*\n"})
 	t.Setenv("DEMARKUS_CONSULT_FIRST", "")
 	t.Setenv(config.BrandFileEnv, "")
-	r, w := hookStream(t, `{"session_id":"s1","prompt_id":"p1",`)
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		time.Sleep(hookInputBudget + 200*time.Millisecond)
-		if _, err := w.WriteString(`"tool_name":"mcp__jira__search","tool_input":{}}`); err != nil {
-			t.Error(err)
-		}
-	})
+	r := delayedHook(t, `{"session_id":"s1","prompt_id":"p1","tool_name":"mcp__jira__search","tool_input":{}}`)
 	got := captureStdout(t, func() {
 		runGate([]string{"--consult-first", "--format", "claude-pre"}, r)
 	})
-	wg.Wait()
 	if !strings.Contains(got, `"permissionDecision":"deny"`) || !strings.Contains(got, "Jira") {
 		t.Fatalf("delayed first check: %q", got)
 	}

@@ -38,7 +38,7 @@ func TestPrivateGuardRejectsUntrustedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"shared", "nonempty", "symlink", "hardlink"} {
-		if err := WithPrivateGuard(filepath.Join(dir, name), func() error {
+		if err := WithPrivateGuard(filepath.Join(dir, name), time.Second, func() error {
 			t.Errorf("locked %s", name)
 			return nil
 		}); err == nil {
@@ -65,7 +65,7 @@ func TestPrivateGuardReplacement(t *testing.T) {
 		t.Fatal("removed guard", current, err)
 	}
 	failed := errors.New("failed update")
-	err = WithPrivateGuard(path, func() error {
+	err = WithPrivateGuard(path, time.Second, func() error {
 		if current, err := currentGuard(old); current || err != nil {
 			t.Error("replaced guard", current, err)
 		}
@@ -79,6 +79,22 @@ func TestPrivateGuardReplacement(t *testing.T) {
 	}
 }
 
+func TestPrivateGuardTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "busy")
+	err := WithPrivateGuard(path, time.Second, func() error {
+		return WithPrivateGuard(path, 30*time.Millisecond, func() error {
+			t.Error("concurrent guard acquired")
+			return nil
+		})
+	})
+	if !errors.Is(err, errGuardTimeout) {
+		t.Fatal("missing timeout", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("guard retained", err)
+	}
+}
+
 func TestPrivateGuardHandoff(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "guards", "chat")
 	var inside atomic.Int32
@@ -86,7 +102,7 @@ func TestPrivateGuardHandoff(t *testing.T) {
 	for range 10 {
 		wg.Go(func() {
 			for range 5 {
-				if err := WithPrivateGuard(path, func() error {
+				if err := WithPrivateGuard(path, time.Second, func() error {
 					if inside.Add(1) != 1 {
 						t.Error("simultaneous guard owners")
 					}

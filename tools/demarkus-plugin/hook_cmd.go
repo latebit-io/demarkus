@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/gate"
@@ -135,8 +136,9 @@ func (h *hook) start(stdin io.Reader) (any, error) {
 }
 
 func (h *hook) protect(stdin io.Reader) (any, error) {
+	deadline := time.Now().Add(writeBudget)
 	if h.Name == "antigravity" && h.event == "gate-pre" {
-		raw, err := hookPayload(stdin, hookInputBudget)
+		raw, err := hookPayload(stdin, time.Until(deadline))
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +171,7 @@ func (h *hook) protect(stdin io.Reader) (any, error) {
 		args = []string{"consent", "--format", h.preFormat()}
 	}
 	var data bytes.Buffer
-	if err := runHelper(args, writeBudget, stdin, &data); err != nil {
+	if err := runHelper(args, time.Until(deadline), stdin, &data); err != nil {
 		return nil, fmt.Errorf("%s failed, call blocked: %w", h.event, err)
 	}
 	reply := bytes.TrimSpace(data.Bytes())

@@ -141,6 +141,32 @@ func TestCursorSessionLifecycle(t *testing.T) {
 	}
 }
 
+func TestCursorWaitsForConcurrentEdit(t *testing.T) {
+	home := registrytest.SetupHome(t)
+	c := cursorEvent{Conversation: "busy", Event: "afterFileEdit"}
+	dir := filepath.Join(home, ".demarkus", "cursor-locks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	guard, err := os.OpenFile(filepath.Join(dir, c.key()), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(guard.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(errors.Join(err, guard.Close()))
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(400*time.Millisecond, func() { released <- guard.Close() })
+	path := filepath.Join(t.TempDir(), "chat")
+	_, err = c.update(path)
+	if releaseErr := <-released; releaseErr != nil || err != nil {
+		t.Fatal(releaseErr, err)
+	}
+	if _, err := os.Stat(filepath.Join(path, cursorChanged)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCursorStopSurvivesGuardCleanupFailure(t *testing.T) {
 	home := registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
 	t.Setenv(config.BrandFileEnv, "")

@@ -45,7 +45,7 @@ func hookStream(t *testing.T, payload string) (reader, writer *os.File) {
 			t.Error(err)
 		}
 	}
-	stop := time.AfterFunc(4*time.Second, closeWriter)
+	stop := time.AfterFunc(22*time.Second, closeWriter)
 	t.Cleanup(func() {
 		if stop.Stop() {
 			closeWriter()
@@ -60,27 +60,55 @@ func hookStream(t *testing.T, payload string) (reader, writer *os.File) {
 	return r, w
 }
 
+func delayedHook(t *testing.T, payload string) *os.File {
+	t.Helper()
+	last := len(payload) - 1
+	r, w := hookStream(t, payload[:last])
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		time.Sleep(hookInputBudget + 200*time.Millisecond)
+		if _, err := w.WriteString(payload[last:]); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(wg.Wait)
+	return r
+}
+
+func TestDelayedGateInput(t *testing.T) {
+	registrytest.SetupHome(t)
+	t.Setenv(config.BrandFileEnv, "")
+	pre := delayedHook(t, `{"tool_name":"mcp__demarkus-memory__mark_publish","tool_input":{"url":"/notes.md","body":"# Notes","metadata":{"tags":"test"}}}`)
+	if out, err := gateResponse("claude-pre", nil, pre, false); err != nil || out != nil {
+		t.Errorf("unexpected denial: %v %v", out, err)
+	}
+	post := delayedHook(t, agyCall(t, "slow-post", "p1", "mark_publish", map[string]any{"url": "/notes.md", "body": "# Notes\n\nplain"}))
+	if out, err := gateResponse("antigravity-post", nil, post, false); err != nil || out != nil {
+		t.Errorf("could not queue warning: %v %v", out, err)
+	}
+	if notes, err := pending.Drain("slow-post"); err != nil || len(notes) != 1 {
+		t.Fatalf("queued warnings: %v %v", notes, err)
+	}
+	h := hook{Host: host.Antigravity, surface: "memory", event: "gate-pre"}
+	input := delayedHook(t, agyCall(t, "slow-read", "r1", "mark_fetch", map[string]any{"url": "/notes.md"}))
+	if out, err := h.handle(input); err != nil || out != nil {
+		t.Errorf("unexpected read denial: %v %v", out, err)
+	}
+}
+
 func TestDelayedInvocationDeliversPendingWarning(t *testing.T) {
 	registrytest.SetupHome(t)
 	t.Setenv(config.BrandFileEnv, "")
 	if err := pending.Push("slow", host.Note{Text: "queued warning"}); err != nil {
 		t.Fatal(err)
 	}
-	r, w := hookStream(t, `{"conversationId":"slow",`)
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		time.Sleep(hookInputBudget + 200*time.Millisecond)
-		if _, err := w.WriteString(`"invocationNum":2}`); err != nil {
-			t.Error(err)
-		}
-	})
+	r := delayedHook(t, `{"conversationId":"slow","invocationNum":2}`)
 	h := hook{Host: host.Antigravity, surface: "memory", event: "recall"}
 	got := captureStdout(t, func() {
 		if err := h.run(r); err != nil {
 			t.Error(err)
 		}
 	})
-	wg.Wait()
 	if !strings.Contains(got, "queued warning") {
 		t.Fatalf("missing warning: %s", got)
 	}
@@ -120,7 +148,17 @@ func TestEmptyHookInput(t *testing.T) {
 	}
 }
 
-func TestLegacyWriteDeadline(t *testing.T) {
+func TestCodexInputWindows(t *testing.T) {
+	for event, seconds := range map[string]time.Duration{
+		"PreToolUse": 16, "PostToolUse": 20, "Stop": 15, "UserPromptSubmit": 10,
+	} {
+		if got := codexInputBudget(event); got != seconds*time.Second {
+			t.Errorf("%s: %s, want %ds", event, got, seconds)
+		}
+	}
+}
+
+func TestIncompleteLegacyWrite(t *testing.T) {
 	for format, want := range map[string]string{
 		"claude-pre":      `"permissionDecision":"deny"`,
 		"cursor":          `"permission":"deny"`,
@@ -130,13 +168,16 @@ func TestLegacyWriteDeadline(t *testing.T) {
 	} {
 		t.Run(format, func(t *testing.T) {
 			t.Parallel()
-			out, err := gateResponse(format, nil, openHookPipe(t, `{"tool_name":"mark_append","tool_input":`), false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			raw, err := json.Marshal(out)
-			if err != nil || !strings.Contains(string(raw), want) {
-				t.Fatalf("%s: %v, want %s", raw, err, want)
+			const partial = `{"tool_name":"mark_append","tool_input":`
+			for _, input := range []io.Reader{strings.NewReader(partial), openHookPipe(t, partial)} {
+				out, err := gateResponse(format, nil, input, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := json.Marshal(out)
+				if err != nil || !strings.Contains(string(raw), want) {
+					t.Fatalf("%s: %v, want %s", raw, err, want)
+				}
 			}
 		})
 	}

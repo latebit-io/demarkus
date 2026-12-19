@@ -104,7 +104,7 @@ func (c *cursorEvent) record(root *os.Root, info os.FileInfo) (out any, err erro
 	if err != nil {
 		return nil, err
 	}
-	err = lockdir.WithPrivateGuard(filepath.Join(home, "cursor-locks", c.key()), func() error {
+	err = lockdir.WithPrivateGuard(filepath.Join(home, "cursor-locks", c.key()), invocationInputBudget, func() error {
 		linked, err := os.Lstat(root.Name())
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

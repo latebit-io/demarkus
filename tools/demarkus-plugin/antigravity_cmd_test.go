@@ -71,7 +71,7 @@ func TestAntigravityGateBlocks(t *testing.T) {
 	})
 	for _, tc := range []struct{ name, stdin, want string }{
 		{"secret denied", secret, `{"decision":"deny","reason":"demarkus append to /p/notes.md carries a secret`},
-		{"bad input is silent", `{`, ""},
+		{"unreadable write denied", `{`, `{"decision":"deny"`},
 		{"other tools pass", `{"conversationId":"c","toolCall":{"id":"x","name":"edit_file","args":{"Path":"/p"}}}`, `{}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

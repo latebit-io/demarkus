@@ -232,11 +232,11 @@ func withGuard(lockDir string, attempts int, fn func() error) error {
 }
 
 // WithPrivateGuard serializes updates using a temporary private file.
-func WithPrivateGuard(path string, fn func() error) error {
+func WithPrivateGuard(path string, budget time.Duration, fn func() error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	for range guardAttempts {
+	for until := time.Now().Add(budget); time.Now().Before(until); {
 		guard, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 		if err != nil {
 			return err
@@ -251,14 +251,14 @@ func WithPrivateGuard(path string, fn func() error) error {
 			return errors.Join(fn(), os.Remove(path))
 		})
 		if !acquired && errors.Is(err, errGuardTimeout) {
-			time.Sleep(guardSleep)
+			time.Sleep(5 * time.Millisecond)
 			continue
 		}
 		if err != nil || acquired {
 			return err
 		}
 	}
-	return errGuardTimeout
+	return fmt.Errorf("%w after %s, retry the update", errGuardTimeout, budget)
 }
 
 func currentGuard(guard *os.File) (bool, error) {

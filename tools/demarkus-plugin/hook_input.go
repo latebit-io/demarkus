@@ -16,8 +16,15 @@ import (
 const (
 	hookInputBudget       = 2 * time.Second
 	invocationInputBudget = 10 * time.Second
-	firstCallInputBudget  = 20 * time.Second
+	toolInputBudget       = 20 * time.Second
 )
+
+func inputBudget(h host.Host) time.Duration {
+	if h.Name == "" {
+		return hookInputBudget
+	}
+	return invocationInputBudget
+}
 
 type hookPipe struct {
 	*os.File
@@ -70,7 +77,11 @@ func readHook(h host.Host, r io.Reader, budget time.Duration) ([]byte, error) {
 }
 
 func decodeHook(h host.Host, r io.Reader, target any) error {
-	raw, err := readHook(h, r, hookInputBudget)
+	return decodeHookWithin(h, r, target, inputBudget(h))
+}
+
+func decodeHookWithin(h host.Host, r io.Reader, target any, budget time.Duration) error {
+	raw, err := readHook(h, r, budget)
 	if err != nil {
 		return err
 	}
