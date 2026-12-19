@@ -31,7 +31,7 @@ func TestApplyLeavesFailedWriteTargetUntouched(t *testing.T) {
 				t.Fatal(err)
 			}
 			var before os.FileInfo
-			Writer = func(target string, _ []byte, _ os.FileMode) error {
+			Writer = func(target string, _ []byte, _ os.FileMode, _ func() error) error {
 				if test.edit != "" {
 					if err := WriteFile(target, []byte(test.edit), 0o600); err != nil {
 						t.Fatal(err)
@@ -82,9 +82,9 @@ func TestRollbackPreservesInterveningEdits(t *testing.T) {
 			failure := errors.New("second write failed")
 			original := Writer
 			t.Cleanup(func() { Writer = original })
-			Writer = func(target string, data []byte, mode os.FileMode) error {
+			Writer = func(target string, data []byte, mode os.FileMode, check func() error) error {
 				if target == path {
-					return WriteFile(target, data, mode)
+					return original(target, data, mode, check)
 				}
 				if err := Write(path, []byte("editor")); err != nil {
 					t.Fatal(err)

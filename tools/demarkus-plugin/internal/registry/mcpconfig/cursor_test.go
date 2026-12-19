@@ -149,19 +149,25 @@ func TestCursorAgentKeepsConcurrentConfigEdit(t *testing.T) {
 	const edited = `{"mcpServers":{"other":{"command":"second"}}}`
 	original := statefile.Writer
 	t.Cleanup(func() { statefile.Writer = original })
-	statefile.Writer = func(target string, data []byte, mode os.FileMode) error {
-		if filepath.Base(target) == "knowledge-urls" {
-			if err := statefile.WriteFile(path, []byte(edited), 0o600); err != nil {
+	statefile.Writer = func(target string, data []byte, mode os.FileMode, check func() error) error {
+		if target != path {
+			return original(target, data, mode, check)
+		}
+		return original(target, data, mode, func() error {
+			if err := statefile.WriteFile(path, []byte(edited), mode); err != nil {
 				t.Fatal(err)
 			}
-		}
-		return statefile.WriteFile(target, data, mode)
+			return check()
+		})
 	}
 	if _, err := CursorKnowledge(cursorBroker(t)); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Errorf("expected a config conflict, got %v", err)
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != edited {
 		t.Errorf("lost editor changes: %s, %v", data, err)
+	}
+	if temps, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".mcp.json.*.tmp")); err != nil || len(temps) != 0 {
+		t.Errorf("staged files after conflict: %v, %v", temps, err)
 	}
 	for _, name := range []string{"knowledge-systems", "knowledge-urls"} {
 		if rows, err := config.Records(name); err != nil || len(rows) != 0 {

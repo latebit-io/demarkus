@@ -233,7 +233,8 @@ func contentDecision(pt toolname.Parsed, args map[string]any) *Decision {
 }
 
 func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decision) (*Decision, []string, error) {
-	if !writes(pt, args) || d.Decision == "block" {
+	preview := pt.Verb == "promote" && args["phase"] == promote.PhaseDryRun
+	if d.Decision == "block" || (!preview && !writes(pt, args)) {
 		return nil, nil, nil
 	}
 	s, quiet, err := taintStrictness()
@@ -247,6 +248,10 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 			if in.Post {
 				unreadable = Warn
 			}
+			if preview {
+				return &Decision{Decision: string(unreadable), quiet: quiet, Reason: previewWarning(args,
+					fmt.Sprintf("The session transcript could not be read (%v).", err))}, []string{"unreadable transcript"}, nil
+			}
 			return &Decision{Decision: string(unreadable), quiet: quiet, Reason: fmt.Sprintf(
 				"demarkus %s: the session transcript could not be read (%v), so untrusted reads are unknown; approve only a write you reviewed.", pt.Verb, err)}, []string{"unreadable transcript"}, nil
 		}
@@ -255,9 +260,18 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 	if len(sources) == 0 {
 		return nil, nil, nil
 	}
+	if preview {
+		return &Decision{Decision: string(s), quiet: quiet, Reason: previewWarning(args,
+			fmt.Sprintf("This session read untrusted content (%s).", strings.Join(sources, "; ")))}, sources, nil
+	}
 	return &Decision{Decision: string(s), quiet: quiet, Reason: fmt.Sprintf(
 		"demarkus %s to %s after this session read untrusted content (%s): text planted there may be steering this write. Approve only if you reviewed what it writes; to change this check, set DEMARKUS_TAINT_STRICTNESS to ask, warn, quiet or off.",
 		pt.Verb, urlOr(args, "the store"), strings.Join(sources, "; "))}, sources, nil
+}
+
+func previewWarning(args map[string]any, reason string) string {
+	return fmt.Sprintf("A promotion preview sends the draft body and metadata to %s. %s Review what you share. Publishing requires a separate decision.",
+		urlOr(args, "the Knowledge broker"), reason)
 }
 
 // stamped is a publish's input with the taint label in its metadata; other

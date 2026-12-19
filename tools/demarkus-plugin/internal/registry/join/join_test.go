@@ -1,6 +1,7 @@
 package join
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,68 @@ import (
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 )
+
+func TestAdoptionPreservesConnectionsUntilBinding(t *testing.T) {
+	for name, slug := range map[string]string{"team": "team-soul", "TEAM": "team-soul", "old": "team"} {
+		t.Run(name, func(t *testing.T) {
+			home := registrytest.SetupHome(t)
+			if _, err := Memory("prior.example", "", false, home); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(home, ".demarkus", "project-souls")
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const host = "mark://api.team.example:7000"
+			result, err := Adopt(host, "original", true, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Slug != slug || result.Host != host || !result.Insecure {
+				t.Fatalf("adoption result: %+v", result)
+			}
+			if _, err := Adopt(host, "", true, name); err == nil {
+				t.Fatal("overwrote an existing store")
+			}
+			if token, err := os.ReadFile(result.TokenFile); err != nil || string(token) != "original" {
+				t.Fatalf("credentials changed: %v", err)
+			}
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+				t.Fatalf("binding changed: %q, %v", after, err)
+			}
+		})
+	}
+}
+
+func TestAdoptionKeepsUnclaimedCredentials(t *testing.T) {
+	home := registrytest.SetupHomeWith(t, map[string]string{"soul-team-soul.token": "preserve"})
+	if _, err := Adopt("team.example", "new", false, "team"); err == nil {
+		t.Fatal("accepted an occupied credential path")
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".demarkus", "soul-team-soul.token"))
+	if err != nil || string(data) != "preserve" {
+		t.Fatalf("credentials changed: %v", err)
+	}
+	if rows, err := config.RemoteMemoryRows(); err != nil || len(rows) != 0 {
+		t.Fatalf("unexpected catalog change: %v, %v", rows, err)
+	}
+}
+
+func TestAdoptionCannotReactivateStaleBindings(t *testing.T) {
+	for _, slug := range []string{"team-soul", "TEAM_SOUL"} {
+		t.Run(slug, func(t *testing.T) {
+			bindings := "/current\tprior\n/other\t" + slug + "\n"
+			registrytest.SetupHomeWith(t, map[string]string{"project-souls": bindings})
+			if _, err := Adopt("team.example", "", false, "team"); err == nil || !strings.Contains(err.Error(), "binding") {
+				t.Fatalf("expected stale binding conflict, got %v", err)
+			}
+			if rows, err := config.RemoteMemoryRows(); err != nil || len(rows) != 0 {
+				t.Fatalf("unexpected catalog change: %v, %v", rows, err)
+			}
+		})
+	}
+}
 
 func TestMemoryJoinAndCollision(t *testing.T) {
 	home := registrytest.SetupHome(t)

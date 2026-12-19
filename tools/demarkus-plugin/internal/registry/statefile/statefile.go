@@ -1,4 +1,3 @@
-// Package statefile manages atomic registry updates and rollback.
 package statefile
 
 import (
@@ -26,9 +25,12 @@ func WithLock(path string, fn func() error) error {
 // Write writes data to path via a temp file + rename (no torn writes).
 func Write(path string, data []byte) error { return WriteFile(path, data, 0o644) }
 
-// WriteFile is Write with an explicit mode. CreateTemp starts at
-// 0600, so secrets are never briefly world-readable before the exact chmod.
+// WriteFile replaces path atomically with the requested permissions.
 func WriteFile(path string, data []byte, perm os.FileMode) error {
+	return writeFile(path, data, perm, nil)
+}
+
+func writeFile(path string, data []byte, perm os.FileMode, check func() error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
@@ -46,9 +48,13 @@ func WriteFile(path string, data []byte, perm os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return errors.Join(err, os.Remove(tmp))
 	}
-	// O_CREATE perm is masked by umask; enforce the exact mode for secrets.
 	if err := os.Chmod(tmp, perm); err != nil {
 		return errors.Join(err, os.Remove(tmp))
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			return errors.Join(err, os.Remove(tmp))
+		}
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return errors.Join(err, os.Remove(tmp))
@@ -89,7 +95,7 @@ type Mutation struct {
 }
 
 // Writer atomically commits each prepared write.
-var Writer = WriteFile
+var Writer = writeFile
 
 // Put prepares an atomic file write.
 func Put(path string, data []byte, mode os.FileMode) (Mutation, error) {
@@ -164,10 +170,7 @@ func (s Snapshot) put(data []byte, mode os.FileMode) Mutation {
 	return Mutation{before: s, after: Snapshot{path: s.path, via: s.via, data: data, mode: mode, exists: true}}
 }
 
-func (s Snapshot) replaceWith(next Snapshot, write func(string, []byte, os.FileMode) error) error {
-	if !s.exists && !next.exists {
-		return nil
-	}
+func (s Snapshot) check() error {
 	if s.via != "" {
 		target, err := resolveTarget(s.via)
 		if err != nil {
@@ -184,8 +187,20 @@ func (s Snapshot) replaceWith(next Snapshot, write func(string, []byte, os.FileM
 	if current.exists != s.exists || current.mode != s.mode || !bytes.Equal(current.data, s.data) {
 		return errors.New("file changed since it was read, retry with the current version")
 	}
+	return nil
+}
+
+type fileWriter func(string, []byte, os.FileMode, func() error) error
+
+func (s Snapshot) replaceWith(next Snapshot, write fileWriter) error {
 	if next.exists {
-		return write(s.path, next.data, next.mode)
+		return write(s.path, next.data, next.mode, s.check)
+	}
+	if !s.exists {
+		return nil
+	}
+	if err := s.check(); err != nil {
+		return err
 	}
 	return os.Remove(s.path)
 }
@@ -206,7 +221,7 @@ func rollbackStateMutations(mutations []Mutation) error {
 	var rollbackErr error
 	for i := len(mutations) - 1; i >= 0; i-- {
 		mutation := &mutations[i]
-		if err := mutation.after.replaceWith(mutation.before, WriteFile); err != nil {
+		if err := mutation.after.replaceWith(mutation.before, writeFile); err != nil {
 			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("rollback %s: %w", mutation.before.path, err))
 		}
 	}

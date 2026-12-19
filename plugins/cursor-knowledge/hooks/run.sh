@@ -42,11 +42,12 @@ bounded() {
   "$@" <&0 &
   pid=$!
   (
-    sleep "$seconds"
+    set +m
+    sleep "$seconds" 2>/dev/null || { signal_group KILL "$pid"; exit 125; }
     trap 'exit 124' TERM
     if ((grace > 0)); then
       terminate_group "$pid"
-      sleep "$grace"
+      sleep "$grace" 2>/dev/null || { signal_group KILL "$pid"; exit 125; }
     fi
     signal_group KILL "$pid"
     exit 124
@@ -56,10 +57,12 @@ bounded() {
   wait "$pid" 2>/dev/null || rc=$?
   signal_group TERM "$timer"
   wait "$timer" 2>/dev/null || timer_rc=$?
+  signal_group KILL "$timer"
   if [[ $timer_rc == 124 ]]; then
     rc=124
   elif [[ $timer_rc != 0 && $timer_rc != 143 ]]; then
     echo "[demarkus] Timer exited $timer_rc" >&2
+    rc=125
   fi
   [[ $rc -le 128 && $timer_rc != 124 ]] || signal_group KILL "$pid"
   trap - HUP INT TERM
@@ -231,16 +234,13 @@ cursor_activity() {
   if [[ -x $helper ]]; then
     "$helper" hook supported </dev/null >/dev/null 2>&1 || rc=$?
     if [[ $rc == 0 ]]; then
-      if verdict=$("$helper" hook cursor memory activity <<<"$payload"); then
-        [[ -z $verdict ]] || printf '%s\n' "$verdict"
-        return 0
-      else
-        rc=$?
-      fi
-    elif [[ $rc == 1 ]]; then
-      rc=0
+      verdict=$("$helper" hook cursor memory activity <<<"$payload") || return $?
+      [[ -z $verdict ]] || printf '%s\n' "$verdict"
+      return
     fi
-    [[ $rc == 0 ]] || echo "[demarkus] Cursor helper failed (exit $rc). Recovering activity." >&2
+    [[ $rc == 1 ]] || return "$rc"
+  elif ! helper_missing; then
+    return 126
   fi
   export DEMARKUS_BRAND_FILE="$PLUGIN_ROOT/context/brand.json"
   legacy_cursor_activity "$payload"

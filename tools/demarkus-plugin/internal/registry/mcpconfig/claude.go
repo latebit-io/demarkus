@@ -16,21 +16,41 @@ import (
 
 	"github.com/latebit-io/demarkus/client/joinurl"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/catalog"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
 )
 
 // ClaudeManual lists or verifies connections without exposing credentials.
 func ClaudeManual(args ...string) (string, error) {
+	if len(args) == 0 {
+		list, err := claudeOutput("")
+		if err != nil {
+			return "", err
+		}
+		return manualConnections(list), nil
+	}
+	if len(args) != 2 || args[0] != "--check" || !statefile.ValidSlug(args[1]) {
+		return "", errors.New("usage: registry detect-manual [--check <name>]")
+	}
+	bin, err := config.BinPath("demarkus-plugin")
+	if err != nil {
+		return "", err
+	}
+	out, err := claudeOutput(args[1])
+	if err != nil {
+		return "", err
+	}
+	return claudeEntry(out, args[1], bin)
+}
+
+func claudeOutput(name string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var cmd *exec.Cmd
-	switch {
-	case len(args) == 0:
+	if name == "" {
 		cmd = exec.CommandContext(ctx, "claude", "mcp", "list")
-	case len(args) == 2 && args[0] == "--check" && statefile.ValidSlug(args[1]):
-		cmd = exec.CommandContext(ctx, "claude", "mcp", "get", "--", args[1]) //nolint:gosec // Validated slug follows the option terminator.
-	default:
-		return "", errors.New("usage: registry detect-manual [--check <name>]")
+	} else {
+		cmd = exec.CommandContext(ctx, "claude", "mcp", "get", "--", name) //nolint:gosec // Validated slug follows the option terminator.
 	}
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
@@ -40,14 +60,39 @@ func ClaudeManual(args ...string) (string, error) {
 		}
 		return "", fmt.Errorf("claude mcp %s failed, manual connections unchecked", cmd.Args[2])
 	}
-	if len(args) == 0 {
-		return manualConnections(string(out)), nil
-	}
-	bin, err := config.BinPath("demarkus-plugin")
+	return string(out), nil
+}
+
+// CheckClaudeAdoption verifies the selected endpoint and destination name.
+func CheckClaudeAdoption(name, address string, insecure, token bool) error {
+	checked, err := ClaudeManual("--check", name)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return claudeEntry(string(out), args[1], bin)
+	fields := strings.Split(checked, "\t")
+	if len(fields) != 7 || fields[0] != "DIRECT" || fields[3] != address ||
+		(fields[4] == "1") != insecure || fields[5] == "1" && !token {
+		return errors.New("manual connection differs from requested host, TLS or authentication, recheck before adopting")
+	}
+	list, err := claudeOutput("")
+	if err != nil {
+		return err
+	}
+	found := false
+	for line := range strings.SplitSeq(list, "\n") {
+		id, _, ok := strings.Cut(line, ": ")
+		if !ok {
+			continue
+		}
+		if config.SameName(id, fields[6]) {
+			return fmt.Errorf("proposed Claude MCP name %q is already in use", fields[6])
+		}
+		found = found || id == name
+	}
+	if !found {
+		return errors.New("manual connection missing from Claude MCP list")
+	}
+	return nil
 }
 
 func claudeEntry(out, name, bin string) (string, error) {
@@ -80,11 +125,18 @@ func claudeEntry(out, name, bin string) (string, error) {
 	if err != nil {
 		return "", invalid
 	}
-	row := manualRow(name, mergeClaudePaths(args), strings.Contains(out, "\n    DEMARKUS_AUTH="))
+	row, authority := manualRow(name, mergeClaudePaths(args), strings.Contains(out, "\n    DEMARKUS_AUTH="))
 	if row == "" {
 		return "", invalid
 	}
-	return "DIRECT\t" + scope + "\t" + row, nil
+	if scope != "user" && config.SameName(name, catalog.DirectSlug(authority, "")) {
+		return "", fmt.Errorf("resolve the %s-scope Claude name conflict before joining", scope)
+	}
+	slug := catalog.DirectSlug(authority, name)
+	if slug == "" {
+		return "", invalid
+	}
+	return "DIRECT\t" + scope + "\t" + row + "\t" + slug, nil
 }
 
 func manualConnections(list string) string {
@@ -98,7 +150,7 @@ func manualConnections(list string) string {
 		if !ok {
 			continue
 		}
-		if row := manualRow(name, args, false); row != "" {
+		if row, _ := manualRow(name, args, false); row != "" {
 			rows = append(rows, row)
 		}
 	}
@@ -155,7 +207,7 @@ func mergeClaudePaths(args []string) []string {
 	return args
 }
 
-func manualRow(name string, args []string, envAuth bool) string {
+func manualRow(name string, args []string, envAuth bool) (row, authority string) {
 	fs := flag.NewFlagSet("demarkus-mcp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	address := fs.String("host", "", "")
@@ -168,11 +220,11 @@ func manualRow(name string, args []string, envAuth bool) string {
 	fs.String("tool-provider", "", "")
 	fs.Bool("no-cache", false, "")
 	if err := fs.Parse(args); err != nil || *version || *dial != "" || !strings.HasPrefix(*address, "mark://") {
-		return ""
+		return "", ""
 	}
 	j, err := joinurl.Parse(*address)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	bit := func(b bool) string {
 		if b {
@@ -180,5 +232,5 @@ func manualRow(name string, args []string, envAuth bool) string {
 		}
 		return "0"
 	}
-	return strings.Join([]string{name, "mark://" + j.Host, bit(*insecure), bit(envAuth || *token != "" || j.Token != "")}, "\t")
+	return strings.Join([]string{name, "mark://" + j.Host, bit(*insecure), bit(envAuth || *token != "" || j.Token != "")}, "\t"), j.Host
 }

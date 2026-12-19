@@ -19,6 +19,12 @@ Each marketplace distributes one plugin directory. Every bundle includes its own
 | Register OpenCode commands and skills | [package.ts](opencode-memory/src/package.ts) |
 | Edit prompts and branded packages | [prompt-source](prompt-source/) |
 
+## Editing MCP configuration
+
+Finish saving changes in your editor before running setup. Demarkus serializes its own updates. It checks the file contents, permissions and symlink target immediately before replacing or deleting a file, including during rollback. On a conflict it leaves that file alone and reports the error. Inspect the current configuration before retrying.
+
+Editors do not share the helper's lock. A save between the final check and the filesystem operation can still be lost. Keep the editor closed during setup if it saves automatically.
+
 ## Verify a change
 
 From the repository root, run the following commands. The first refreshes every bundled copy. Omit `--sync` for a read-only comparison.

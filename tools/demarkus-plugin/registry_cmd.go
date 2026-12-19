@@ -256,7 +256,15 @@ func registryMemoryJoin(args []string) {
 	if err != nil {
 		fail(err.Error())
 	}
-	res, err := join.Memory(opts.host, opts.token, opts.insecure, opts.bind)
+	var res *join.Result
+	if opts.adopt != "" {
+		if err := mcpconfig.CheckClaudeAdoption(opts.adopt, opts.host, opts.insecure, opts.token != ""); err != nil {
+			fail(err.Error())
+		}
+		res, err = join.Adopt(opts.host, opts.token, opts.insecure, opts.adopt)
+	} else {
+		res, err = join.Memory(opts.host, opts.token, opts.insecure, opts.bind)
+	}
 	if err != nil {
 		fail(err.Error())
 	}
@@ -280,6 +288,7 @@ type memoryJoinOptions struct {
 	token    string
 	insecure bool
 	bind     string
+	adopt    string
 }
 
 const maxMemoryJoinTokenInput = 4096
@@ -315,7 +324,10 @@ func parseMemoryJoinArgs(args []string, stdin io.Reader) (memoryJoinOptions, err
 		}
 	}
 	if opts.host == "" {
-		return memoryJoinOptions{}, errors.New("memory-join: usage: registry memory-join <host> [--token T|--token-stdin] [--insecure] [--bind DIR]")
+		return memoryJoinOptions{}, errors.New("memory-join: usage: registry memory-join <host> [--token T|--token-stdin] [--insecure] [--bind DIR|--adopt NAME]")
+	}
+	if opts.adopt != "" && opts.bind != "" {
+		return memoryJoinOptions{}, errors.New("memory-join: verify the adopted server before binding")
 	}
 	if tokenStdin && opts.token != "" {
 		return memoryJoinOptions{}, errors.New("memory-join: --token and --token-stdin are mutually exclusive")
@@ -358,17 +370,23 @@ func parseMemoryJoinFlag(args []string, i *int, opts *memoryJoinOptions, tokenSt
 		} else {
 			opts.insecure = value
 		}
-	case "token", "bind":
+	case "token", "bind", "adopt":
 		value, err := memoryJoinFlagValue(args, i, name, inline, hasInline)
 		if err != nil {
 			return true, err
 		}
-		if name == "token" {
+		switch name {
+		case "token":
 			if value == "" {
 				return true, errors.New("memory-join: token is empty")
 			}
 			opts.token = value
-		} else {
+		case "adopt":
+			if value == "" {
+				return true, errors.New("memory-join: missing manual connection name")
+			}
+			opts.adopt = value
+		case "bind":
 			opts.bind = value
 		}
 	default:

@@ -7,7 +7,7 @@
    if ! stty echo; then printf '\nFailed to restore terminal echo; retrying on exit. Run `stty echo` manually if needed.\n' >&2; exit 1; fi
    trap - EXIT HUP INT TERM; printf '\n' >&2
    [ "$read_status" -eq 0 ] || { unset DEMARKUS_TOKEN; exit "$read_status"; }
-   printf '%s' "$DEMARKUS_TOKEN" | "$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host> --token-stdin{{if ne .Harness "codex"}} --bind <shell-escaped-absolute-project-dir>{{end}}
+   printf '%s' "$DEMARKUS_TOKEN" | "$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host> --token-stdin{{if eq .Harness "claude"}} <join-options>{{else if ne .Harness "codex"}} --bind <shell-escaped-absolute-project-dir>{{end}}
    join_status=$?; unset DEMARKUS_TOKEN; exit "$join_status"
    )
    ```

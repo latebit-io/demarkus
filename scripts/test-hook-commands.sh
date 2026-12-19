@@ -70,18 +70,28 @@ expect_cursor_activity() {
   [[ ! -e "$dir/journal-write" ]] || fail "edit retained a stale journal without helper"
   run activity "$end"
   [[ ! -e "$dir" ]] || fail "activity retained without helper"
-  printf '#!/bin/bash\nif [[ $1 == hook && $2 == supported ]]; then echo "${3-}"; exit 0; fi\ncat >/dev/null\nexit 7\n' >"$bin"
+  cat >"$bin" <<'REFUSE'
+#!/bin/bash
+if [[ $1 == hook && $2 == supported ]]; then exit 0; fi
+if jq -e '.hook_event_name == "sessionEnd"' >/dev/null; then
+  dir="$TMPDIR/demarkus-memory-cursor-check-1"
+  mkdir -m 700 "$dir" && touch "$dir/changed" || exit 9
+fi
+exit 7
+REFUSE
   chmod +x "$bin"
   run activity "$edit" 2>"$tmp/err"
-  [[ -s $tmp/err && -e $dir/changed ]] || fail "lost edit after helper crash"
-  mv "$bin.paused" "$bin"
-  run activity "$stop" | jq -e '.followup_message | contains("project-only.txt")' >/dev/null || fail "no reminder after crash"
-  mv "$bin" "$bin.paused"
+  [[ -s $tmp/err && ! -e $dir ]] || fail "replayed failed edit"
+  run activity "$end" 2>"$tmp/err"
+  [[ -s $tmp/err && -f $dir/changed ]] || fail "replayed cleanup on replacement state"
   printf '#!/bin/bash\nexit 7\n' >"$bin"
   chmod +x "$bin"
   run activity "$end" 2>"$tmp/err"
-  [[ -s $tmp/err && ! -e $dir ]] || fail "activity retained after helper crash"
+  [[ -s $tmp/err && -f $dir/changed ]] || fail "replayed cleanup after failed probe"
   mv "$bin.paused" "$bin"
+  run activity "$stop" | jq -e '.followup_message | contains("project-only.txt")' >/dev/null || fail "lost replacement reminder"
+  run activity "$end"
+  [[ ! -e $dir ]] || fail "cleanup after recovery failed"
   mkdir "$dir"
   echo intact >"$HOME/other"
   ln -s "$HOME/other" "$dir/changed"

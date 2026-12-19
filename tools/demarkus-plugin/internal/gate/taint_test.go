@@ -116,7 +116,7 @@ func TestTaintGate(t *testing.T) {
 	}
 }
 
-func TestTaintChecksOnlyWritePhases(t *testing.T) {
+func TestTaintChecksWritesAndDraftSubmissions(t *testing.T) {
 	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n", "knowledge-systems": "knowledge\n"})
 	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
 	gone := filepath.Join(t.TempDir(), "missing.jsonl")
@@ -131,7 +131,7 @@ func TestTaintChecksOnlyWritePhases(t *testing.T) {
 		{"demarkus-memory__mark_promote", map[string]any{"phase": "stamp"}, "ask"},
 		{"demarkus-memory__mark_promote", map[string]any{"phase": "refresh"}, "allow"},
 		{"demarkus-memory__mark_promote", map[string]any{"phase": "refresh", "packet": "p"}, "ask"},
-		{"knowledge__mark_promote", map[string]any{"phase": "dry_run"}, "allow"},
+		{"knowledge__mark_promote", map[string]any{"phase": "dry_run", "body": "draft"}, "ask"},
 		{"knowledge__mark_promote", map[string]any{"phase": "apply"}, "ask"},
 		{"knowledge__mark_promote", map[string]any{}, "ask"},
 	} {
@@ -145,6 +145,25 @@ func TestTaintChecksOnlyWritePhases(t *testing.T) {
 				t.Errorf("%s %v: got %q (%s), want %s without rewrite", tc.tool, tc.args, d.Decision, d.Reason, tc.want)
 			}
 		}
+	}
+}
+
+func TestPromotionApprovalSeparatesPreviewAndPublication(t *testing.T) {
+	setupHome(t, map[string]string{"knowledge-systems": "knowledge\n"})
+	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
+	in := Input{
+		ToolName:       "mcp__knowledge__mark_promote",
+		ToolInput:      map[string]any{"url": "mark://team/doc.md", "phase": "dry_run", "body": "draft text"},
+		TranscriptPath: transcriptWith(t, "WebFetch", map[string]any{"url": "https://example.org"}),
+	}
+	preview := mustEval(t, &in)
+	if preview.Decision != "ask" || !strings.Contains(preview.Reason, "preview") || strings.Contains(preview.Reason, "draft text") {
+		t.Fatalf("preview: %+v", preview)
+	}
+	in.ToolInput["phase"] = "apply"
+	apply := mustEval(t, &in)
+	if apply.Decision != "ask" || strings.Contains(apply.Reason, "preview") {
+		t.Fatalf("publish: %+v", apply)
 	}
 }
 

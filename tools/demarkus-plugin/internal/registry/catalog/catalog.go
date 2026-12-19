@@ -181,8 +181,17 @@ func BindProject(resolve func() (BindTarget, error), slug string) (BindTarget, e
 
 var genericLabels = map[string]bool{"mcp": true, "broker": true, "api": true, "gateway": true, "gw": true, "www": true}
 
-// DeriveSlug lowercases HOST and returns the first non-generic DNS label, or the
-// leftmost label if all are generic; then sanitizes to [a-z0-9-].
+// DirectSlug keeps an adopted server's original name available.
+func DirectSlug(authority, oldName string) string {
+	host, _, _ := strings.Cut(authority, ":")
+	slug := DeriveSlug(host)
+	if slug != "" && config.SameName(slug, oldName) {
+		return slug + "-soul"
+	}
+	return slug
+}
+
+// DeriveSlug names a store from its hostname.
 func DeriveSlug(host string) string {
 	host = strings.ToLower(host)
 	labels := strings.Split(host, ".")

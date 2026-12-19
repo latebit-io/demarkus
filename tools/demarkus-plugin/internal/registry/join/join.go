@@ -30,18 +30,30 @@ type Result struct {
 	McpURL string
 }
 
-// Memory registers a remote memory: slug from host, token to a 0600 file,
-// catalog row (slug collisions to another host rejected), optional binding.
-// rawHost may be a join URL (mark://host#token=...) whose fragment supplies the token.
+// Memory joins a remote store with optional project binding.
 func Memory(rawHost, token string, insecure bool, bindDir string) (*Result, error) {
 	h := strings.TrimSpace(rawHost)
 	if config.IsBrokerHost(h) {
 		return memoryJoinBroker(h, token, insecure, bindDir)
 	}
-	// Every host form goes through joinurl.Parse so malformed input (paths,
-	// userinfo, query, IPv6 literals) is rejected instead of half-parsed
-	// into a broken catalog row.
-	j, err := joinurl.Parse(h)
+	return joinTarget{bindDir: bindDir}.direct(h, token, insecure)
+}
+
+// Adopt stages a separate store without changing project bindings.
+func Adopt(rawHost, token string, insecure bool, oldName string) (*Result, error) {
+	if !statefile.ValidSlug(oldName) {
+		return nil, fmt.Errorf("invalid manual connection name")
+	}
+	return joinTarget{oldName: oldName}.direct(rawHost, token, insecure)
+}
+
+type joinTarget struct {
+	bindDir string
+	oldName string
+}
+
+func (target joinTarget) direct(rawHost, token string, insecure bool) (*Result, error) {
+	j, err := joinurl.Parse(rawHost)
 	if err != nil {
 		return nil, err
 	}
@@ -51,13 +63,11 @@ func Memory(rawHost, token string, insecure bool, bindDir string) (*Result, erro
 		}
 		token = j.Token
 	}
-	h = j.Host
-	hostOnly, _, _ := strings.Cut(h, ":")
-	slug := catalog.DeriveSlug(hostOnly)
+	slug := catalog.DirectSlug(j.Host, target.oldName)
 	if slug == "" {
-		return nil, fmt.Errorf("could not derive a slug from host '%s'", rawHost)
+		return nil, fmt.Errorf("could not derive a slug from host '%s'", j.Host)
 	}
-	plan, err := planJoin(config.MemoryRow{Slug: slug, Host: "mark://" + h, Insecure: insecure}, token, bindDir)
+	plan, err := planJoin(config.MemoryRow{Slug: slug, Host: "mark://" + j.Host, Insecure: insecure}, token, target)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +91,7 @@ func memoryJoinBroker(rawURL, token string, insecure bool, bindDir string) (*Res
 	if err != nil {
 		return nil, err
 	}
-	plan, err := planJoin(config.MemoryRow{Slug: validated.Slug, Host: validated.URL}, "", bindDir)
+	plan, err := planJoin(config.MemoryRow{Slug: validated.Slug, Host: validated.URL}, "", joinTarget{bindDir: bindDir})
 	if err != nil {
 		return nil, err
 	}
@@ -96,22 +106,21 @@ func memoryJoinBroker(rawURL, token string, insecure bool, bindDir string) (*Res
 // project binding, and the state files it locks.
 type joinPlan struct {
 	row              config.MemoryRow
+	adopting         bool
 	token            string // raw token to store; "" for a tokenless join
 	managedTokenFile string
 	bindDir          string // "" when no binding is requested
 	memoriesPath     string
-	bindingsPath     string // "" when no binding is requested
+	bindingsPath     string
 }
 
-// planJoin resolves the state files a join touches; shared by the QUIC and
-// broker paths. The reserved local slug is rejected at commit, under the lock.
-func planJoin(row config.MemoryRow, token, bindDir string) (*joinPlan, error) {
-	plan := &joinPlan{row: row, token: token, bindDir: bindDir}
+func planJoin(row config.MemoryRow, token string, target joinTarget) (*joinPlan, error) {
+	plan := &joinPlan{row: row, token: token, bindDir: target.bindDir, adopting: target.oldName != ""}
 	var err error
 	if plan.memoriesPath, err = config.StatePath("souls"); err != nil {
 		return nil, err
 	}
-	if bindDir != "" {
+	if plan.bindDir != "" || plan.adopting {
 		if plan.bindingsPath, err = config.StatePath("project-souls"); err != nil {
 			return nil, err
 		}
@@ -157,6 +166,11 @@ func (p *joinPlan) commit() error {
 func (p *joinPlan) mutations() ([]statefile.Mutation, string, error) {
 	if err := catalog.RejectLocalName(p.row.Slug); err != nil {
 		return nil, "", err
+	}
+	if p.adopting {
+		if err := p.requireUnusedTarget(); err != nil {
+			return nil, "", err
+		}
 	}
 	systems, err := config.ListKnowledgeSystems()
 	if err != nil {
@@ -228,6 +242,33 @@ func (p *joinPlan) mutations() ([]statefile.Mutation, string, error) {
 		mutations = append(mutations, binding)
 	}
 	return mutations, replacedExternal, nil
+}
+
+func (p *joinPlan) requireUnusedTarget() error {
+	bindings, err := config.ProjectBindings()
+	if err != nil {
+		return err
+	}
+	for _, binding := range bindings {
+		if config.SameName(binding.Store, p.row.Slug) {
+			return fmt.Errorf("resolve the existing project binding to %q before adopting", binding.Store)
+		}
+	}
+	rows, err := config.RemoteMemoryRows()
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if config.SameName(row.Slug, p.row.Slug) {
+			return fmt.Errorf("store %q already exists, verify the existing join before continuing", row.Slug)
+		}
+	}
+	if _, err := os.Lstat(p.managedTokenFile); err == nil {
+		return fmt.Errorf("credentials already exist for %q, resolve the conflict before adopting", p.row.Slug)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func (p *joinPlan) replacedExternalToken(existing config.MemoryRow, exists bool) (string, error) {
