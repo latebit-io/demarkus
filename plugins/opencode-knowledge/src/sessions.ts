@@ -55,7 +55,7 @@ export class Session {
 
 export class Sessions {
   private readonly active = new Map<string, Session>();
-  private readonly shared: GuidanceCache = { attempts: 0 };
+  private shared: GuidanceCache = { attempts: 0 };
   private readonly adapters: Set<string>;
   private readonly release: () => void;
   private readonly surface: Surface;
@@ -104,8 +104,9 @@ export class Sessions {
   }
 
   retryGuidance(): void {
-    this.shared.attempts = 0;
-    if (this.surface === "memory") {
+    if (this.surface === "knowledge") {
+      this.shared = { attempts: 0 };
+    } else {
       for (const session of this.active.values()) session.cache = { attempts: 0 };
     }
   }

@@ -48,7 +48,7 @@ func cursorServer(name string, entry map[string]any, brokerURL string) error {
 		if err != nil {
 			return err
 		}
-		entries := servers(m)
+		entries := m.servers()
 		for id, current := range entries {
 			if config.SameName(id, name) && (id != name || !reflect.DeepEqual(current, entry)) {
 				return fmt.Errorf("MCP server %q already configured differently in %s", id, path)
@@ -57,7 +57,7 @@ func cursorServer(name string, entry map[string]any, brokerURL string) error {
 		var changes []statefile.Mutation
 		if _, ok := entries[name]; !ok {
 			entries[name] = entry
-			change, err := mcpMutation(path, m)
+			change, err := m.mutation()
 			if err != nil {
 				return err
 			}

@@ -6,23 +6,25 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 
-	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
-
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
 )
 
-func loadMcp(path string) (map[string]any, error) {
-	b, err := os.ReadFile(path)
+type mcpFile struct {
+	source statefile.Snapshot
+	data   map[string]any
+}
+
+func loadMcp(path string) (*mcpFile, error) {
+	source, err := statefile.ReadTarget(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]any{"mcpServers": map[string]any{}}, nil
-		}
 		return nil, err
+	}
+	b := source.Data()
+	if b == nil {
+		return &mcpFile{source, map[string]any{"mcpServers": map[string]any{}}}, nil
 	}
 	var obj any
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -43,40 +45,26 @@ func loadMcp(path string) (map[string]any, error) {
 	} else {
 		m["mcpServers"] = map[string]any{}
 	}
-	return m, nil
+	return &mcpFile{source, m}, nil
 }
 
-func saveMcp(path string, m map[string]any) error {
-	change, err := mcpMutation(path, m)
+func (m *mcpFile) save() error {
+	change, err := m.mutation()
 	if err != nil {
 		return err
 	}
 	return statefile.Apply([]statefile.Mutation{change})
 }
 
-func mcpMutation(path string, m map[string]any) (statefile.Mutation, error) {
-	out, err := json.MarshalIndent(m, "", "  ")
+func (m *mcpFile) mutation() (statefile.Mutation, error) {
+	out, err := json.MarshalIndent(m.data, "", "  ")
 	if err != nil {
 		return statefile.Mutation{}, err
 	}
-	target, perm := path, os.FileMode(0o644)
-	if _, err := os.Lstat(path); err == nil {
-		target, err = filepath.EvalSymlinks(path)
-		if err != nil {
-			return statefile.Mutation{}, fmt.Errorf("resolve %s: %w", path, err)
-		}
-		info, err := os.Stat(target)
-		if err != nil {
-			return statefile.Mutation{}, fmt.Errorf("stat %s: %w", target, err)
-		}
-		perm = info.Mode().Perm()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return statefile.Mutation{}, fmt.Errorf("stat %s: %w", path, err)
-	}
-	return statefile.Put(target, append(out, '\n'), perm)
+	return m.source.Replace(append(out, '\n'), 0o644), nil
 }
 
-func servers(m map[string]any) map[string]any { return m["mcpServers"].(map[string]any) }
+func (m *mcpFile) servers() map[string]any { return m.data["mcpServers"].(map[string]any) }
 
 // Add registers a stdio MCP server (a command + optional args) in h's config.
 func Add(h host.Host, name, command string, args []string) error {
@@ -93,8 +81,8 @@ func Add(h host.Host, name, command string, args []string) error {
 		if len(args) > 0 {
 			entry["args"] = args
 		}
-		servers(m)[name] = entry
-		return saveMcp(path, m)
+		m.servers()[name] = entry
+		return m.save()
 	})
 }
 
@@ -109,8 +97,8 @@ func AddHTTP(h host.Host, name, url string) error {
 		if err != nil {
 			return err
 		}
-		servers(m)[name] = h.HTTPEntry(url)
-		return saveMcp(path, m)
+		m.servers()[name] = h.HTTPEntry(url)
+		return m.save()
 	})
 }
 
@@ -126,11 +114,11 @@ func Remove(h host.Host, name string) (bool, error) {
 		if err != nil {
 			return err
 		}
-		s := servers(m)
+		s := m.servers()
 		if _, ok := s[name]; ok {
 			delete(s, name)
 			existed = true
-			return saveMcp(path, m)
+			return m.save()
 		}
 		return nil
 	})
@@ -148,7 +136,7 @@ func List(h host.Host) ([]string, error) {
 		return nil, err
 	}
 	var names []string
-	for k := range servers(m) {
+	for k := range m.servers() {
 		names = append(names, k)
 	}
 	sort.Strings(names)

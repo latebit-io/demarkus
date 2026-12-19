@@ -123,10 +123,10 @@ export async function callGate(tool: string, input: Fields, cwd: string, taint: 
     result = await runBin(["gate", "--strict"], payload, bin);
   } catch (error) {
     if (!(error instanceof LegacyGate)) throw error;
-    result = await runBin(["gate"], payload, bin);
-    if (writeVerb(tool) === "publish" && taint.length && result?.decision === "ask" && !result.stamp) {
+    if (writeVerb(tool) === "publish" && taint.length) {
       return { decision: "block", reason: "Update demarkus-plugin to preserve source-trust labels on approved writes." };
     }
+    result = await runBin(["gate"], payload, bin);
   }
   if (validDecision(result)) return result;
   return { decision: "block", reason: `Demarkus gate failed. Write blocked. Retry or reinstall ${bin}.` };

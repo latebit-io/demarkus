@@ -14,6 +14,7 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/knowledge"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
 )
 
 func cursorHelper(t *testing.T) (bin, path string) {
@@ -84,8 +85,8 @@ func TestCursorAgentSetup(t *testing.T) {
 			config.LocalMemoryID: map[string]any{"command": bin, "args": []any{"launch"}},
 			name:                 host.Cursor.HTTPEntry(url + "/mcp"),
 		}
-		if !reflect.DeepEqual(servers(m), want) {
-			t.Fatalf("Cursor entries = %v, want %v", servers(m), want)
+		if !reflect.DeepEqual(m.servers(), want) {
+			t.Fatalf("Cursor entries = %v, want %v", m.servers(), want)
 		}
 	}
 }
@@ -137,6 +138,35 @@ func TestCursorAgentRollsBackFailedBrokerSetup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCursorAgentKeepsConcurrentConfigEdit(t *testing.T) {
+	_, path := cursorHelper(t)
+	if err := Add(host.Cursor, "original", "first", nil); err != nil {
+		t.Fatal(err)
+	}
+	const edited = `{"mcpServers":{"other":{"command":"second"}}}`
+	original := statefile.Writer
+	t.Cleanup(func() { statefile.Writer = original })
+	statefile.Writer = func(target string, data []byte, mode os.FileMode) error {
+		if filepath.Base(target) == "knowledge-urls" {
+			if err := statefile.WriteFile(path, []byte(edited), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return statefile.WriteFile(target, data, mode)
+	}
+	if _, err := CursorKnowledge(cursorBroker(t)); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Errorf("expected a config conflict, got %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != edited {
+		t.Errorf("lost editor changes: %s, %v", data, err)
+	}
+	for _, name := range []string{"knowledge-systems", "knowledge-urls"} {
+		if rows, err := config.Records(name); err != nil || len(rows) != 0 {
+			t.Errorf("%s after conflict: %v, %v", name, rows, err)
+		}
 	}
 }
 

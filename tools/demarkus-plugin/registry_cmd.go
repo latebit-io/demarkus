@@ -89,8 +89,6 @@ func fail(msg string) {
 	os.Exit(1)
 }
 
-// cmdRegistry dispatches the registry mutations that replaced the per-plugin
-// bash and the mcp-config.mjs JS; the switch below is the subcommand list.
 func cmdRegistry(args []string) {
 	if len(args) == 0 {
 		fail("registry: missing subcommand (mcp|memory-join|memory-default|knowledge-join|knowledge-register|knowledge-list|knowledge-unregister|policy-mirror|promote-target|detect-promote|detect-manual|project)")
@@ -111,7 +109,7 @@ func cmdRegistry(args []string) {
 	case "promote-target":
 		registryPromoteTarget(args[1:])
 	case "detect-manual":
-		result, err := mcpconfig.ClaudeManual()
+		result, err := mcpconfig.ClaudeManual(args[1:]...)
 		if err != nil {
 			fail(err.Error())
 		}

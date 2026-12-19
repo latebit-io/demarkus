@@ -47,9 +47,17 @@ Hosted soul: skip the QUIC join and MCP-registration steps below, but still appl
    ```
 
    - `NONE`: join the requested host.
-   - `MANUAL` with rows: offer adoption by name and host. Show only insecure and token-present flags. Declined: join the requested host. Selected: use that host in step 2, confirm `--insecure`, follow Secret Boundary. After step 3 verify the new connection with `mark_fetch`. Failure: report it, keep the old entry and stop. Success with distinct names: offer `claude mcp remove <shell-escaped-old-name>` only after confirmation. Report removal failure.
+   - `MANUAL` rows list name, host, insecure and inline-token flags. Offer adoption. Declined, join only the requested host.
    - `FAIL: registry: unknown subcommand 'detect-manual'`: report that the installed helper cannot check manual connections. Adoption requested: stop and advise updating the helper. Otherwise join only the user's explicit host and preserve existing entries.
    - Other failure or unexpected output: report it and stop.
+
+   For adoption, check the selected name. Use this check for every entry verification:
+
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry detect-manual --check <shell-escaped-name>
+   ```
+
+   Require `DIRECT <scope> <name> <host> <insecure> <token-present>` matching the selection. The last flag also detects configured `DEMARKUS_AUTH`. Keep the checked row. Confirm authentication even for zero, confirm `--insecure`, use the checked host in step 2. On failure, pending project approval or unexpected output, report and stop. A list instead of a check requires a helper update.
 
 2. Validate, store credentials, add the soul catalog row, bind the absolute current project directory (a git worktree: its main checkout):
 
@@ -79,11 +87,32 @@ Hosted soul: skip the QUIC join and MCP-registration steps below, but still appl
 
 3. Register the MCP server without putting the token in config.
 
+   For adoption, first match step 2's host, insecure flag and token file (`-` for public) to the agreed connection. On mismatch report actual changes and stop. Until verified, report any failure as a partial join with error, soul joined and project bound to selected host, registration state, old entry status and retry.
+
+   Before either removal require explicit confirmation and repeat step 1's check. Require the identical `DIRECT` row or stop without removing anything.
+
+   Only for adoption with old name equal to `<slug>`:
+
+   - `local` or `project` scope shadows user scope. Keep the entry and stop for the user to resolve the conflict.
+   - `user` scope requires replacement. Warn the old connection will be removed first. After confirmation and recheck run `claude mcp remove --scope user -- '<slug>'`. On refusal or failure stop without adding. If removal succeeds but add fails, report old entry removed and new one unregistered.
+
    ```bash
-    claude mcp add '<slug>' --scope user -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
+   claude mcp add '<slug>' --scope user -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
    ```
 
    Registration failure (non-zero exit): the catalog row and binding are already committed, so surface the exact error, report the join as partial (soul joined and bound, MCP server not registered), give the command as the retry, and do not confirm.
+
+   **Adoption only.** Report verification pending. Ask the user to restart Claude and resume this conversation at verification with the checked row and slug. Stop until restart.
+
+   **Verification after restart.** Skip steps 1–3. Require all three:
+
+   - Step 1's check on `<slug>` returns `MANAGED user` (exact launcher and arguments).
+   - `"$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --list --bind "${CLAUDE_PROJECT_DIR}"` shows `<slug> remote <host> <insecure> *` matching step 2.
+   - `mark_fetch` through `<slug>` with `url: /`, `force: true` returns `ok`.
+
+   Missing tools, mismatch or failure: report partial join as above, flag any changed binding, retain any old entry, give the failed check and `mark_fetch` retry, stop.
+
+   Only after success with distinct names, offer cleanup. If declined keep the old entry. After confirmation and recheck run `claude mcp remove --scope <scope> -- <shell-escaped-old-name>` using the checked scope. On failure report verified join and incomplete cleanup, give retry, stop.
 
 4. Confirm slug, host, project binding, and whether a token file is used. State: the token is injected by `demarkus-plugin mcp-serve`, not stored in MCP config.
 

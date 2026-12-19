@@ -1,9 +1,8 @@
-// Package statefile is the transactional engine under every ~/.demarkus and
-// MCP config mutation: an mkdir lock, atomic writes, and a prepare-then-apply
-// mutation set that rolls every file back when one write fails.
+// Package statefile manages atomic registry updates and rollback.
 package statefile
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -75,72 +74,128 @@ func ValidateField(name, value string) error {
 	return nil
 }
 
-type fileSnapshot struct {
+// Snapshot records file contents and permissions before a mutation.
+type Snapshot struct {
 	path   string
+	via    string
 	data   []byte
 	mode   os.FileMode
 	exists bool
 }
 
-// Mutation is one prepared file write or delete with the snapshot its rollback restores.
+// Mutation describes a conditional write or deletion.
 type Mutation struct {
-	before fileSnapshot
-	data   []byte
-	mode   os.FileMode
-	delete bool
+	before, after Snapshot
 }
 
-// Writer performs Apply's writes; tests inject failures through it.
+// Writer atomically commits each prepared write.
 var Writer = WriteFile
 
-// Put prepares a write of data to path with mode.
+// Put prepares an atomic file write.
 func Put(path string, data []byte, mode os.FileMode) (Mutation, error) {
-	snapshot, err := snapshotFile(path)
+	before, err := snapshotFile(path)
 	if err != nil {
 		return Mutation{}, err
 	}
-	return Mutation{before: snapshot, data: data, mode: mode}, nil
+	return before.put(data, mode), nil
 }
 
-// Delete prepares the removal of path; an absent file is a no-op.
+// Delete prepares removal of an existing file.
 func Delete(path string) (Mutation, error) {
-	snapshot, err := snapshotFile(path)
+	before, err := snapshotFile(path)
 	if err != nil {
 		return Mutation{}, err
 	}
-	return Mutation{before: snapshot, delete: true}, nil
+	return Mutation{before: before, after: Snapshot{path: path}}, nil
 }
 
-func snapshotFile(path string) (fileSnapshot, error) {
+func resolveTarget(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return path, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return path, nil
+	}
+	return filepath.EvalSymlinks(path)
+}
+
+// ReadTarget snapshots a file through its configured path.
+func ReadTarget(path string) (Snapshot, error) {
+	target, err := resolveTarget(path)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("resolve %s: %w", path, err)
+	}
+	snapshot, err := snapshotFile(target)
+	snapshot.via = path
+	return snapshot, err
+}
+
+func snapshotFile(path string) (Snapshot, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return fileSnapshot{path: path}, nil
+		return Snapshot{path: path}, nil
 	}
 	if err != nil {
-		return fileSnapshot{}, fmt.Errorf("snapshot %s: %w", path, err)
+		return Snapshot{}, fmt.Errorf("snapshot %s: %w", path, err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return fileSnapshot{}, fmt.Errorf("stat snapshot %s: %w", path, err)
+		return Snapshot{}, fmt.Errorf("stat snapshot %s: %w", path, err)
 	}
-	return fileSnapshot{path: path, data: data, mode: info.Mode().Perm(), exists: true}, nil
+	return Snapshot{path: path, data: data, mode: info.Mode().Perm(), exists: true}, nil
 }
 
-// Apply performs the mutations in order and rolls every one back on the first failure.
+// Data returns nil for an absent file.
+func (s Snapshot) Data() []byte { return bytes.Clone(s.data) }
+
+// Replace prepares a write preserving existing permissions.
+func (s Snapshot) Replace(data []byte, defaultMode os.FileMode) Mutation {
+	if s.exists {
+		return s.put(data, s.mode)
+	}
+	return s.put(data, defaultMode)
+}
+
+func (s Snapshot) put(data []byte, mode os.FileMode) Mutation {
+	return Mutation{before: s, after: Snapshot{path: s.path, via: s.via, data: data, mode: mode, exists: true}}
+}
+
+func (s Snapshot) replaceWith(next Snapshot, write func(string, []byte, os.FileMode) error) error {
+	if !s.exists && !next.exists {
+		return nil
+	}
+	if s.via != "" {
+		target, err := resolveTarget(s.via)
+		if err != nil {
+			return err
+		}
+		if target != s.path {
+			return fmt.Errorf("target of %s changed, retry with the current configuration", s.via)
+		}
+	}
+	current, err := snapshotFile(s.path)
+	if err != nil {
+		return err
+	}
+	if current.exists != s.exists || current.mode != s.mode || !bytes.Equal(current.data, s.data) {
+		return errors.New("file changed since it was read, retry with the current version")
+	}
+	if next.exists {
+		return write(s.path, next.data, next.mode)
+	}
+	return os.Remove(s.path)
+}
+
+// Apply rolls back only committed mutations on failure.
 func Apply(mutations []Mutation) error {
 	for i := range mutations {
 		mutation := &mutations[i]
-		var err error
-		if mutation.delete {
-			err = os.Remove(mutation.before.path)
-			if errors.Is(err, os.ErrNotExist) {
-				err = nil
-			}
-		} else {
-			err = Writer(mutation.before.path, mutation.data, mutation.mode)
-		}
-		if err != nil {
-			rollbackErr := rollbackStateMutations(mutations[:i+1])
+		if err := mutation.before.replaceWith(mutation.after, Writer); err != nil {
+			rollbackErr := rollbackStateMutations(mutations[:i])
 			return errors.Join(fmt.Errorf("mutate %s: %w", mutation.before.path, err), rollbackErr)
 		}
 	}
@@ -150,18 +205,9 @@ func Apply(mutations []Mutation) error {
 func rollbackStateMutations(mutations []Mutation) error {
 	var rollbackErr error
 	for i := len(mutations) - 1; i >= 0; i-- {
-		snapshot := &mutations[i].before
-		var err error
-		if snapshot.exists {
-			err = WriteFile(snapshot.path, snapshot.data, snapshot.mode)
-		} else {
-			err = os.Remove(snapshot.path)
-			if errors.Is(err, os.ErrNotExist) {
-				err = nil
-			}
-		}
-		if err != nil {
-			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("rollback %s: %w", snapshot.path, err))
+		mutation := &mutations[i]
+		if err := mutation.after.replaceWith(mutation.before, WriteFile); err != nil {
+			rollbackErr = errors.Join(rollbackErr, fmt.Errorf("rollback %s: %w", mutation.before.path, err))
 		}
 	}
 	return rollbackErr

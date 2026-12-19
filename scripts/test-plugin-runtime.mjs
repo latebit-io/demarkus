@@ -130,13 +130,20 @@ ${result}
   const unsupported = "flag provided but not defined: -strict";
   const allow = `echo '{"decision":"allow"}'`;
   const check = () => callGate(tool, { body: "x".repeat(150000) }, home, [], bin);
-  install(unsupported, allow);
+  const retried = join(home, "legacy-retry");
+  install(unsupported, `echo retried >> "$HOME/legacy-retry"; ${allow}`);
+  for (const surface of ["memory", "knowledge"]) {
+    const { tool, input } = publish(surface);
+    const guarded = await callGate(tool, input, home, ["unverified tool activity"], bin);
+    assert.equal(guarded.decision, "block");
+    assert.match(guarded.reason, /source-trust/);
+  }
+  assert.throws(() => readFileSync(retried), { code: "ENOENT" });
+  assert.equal((await callGate("org_mark_publish", {}, home, [], bin)).decision, "allow");
   assert.equal((await check()).decision, "allow");
+  assert.equal(readFileSync(retried, "utf8"), "retried\nretried\n");
   install(unsupported, `echo '{"decision":"ask","reason":"review"}'`);
   assert.equal((await check()).decision, "ask");
-  const guarded = await callGate("demarkus-memory_mark_publish", {}, home, ["unverified tool activity"], bin);
-  assert.equal(guarded.decision, "block");
-  assert.match(guarded.reason, /source-trust/);
   install(unsupported, `echo "gate: unreadable registry" >&2; ${allow}`);
   assert.equal((await check()).decision, "block");
   install("could not check this write", allow);
@@ -168,26 +175,26 @@ test("OpenCode recovers guidance on the same prompt after delayed setup", async 
   }
 });
 
-test("OpenCode discards pre-setup guidance even if it finishes late", async (t) => {
+for (const surface of ["memory", "knowledge"]) test(`OpenCode ${surface} discards pre-setup guidance even if it finishes late`, async (t) => {
   t.mock.method(console, "error", () => {});
   for (const order of ["early", "late", "concurrent"]) {
     const setup = Promise.withResolvers();
     const first = Promise.withResolvers();
     let ready = false;
-    const host = await openCode("memory", {
+    const host = await openCode(surface, {
       start: () => setup.promise,
       guidance: () => ready ? Promise.resolve({ context: "Ready" }) : first.promise,
       nudge: async () => "",
     });
     t.after(host.stop);
     const loading = host.context();
-    const previous = { context: "Unavailable" };
+    const previous = { context: surface === "knowledge" ? "No system joined" : "Unavailable" };
     if (order === "early") {
       first.resolve(previous);
-      assert.deepEqual(await loading, [{ type: "text", text: "Unavailable" }]);
+      assert.deepEqual(await loading, [{ type: "text", text: previous.context }]);
     }
     ready = true;
-    setup.resolve("bootstrap failed, provisioned installed helper");
+    setup.resolve(surface === "knowledge" ? "" : "bootstrap failed, provisioned installed helper");
     await new Promise((resolve) => setImmediate(resolve));
     const expected = [{ type: "text", text: "Ready" }];
     if (order === "concurrent") assert.deepEqual(await host.context(), expected);
