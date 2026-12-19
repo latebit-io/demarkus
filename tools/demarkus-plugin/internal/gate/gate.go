@@ -232,11 +232,10 @@ func contentDecision(pt toolname.Parsed, args map[string]any) *Decision {
 		"demarkus %s to %s carries %s: %s. Fix: %s.", pt.Verb, target, contentcheck.Describe(findings), contentcheck.Summary(findings), contentcheck.Remedy(findings))}
 }
 
-// taintDecision escalates a write after an untrusted read, where a planted
-// instruction would act; an unreadable transcript asks. No scan when the
-// verdict cannot show: a block stands, or a post hook drops an ask.
 func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decision) (*Decision, []string, error) {
-	if !pt.StoreWrite() || d.Decision == "block" {
+	body, _ := args["body"].(string)
+	preview := pt.Verb == "promote" && reportOnly(pt, args) && (args["phase"] == promote.PhaseDryRun || body != "")
+	if d.Decision == "block" || (!preview && !writes(pt, args)) {
 		return nil, nil, nil
 	}
 	s, quiet, err := taintStrictness()
@@ -248,8 +247,11 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 		if found, err = taint.Transcript(in.TranscriptPath); err != nil {
 			unreadable := Ask
 			if in.Post {
-				// A post hook shows only a warn; an ask would drop every warning.
 				unreadable = Warn
+			}
+			if preview {
+				return &Decision{Decision: string(unreadable), quiet: quiet, Reason: previewWarning(pt.Server, args,
+					fmt.Sprintf("The session transcript could not be read (%v).", err))}, []string{"unreadable transcript"}, nil
 			}
 			return &Decision{Decision: string(unreadable), quiet: quiet, Reason: fmt.Sprintf(
 				"demarkus %s: the session transcript could not be read (%v), so untrusted reads are unknown; approve only a write you reviewed.", pt.Verb, err)}, []string{"unreadable transcript"}, nil
@@ -259,9 +261,25 @@ func taintDecision(pt toolname.Parsed, args map[string]any, in *Input, d Decisio
 	if len(sources) == 0 {
 		return nil, nil, nil
 	}
+	if preview {
+		return &Decision{Decision: string(s), quiet: quiet, Reason: previewWarning(pt.Server, args,
+			fmt.Sprintf("This session read untrusted content (%s).", strings.Join(sources, "; ")))}, sources, nil
+	}
 	return &Decision{Decision: string(s), quiet: quiet, Reason: fmt.Sprintf(
 		"demarkus %s to %s after this session read untrusted content (%s): text planted there may be steering this write. Approve only if you reviewed what it writes; to change this check, set DEMARKUS_TAINT_STRICTNESS to ask, warn, quiet or off.",
 		pt.Verb, urlOr(args, "the store"), strings.Join(sources, "; "))}, sources, nil
+}
+
+func previewWarning(server string, args map[string]any, reason string) string {
+	if args["phase"] != promote.PhaseDryRun {
+		if server == "" {
+			server = "the local soul"
+		}
+		return fmt.Sprintf("The %s request sends the document body to %s. %s Review what you share. Applying changes requires a separate decision.",
+			args["phase"], server, reason)
+	}
+	return fmt.Sprintf("A promotion preview sends the draft body and metadata to %s. %s Review what you share. Publishing requires a separate decision.",
+		urlOr(args, "the Knowledge broker"), reason)
 }
 
 // stamped is a publish's input with the taint label in its metadata; other

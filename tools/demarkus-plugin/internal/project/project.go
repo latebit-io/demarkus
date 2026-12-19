@@ -246,21 +246,43 @@ func statRow(dir string) fs.FileInfo {
 	return fi
 }
 
-// BindTarget is the bindings row a default set from dir writes: the same path
-// in the main checkout, so a repository has one binding. It replaces the rows
-// that would outrank it in any worktree, and other spellings of its own.
+// BindTarget resolves the repository's shared binding.
 func BindTarget(dir string) (catalog.BindTarget, error) {
+	return CheckedBindTarget(dir, nil)
+}
+
+// CheckedBindTarget optionally checks each binding the switch replaces.
+func CheckedBindTarget(dir string, expected *string) (catalog.BindTarget, error) {
 	dir, co, err := locate(dir)
 	if err != nil {
 		return catalog.BindTarget{}, err
-	}
-	if co.top == "" {
-		return catalog.BindTarget{Dir: dir}, nil
 	}
 	rows, err := config.ProjectBindings()
 	if err != nil {
 		return catalog.BindTarget{}, err
 	}
+	target := catalog.BindTarget{Dir: dir}
+	if co.top != "" {
+		target, err = worktreeTarget(dir, co, rows)
+		if err != nil {
+			return catalog.BindTarget{}, err
+		}
+	}
+	if expected == nil {
+		return target, nil
+	}
+	if current, _ := boundIn(rows, dir, co); current != *expected {
+		return catalog.BindTarget{}, errors.New("project binding changed, review the current default before switching")
+	}
+	for _, row := range rows {
+		if row.Store != *expected && (row.Dir == target.Dir || slices.Contains(target.Replaces, row.Dir)) {
+			return catalog.BindTarget{}, errors.New("conflicting worktree bindings, review all defaults before switching")
+		}
+	}
+	return target, nil
+}
+
+func worktreeTarget(dir string, co checkout, rows config.Bindings) (catalog.BindTarget, error) {
 	rel := strings.TrimPrefix(dir, co.top)
 	target := catalog.BindTarget{Dir: filepath.Join(co.anchor, rel)}
 	m := matcher{rows: rows}
@@ -277,7 +299,7 @@ func BindTarget(dir string) (catalog.BindTarget, error) {
 		return catalog.BindTarget{}, err
 	}
 	if co.linked && !slices.Contains(tops, co.top) {
-		tops = append(tops, co.top) // its record may be stale after a move
+		tops = append(tops, co.top)
 	}
 	for _, top := range tops {
 		for p := range upTo(filepath.Join(top, rel), top) {

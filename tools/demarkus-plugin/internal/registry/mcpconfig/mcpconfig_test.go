@@ -12,8 +12,6 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 )
 
-// The MCP config is the user's file: a rewrite must not widen its mode or
-// replace a symlinked config with a regular file.
 func TestSaveMcpPreservesModeAndSymlink(t *testing.T) {
 	dir := t.TempDir()
 	realPath := filepath.Join(dir, "dotfiles", "mcp.json")
@@ -28,8 +26,13 @@ func TestSaveMcpPreservesModeAndSymlink(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 
-	if err := saveMcp(link, map[string]any{"mcpServers": map[string]any{"x": map[string]any{"command": "y"}}}); err != nil {
-		t.Fatalf("saveMcp: %v", err)
+	m, err := loadMcp(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.servers()["x"] = map[string]any{"command": "y"}
+	if err := m.save(); err != nil {
+		t.Fatal(err)
 	}
 
 	linkInfo, err := os.Lstat(link)
@@ -57,8 +60,12 @@ func TestSaveMcpPreservesModeAndSymlink(t *testing.T) {
 
 func TestSaveMcpNewFileDefaultsTo0644(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mcp.json")
-	if err := saveMcp(path, map[string]any{"mcpServers": map[string]any{}}); err != nil {
-		t.Fatalf("saveMcp: %v", err)
+	m, err := loadMcp(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.save(); err != nil {
+		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
 	if err != nil {
@@ -66,6 +73,54 @@ func TestSaveMcpNewFileDefaultsTo0644(t *testing.T) {
 	}
 	if got := info.Mode().Perm(); got != 0o644 {
 		t.Errorf("mode = %o, want 0644 for a new config", got)
+	}
+}
+
+func TestSaveMcpRejectsChangedTarget(t *testing.T) {
+	for _, initial := range []string{"absent", "regular", "symlink"} {
+		t.Run(initial, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "mcp.json")
+			first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+			for _, file := range []string{first, second} {
+				if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch initial {
+			case "regular":
+				if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				if err := os.Symlink(first, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m, err := loadMcp(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if initial != "absent" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(second, path); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.save(); err == nil {
+				t.Error("accepted a different config target")
+			}
+			if target, err := os.Readlink(path); err != nil || target != second {
+				t.Fatalf("config link: %q, %v", target, err)
+			}
+			for _, file := range []string{first, second} {
+				if data, err := os.ReadFile(file); err != nil || string(data) != "{}" {
+					t.Errorf("changed %s: %s, %v", file, data, err)
+				}
+			}
+		})
 	}
 }
 

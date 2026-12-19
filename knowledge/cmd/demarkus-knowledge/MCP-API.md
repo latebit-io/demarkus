@@ -183,11 +183,24 @@ The `window:` line gives how long a person stays listed after a
 request: `server.idTokenTTL` plus 5 minutes (20 minutes by default), so
 an idle session, which makes one request per bearer, stays listed.
 
-A client names itself, so `clients` is self-reported; only ASCII
-letters, digits, spaces and `._/-` are kept. `unknown` means no replica
-knows the client's name. Replicas tell each other whom they saw over
-the peer port within about a second, best effort: a replica that just
-started lists an idle person only after their next request.
+Clients report their own names. The gateway keeps ASCII letters,
+digits, spaces and `._/-` for display. `unknown` means the name was
+unavailable. Replicas share recent activity over the peer port on a
+best-effort basis, usually within a second.
+
+For clients that initialize a session, the gateway includes the
+client name in the opaque `Mcp-Session-Id` so any replica can label
+a write. Return the entire header unchanged. Names over 128 bytes
+or containing control characters stay on the original replica.
+Use `user` for authorship and `agent` for the self-reported client.
+
+For the first rolling upgrade, set `DEMARKUS_MCP_PLAIN_SESSION_IDS=1`
+on the new replicas through Helm's `extraEnv` (`knowledge.extraEnv`
+in the umbrella chart). They read both formats and issue IDs older
+replicas accept. Remove the setting after every replica has upgraded.
+Reconnect clients to get IDs that carry their names across replicas.
+Older IDs still work but can produce `unknown` on another replica.
+If a rollback returns HTTP 404, initialize a fresh session.
 
 #### `mark_fetch`
 

@@ -1,5 +1,5 @@
 import { execFile, type ExecFileException } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,24 +56,35 @@ export function setupStep(cmd: string, args: string[], timeout: number): Promise
 
 export async function prepare(surface: Surface): Promise<string> {
   const failure = await setupStep("bash", [join(ASSETS, "scripts", "bootstrap.sh")], 2_500_000);
-  if (failure) return `demarkus-${surface} bootstrap failed: ${failure}`;
-  if (surface === "knowledge") return "";
+  const warning = failure ? `demarkus-${surface} bootstrap failed: ${failure}` : "";
+  if (surface === "knowledge" || (failure && !existsSync(BIN))) return warning;
   const error = await setupStep(BIN, ["provision"], 600_000);
-  return error ? `demarkus-memory provisioning failed: ${error}. Run /soul-init to recover.` : "";
+  if (!error) return warning;
+  return [warning, `demarkus-memory provisioning failed: ${error}. Run /soul-init to recover.`].filter(Boolean).join("\n");
+}
+
+class LegacyGate extends Error {}
+
+function invoke(bin: string, args: string[], input?: string): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    let inputError: Error | undefined;
+    const child = execFile(bin, args, { encoding: "utf8", timeout: 5000, killSignal: "SIGKILL" }, (err, stdout, stderr) => {
+      if (err?.code === 2 && args[0] === "gate" && args[1] === "--strict" &&
+          stderr.startsWith("flag provided but not defined: -strict\n")) {
+        reject(new LegacyGate());
+      } else if (err || inputError) reject(err || inputError);
+      else if (args[0] === "gate" && args.length === 1 && stderr.trim()) reject(new Error("legacy gate failed"));
+      else if (args[0] === "guidance" && !stdout.trim() && stderr.trim()) resolve(null);
+      else resolve(stdout.trim());
+    });
+    child.stdin?.on("error", (err) => { inputError = err; });
+    child.stdin?.end(input);
+  });
 }
 
 export async function runBin(args: string[], payload?: unknown, bin = BIN): Promise<Fields | null> {
   try {
-    const input = JSON.stringify(payload);
-    const text = await new Promise<string | null>((resolve, reject) => {
-      const child = execFile(bin, args, { encoding: "utf8", timeout: 5000, killSignal: "SIGKILL" }, (err, stdout, stderr) => {
-        if (err) reject(err);
-        else if (args[0] === "guidance" && !stdout.trim() && stderr.trim()) resolve(null);
-        else resolve(stdout.trim());
-      });
-      child.stdin?.on("error", reject);
-      child.stdin?.end(input);
-    });
+    const text = await invoke(bin, args, JSON.stringify(payload));
     if (text === null) {
       console.error("[demarkus] guidance failed: helper reported an error without returning guidance");
       return null;
@@ -83,6 +94,7 @@ export async function runBin(args: string[], payload?: unknown, bin = BIN): Prom
     if (!isRecord(result)) throw new TypeError();
     return result;
   } catch (error) {
+    if (error instanceof LegacyGate) throw error;
     const failure = error as ExecFileException | null;
     const signal = failure?.killed && failure.signal === "SIGKILL" ? "timed out" : failure?.signal;
     const code = failure?.code ?? signal ?? "invalid response or input";
@@ -100,8 +112,22 @@ function validDecision(result: Fields | null): result is GateDecision {
 }
 
 export async function callGate(tool: string, input: Fields, cwd: string, taint: string[] = [], bin = BIN): Promise<GateDecision> {
-  if (!existsSync(bin)) return { decision: "allow" };
-  const result = await runBin(["gate", "--strict"], { tool, input, cwd, taint }, bin);
+  try {
+    if (!lstatSync(bin, { throwIfNoEntry: false })) return { decision: "allow" };
+  } catch (error) {
+    return { decision: "block", reason: `Cannot inspect ${bin}: ${(error as NodeJS.ErrnoException).code}. Write blocked.` };
+  }
+  const payload = { tool, input, cwd, taint };
+  let result: Fields | null;
+  try {
+    result = await runBin(["gate", "--strict"], payload, bin);
+  } catch (error) {
+    if (!(error instanceof LegacyGate)) throw error;
+    if (writeVerb(tool) === "publish" && taint.length) {
+      return { decision: "block", reason: "Update demarkus-plugin to preserve source-trust labels on approved writes." };
+    }
+    result = await runBin(["gate"], payload, bin);
+  }
   if (validDecision(result)) return result;
   return { decision: "block", reason: `Demarkus gate failed. Write blocked. Retry or reinstall ${bin}.` };
 }

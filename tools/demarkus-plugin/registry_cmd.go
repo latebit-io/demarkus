@@ -23,6 +23,26 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/promote"
 )
 
+func cmdCursorAgent(args []string) {
+	name := config.LocalMemoryID
+	var err error
+	switch {
+	case len(args) == 1 && args[0] == "memory":
+		err = mcpconfig.CursorMemory()
+	case len(args) == 2 && args[0] == "knowledge":
+		name, err = mcpconfig.CursorKnowledge(args[1])
+	default:
+		fail("usage: demarkus-plugin cursor-agent memory | knowledge <broker-url>")
+	}
+	if err != nil {
+		fail(err.Error())
+	}
+	fmt.Printf("Configured %s in ~/.cursor/mcp.json. Run cursor-agent mcp enable %s\n", name, name)
+	if args[0] == "knowledge" {
+		fmt.Printf("Sign in with cursor-agent mcp login %s\n", name)
+	}
+}
+
 // cmdProvision runs the server lifecycle (binary install, config, managed server,
 // token, seed). Replaces setup.sh / provision.sh / the lib.sh lifecycle.
 func cmdProvision(args []string) {
@@ -69,8 +89,6 @@ func fail(msg string) {
 	os.Exit(1)
 }
 
-// cmdRegistry dispatches the registry mutations that replaced the per-plugin
-// bash and the mcp-config.mjs JS; the switch below is the subcommand list.
 func cmdRegistry(args []string) {
 	if len(args) == 0 {
 		fail("registry: missing subcommand (mcp|memory-join|memory-default|knowledge-join|knowledge-register|knowledge-list|knowledge-unregister|policy-mirror|promote-target|detect-promote|detect-manual|project)")
@@ -91,7 +109,7 @@ func cmdRegistry(args []string) {
 	case "promote-target":
 		registryPromoteTarget(args[1:])
 	case "detect-manual":
-		result, err := mcpconfig.ClaudeManual()
+		result, err := mcpconfig.ClaudeManual(args[1:]...)
 		if err != nil {
 			fail(err.Error())
 		}
@@ -238,7 +256,15 @@ func registryMemoryJoin(args []string) {
 	if err != nil {
 		fail(err.Error())
 	}
-	res, err := join.Memory(opts.host, opts.token, opts.insecure, opts.bind)
+	var res *join.Result
+	if opts.adopt != "" {
+		if err := mcpconfig.CheckClaudeAdoption(opts.adopt, opts.host, opts.insecure, opts.token != ""); err != nil {
+			fail(err.Error())
+		}
+		res, err = join.Adopt(opts.host, opts.token, opts.insecure, opts.adopt)
+	} else {
+		res, err = join.Memory(opts.host, opts.token, opts.insecure, opts.bind)
+	}
 	if err != nil {
 		fail(err.Error())
 	}
@@ -262,6 +288,7 @@ type memoryJoinOptions struct {
 	token    string
 	insecure bool
 	bind     string
+	adopt    string
 }
 
 const maxMemoryJoinTokenInput = 4096
@@ -297,7 +324,10 @@ func parseMemoryJoinArgs(args []string, stdin io.Reader) (memoryJoinOptions, err
 		}
 	}
 	if opts.host == "" {
-		return memoryJoinOptions{}, errors.New("memory-join: usage: registry memory-join <host> [--token T|--token-stdin] [--insecure] [--bind DIR]")
+		return memoryJoinOptions{}, errors.New("memory-join: usage: registry memory-join <host> [--token T|--token-stdin] [--insecure] [--bind DIR|--adopt NAME]")
+	}
+	if opts.adopt != "" && opts.bind != "" {
+		return memoryJoinOptions{}, errors.New("memory-join: verify the adopted server before binding")
 	}
 	if tokenStdin && opts.token != "" {
 		return memoryJoinOptions{}, errors.New("memory-join: --token and --token-stdin are mutually exclusive")
@@ -340,17 +370,23 @@ func parseMemoryJoinFlag(args []string, i *int, opts *memoryJoinOptions, tokenSt
 		} else {
 			opts.insecure = value
 		}
-	case "token", "bind":
+	case "token", "bind", "adopt":
 		value, err := memoryJoinFlagValue(args, i, name, inline, hasInline)
 		if err != nil {
 			return true, err
 		}
-		if name == "token" {
+		switch name {
+		case "token":
 			if value == "" {
 				return true, errors.New("memory-join: token is empty")
 			}
 			opts.token = value
-		} else {
+		case "adopt":
+			if value == "" {
+				return true, errors.New("memory-join: missing manual connection name")
+			}
+			opts.adopt = value
+		case "bind":
 			opts.bind = value
 		}
 	default:
@@ -375,8 +411,19 @@ func registryMemoryDefault(args []string) {
 	list := fs.Bool("list", false, "list the catalog")
 	set := fs.String("set", "", "set DIR's default memory to SLUG")
 	bind := fs.String("bind", "", "the project directory")
+	var expected *string
+	fs.Func("expect", "require this prior default (empty for unbound)", func(slug string) error {
+		if expected != nil {
+			return errors.New("supply --expect only once")
+		}
+		expected = &slug
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		fail("memory-default: " + err.Error())
+	}
+	if fs.NArg() != 0 || *list && (*set != "" || expected != nil) {
+		fail("memory-default: choose --list or --set SLUG [--expect PRIOR]")
 	}
 	if *bind == "" {
 		fail("memory-default: --bind DIR is required")
@@ -391,7 +438,7 @@ func registryMemoryDefault(args []string) {
 			fail("memory-default: write listing: " + err.Error())
 		}
 	case *set != "":
-		out, err := hosttools.Default(*bind, *set)
+		out, err := hosttools.Default(*bind, *set, expected)
 		if err != nil {
 			fail(err.Error())
 		}

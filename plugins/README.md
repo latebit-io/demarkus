@@ -19,6 +19,12 @@ Each marketplace distributes one plugin directory. Every bundle includes its own
 | Register OpenCode commands and skills | [package.ts](opencode-memory/src/package.ts) |
 | Edit prompts and branded packages | [prompt-source](prompt-source/) |
 
+## Editing MCP configuration
+
+Finish saving changes in your editor before running setup. Demarkus serializes its own updates. It checks the file contents, permissions and symlink target immediately before replacing or deleting a file, including during rollback. On a conflict it leaves that file alone and reports the error. Inspect the current configuration before retrying.
+
+Editors do not share the helper's lock. A save between the final check and the filesystem operation can still be lost. Keep the editor closed during setup if it saves automatically.
+
 ## Verify a change
 
 From the repository root, run the following commands. The first refreshes every bundled copy. Omit `--sync` for a read-only comparison.
@@ -46,12 +52,14 @@ Install both packages in a disposable profile. Join a test broker, start a fresh
 | --- | --- |
 | Claude Code | Run `claude plugin list --json` and `claude mcp list`. Look for both enabled plugins and both connected servers. |
 | Codex | Run `codex plugin list --marketplace demarkus --json`. Review `/hooks`, then check `/mcp` in a new thread. |
-| Cursor | Check both plugins in the desktop IDE. Cursor Agent's `mcp list-tools` checks an explicitly configured server independently of plugin loading. |
+| Cursor | Check both plugins in the IDE. In Cursor Agent, set up [Memory](cursor-memory/README.md#cursor-agent) and [Knowledge](cursor-knowledge/README.md#cursor-agent), then use `mcp list-tools` for each. |
 | Antigravity | Run `agy plugin list --json` and check the skills, hooks and Memory server. Use `agy mcp list` for the joined broker. |
 | pi | Start `pi --mode rpc` and send `{"type":"get_commands"}`. Look for `soul-status` and `knowledge-join`. Check the servers in `/mcp`. |
 | OpenCode | Start a session and check that both plugins activate, both commands appear and both servers connect. |
 
 Fetch the local root with `mark_fetch` and list the test broker's worlds with `mark_worlds`. Record which checks ran through the host. Report direct hook tests, sandbox simulations and any sign-in limits separately. Cowork uses the Claude Code packages and needs its own desktop check.
+
+For an approved write test, check the broker's `published` response and fetch the saved version independently. Cursor Agent and Antigravity can exit successfully even when a tool call was declined.
 
 ## Releasing a helper command
 

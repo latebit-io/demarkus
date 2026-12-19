@@ -3,6 +3,7 @@ package mcpconfig
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,8 @@ tokened: demarkus-mcp -token=SECRET -host=mark://test/#token=SECRET - Failed`
 
 func TestManualRowsUseJoinableTargets(t *testing.T) {
 	for line, want := range map[string]string{
+		"--host mark://team - ⏸ Pending approval (run `claude` to approve)":          "MANUAL\ns\tmark://team\t0\t0",
+		"--host mark://team - - Not checked (folder not trusted; run `claude` here)": "MANUAL\ns\tmark://team\t0\t0",
 		`-host mark://$SITE.example -token $P`:                                       "NONE",
 		`-host mark://public -token $P`:                                              "MANUAL\ns\tmark://public\t0\t1",
 		`-cache-dir /a - b -host mark://team - Failed to connect`:                    "MANUAL\ns\tmark://team\t0\t0",
@@ -47,6 +50,83 @@ func TestManualRowsUseJoinableTargets(t *testing.T) {
 	} {
 		if got := manualConnections("s: demarkus-mcp " + line); got != want {
 			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestClaudeEntry(t *testing.T) {
+	const bin = "/home/Foo Bar/.demarkus/bin/demarkus-plugin"
+	const prefix = "team:\n  Scope: User config (all projects)\n  Status: ✔ Connected\n  Type: stdio\n  Command: "
+	const managed = prefix + bin + "\n  Args: mcp-serve --memory team\n"
+	const manual = prefix + "demarkus-mcp\n  Args: --host mark://team\n"
+	for detail, want := range map[string]string{
+		managed: "MANAGED\tuser",
+		manual:  "DIRECT\tuser\tteam\tmark://team\t0\t0\tteam-soul",
+		manual + "  Environment:\n    DEMARKUS_AUTH=PRIVATE\n":                              "DIRECT\tuser\tteam\tmark://team\t0\t1\tteam-soul",
+		strings.NewReplacer("User", "Local", "mark://team", "mark://other").Replace(manual): "DIRECT\tlocal\tteam\tmark://other\t0\t0\tother",
+		prefix + "/a b/demarkus-mcp\n  Args: -host mark://team -insecure -token PRIVATE":    "DIRECT\tuser\tteam\tmark://team\t1\t1\tteam-soul",
+	} {
+		if got, err := claudeEntry(detail, "team", bin); err != nil || got != want {
+			t.Errorf("got %q, %v, want %q", got, err, want)
+		}
+	}
+	for _, detail := range []string{
+		"PRIVATE",
+		strings.Replace(managed, "User", "Unknown", 1),
+		strings.Replace(managed, "team:", "different:", 1),
+		strings.Replace(managed, bin, "/other/demarkus-plugin", 1),
+		strings.Replace(managed, "--memory team", "--memory other", 1),
+		strings.Replace(manual, "Connected", "Pending approval", 1),
+		strings.Replace(manual, "User", "Project", 1),
+		strings.Replace(manual, "User", "Local", 1),
+		managed + "  Environment:\n    DEMARKUS_AUTH=PRIVATE\n",
+	} {
+		if got, err := claudeEntry(detail, "team", bin); err == nil || got != "" || strings.Contains(err.Error(), "PRIVATE") {
+			t.Errorf("unverified entry: %q, %v", got, err)
+		}
+	}
+}
+
+func TestClaudeAdoptionChecksBothNames(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("PATH", dir)
+	const claude = `#!/bin/sh
+case "$*" in
+  "mcp get -- team")
+    printf '%s\n' 'team:' '  Scope: User config (all projects)' '  Status: Connected' '  Type: stdio' '  Command: demarkus-mcp' '  Args: -host mark://team -insecure' '  Environment:' '    DEMARKUS_AUTH=PRIVATE' ;;
+  "mcp list")
+    printf '%s\n' 'team: demarkus-mcp -host mark://team -insecure - Connected' "$OTHER_SERVER" ;;
+  *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(claude), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		other, host     string
+		insecure, token bool
+		want            bool
+	}{
+		{"other: echo", "mark://team", true, true, true},
+		{"", "team", true, true, true},
+		{"", "mark://team/", true, true, true},
+		{"", "mark://team#token=PRIVATE", true, false, true},
+		{"", "mark://team#token=%20", true, false, false},
+		{"", "mark://team#token=PRIVATE%00", true, false, false},
+		{"", "mark://other#token=PRIVATE", true, false, false},
+		{"", "mark://team/other#token=PRIVATE", true, false, false},
+		{"", "mark://team:bad#token=PRIVATE", true, true, false},
+		{"team-soul: echo", "mark://team", true, true, false},
+		{"TEAM_SOUL: https://example.com", "mark://team", true, true, false},
+		{"", "mark://other", true, true, false},
+		{"", "mark://team", false, true, false},
+		{"", "mark://team", true, false, false},
+	} {
+		t.Setenv("OTHER_SERVER", test.other)
+		err := CheckClaudeAdoption("team", test.host, test.insecure, test.token)
+		if (err == nil) != test.want || err != nil && strings.Contains(err.Error(), "PRIVATE") {
+			t.Errorf("check %+v: %v", test, err)
 		}
 	}
 }

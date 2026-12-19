@@ -53,16 +53,16 @@ func RegisterRow(t *testing.T, row config.MemoryRow) {
 	}
 }
 
-// FailWritesTo makes every state write to a file named name fail for the test.
+// FailWritesTo rejects writes to a named file.
 func FailWritesTo(t *testing.T, name string) {
 	t.Helper()
 	originalWriter := statefile.Writer
 	t.Cleanup(func() { statefile.Writer = originalWriter })
-	statefile.Writer = func(path string, data []byte, mode os.FileMode) error {
+	statefile.Writer = func(path string, data []byte, mode os.FileMode, check func() error) error {
 		if filepath.Base(path) == name {
 			return errors.New("injected write failure")
 		}
-		return statefile.WriteFile(path, data, mode)
+		return originalWriter(path, data, mode, check)
 	}
 }
 

@@ -40,18 +40,39 @@ Hosted soul: skip the QUIC join and MCP-registration steps below, but still appl
 
 ## Join
 
-1. Check for manually configured souls without exposing credentials.
+1. Check for existing manual connections. Never show raw MCP configuration.
 
    ```bash
    "$HOME/.demarkus/bin/demarkus-plugin" registry detect-manual
    ```
 
-   Error or unexpected output: report it and stop. `NONE`: continue. `MANUAL`: offer the listed hosts (name, host, insecure flag, token present). Declined: continue. Selected: use the host below, ask about `--insecure`, follow Secret Boundary. After registration verify the new connection with `mark_fetch`. Failure: report it, keep the original entry and stop. On success offer `claude mcp remove <shell-escaped-old-name>` only for a distinct old name. Require confirmation. Report removal failure.
+   - `NONE`: join the requested host.
+   - `MANUAL` rows list name, host, insecure and inline-token flags. Offer adoption. If declined, join only the requested host.
+   - `FAIL: registry: unknown subcommand 'detect-manual'`: report that the installed helper cannot check manual connections. Adoption requested: stop and advise updating the helper. Otherwise join only the user's explicit host and preserve existing entries.
+   - Other failure or unexpected output: report it and stop.
 
-2. Validate, store credentials, add the soul catalog row, bind the absolute current project directory (a git worktree: its main checkout):
+   For adoption, check the selected name with this command.
 
    ```bash
-   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host> --bind "${CLAUDE_PROJECT_DIR}"
+   "$HOME/.demarkus/bin/demarkus-plugin" registry detect-manual --check <shell-escaped-name>
+   ```
+
+   Require `DIRECT <scope> <name> <host> <insecure> <token-present> <slug>`. Match selected name, host and TLS flag. Token presence includes configured `DEMARKUS_AUTH`. Confirm auth even for zero. Same-name user entries get a separate `-soul` slug. On local or project name conflict, pending approval, error or unexpected output, report and stop before joining. Older output without a slug requires updating the helper.
+
+   Keep the checked row. Record `<prior>` from the catalog below. Use the starred slug, trailing `STALE <slug>`'s slug, or empty if neither. On error, conflicting markers or malformed output, report and stop.
+
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --list --bind "${CLAUDE_PROJECT_DIR}"
+   ```
+
+2. Join the soul. Substitute `<join-options>` in either command below.
+
+   - Adoption: run from Claude's project directory, including in a separate terminal. Use checked host and `--adopt <shell-escaped-old-name>`. Keep original connection throughout. Binding deferred. Interrupted before catalog save: repeat step 1, retry with same credentials. On conflict report and stop.
+   - Otherwise use `--bind "${CLAUDE_PROJECT_DIR}"`. For a separate terminal substitute the shell-escaped absolute project directory. Worktrees share their main checkout's binding.
+   - Prepend `--insecure` only on explicit confirmation.
+
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host> <join-options>
    ```
 
    Tokened soul: the user runs this variant in their terminal so the token never appears in argv:
@@ -65,22 +86,40 @@ Hosted soul: skip the QUIC join and MCP-registration steps below, but still appl
    if ! stty echo; then printf '\nFailed to restore terminal echo; retrying on exit. Run `stty echo` manually if needed.\n' >&2; exit 1; fi
    trap - EXIT HUP INT TERM; printf '\n' >&2
    [ "$read_status" -eq 0 ] || { unset DEMARKUS_TOKEN; exit "$read_status"; }
-   printf '%s' "$DEMARKUS_TOKEN" | "$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host> --token-stdin --bind <shell-escaped-absolute-project-dir>
+   printf '%s' "$DEMARKUS_TOKEN" | "$HOME/.demarkus/bin/demarkus-plugin" registry memory-join <shell-escaped-host> --token-stdin <join-options>
    join_status=$?; unset DEMARKUS_TOKEN; exit "$join_status"
    )
    ```
-
-   Add `--insecure` before `--bind` only when the user explicitly selected it. Use `CLAUDE_PROJECT_DIR` for a public soul executed through Bash; for the user-terminal token command, shell-escape its current absolute value rather than relying on that variable outside Claude.
 
    Continue only on `OK` with one valid `slug=`, `host=`, `insecure=`, and optional `token-file=` value. `FAIL`: surface the message and stop. Reachability is checked by the first MCP call; absence of an HTTP probe is not success.
 
 3. Register the MCP server without putting the token in config.
 
+   For adoption match step 2's slug, host, insecure flag and token file (`-` for public) to the agreed connection. Require a distinct new name. On mismatch report actual changes and stop.
+
    ```bash
-    claude mcp add '<slug>' --scope user -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
+   claude mcp add '<slug>' --scope user -- "$HOME/.demarkus/bin/demarkus-plugin" mcp-serve --memory '<slug>'
    ```
 
-   Registration failure (non-zero exit): the catalog row and binding are already committed, so surface the exact error, report the join as partial (soul joined and bound, MCP server not registered), give the command as the retry, and do not confirm.
+   Add failed: report partial join (catalog saved, registration failed), error and add command to retry. Binding deferred for adoption, already set otherwise. Stop. Regular join succeeded: step 4.
+
+   **Adoption only.** Ask user to restart Claude and resume here with checked row and `<prior>`. Stop until restart.
+
+   **After restart.** Run step 1's `--check` on the new slug and repeat the catalog check. Require `MANAGED user`, matching `<slug> remote <host> <insecure> -` row and unchanged `<prior>`. Through the new server run `mark_fetch` with `url: /`, `force: true`. Require `ok`. On missing tools, mismatch or failure, report partial join (catalog saved, binding deferred), changed state and failed check. Give that check to retry and stop.
+
+   Root read verified. Write access and project path permissions remain unverified. Explain this and ask whether to switch this project's default (all worktrees) from `<prior>` to `<slug>`. If declined, report joined without switching and stop. Keep the original entry for other projects and permissions. Never remove it during adoption.
+
+   On confirmation set the default conditionally. For no prior binding use `--expect=`. Require exact `OK <slug>` before listing again.
+
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --set '<slug>' --expect=<shell-escaped-prior> --bind "${CLAUDE_PROJECT_DIR}"
+   ```
+
+   ```bash
+   "$HOME/.demarkus/bin/demarkus-plugin" registry memory-default --list --bind "${CLAUDE_PROJECT_DIR}"
+   ```
+
+   Require matching `<slug> remote <host> <insecure> *` in that fresh catalog. Either command failed, binding changed or unexpected output: report partial join, binding unconfirmed and failed check. Stop without retrying the switch. On success confirm both connections retained.
 
 4. Confirm slug, host, project binding, and whether a token file is used. State: the token is injected by `demarkus-plugin mcp-serve`, not stored in MCP config.
 

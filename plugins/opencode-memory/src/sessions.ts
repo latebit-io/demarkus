@@ -22,12 +22,13 @@ export interface ToolServices {
 
 type Call = { tool: string; sessionID?: string; callID?: string; args?: Fields; status?: string };
 
+type GuidanceCache = { guidance?: Guidance; loading?: Promise<void>; attempts: number };
+
 export class Session {
   readonly activity: SessionActivity;
   readonly warnings = new Map<string, { reason?: string }>();
-  guidance?: Guidance;
-  loading?: Promise<void>;
-  attempts = 0;
+  cache: GuidanceCache = { attempts: 0 };
+  recallEpoch = 0;
   delivered = false;
   recall?: Promise<string>;
   journal?: { text?: string } | "delivered";
@@ -38,6 +39,7 @@ export class Session {
 
   clearPending(): void {
     this.warnings.clear();
+    this.recallEpoch++;
     this.recall = undefined;
     this.journal = undefined;
   }
@@ -53,6 +55,7 @@ export class Session {
 
 export class Sessions {
   private readonly active = new Map<string, Session>();
+  private shared: GuidanceCache = { attempts: 0 };
   private readonly adapters: Set<string>;
   private readonly release: () => void;
   private readonly surface: Surface;
@@ -81,6 +84,31 @@ export class Sessions {
       if (!this.disposed) this.active.set(id, session);
     }
     return session;
+  }
+
+  guidanceFor(session: Session) {
+    return this.surface === "knowledge" ? this.shared : session.cache;
+  }
+
+  loadGuidance(session: Session, load: () => Promise<Guidance | null>): GuidanceCache {
+    const cache = this.guidanceFor(session);
+    if (!cache.guidance && !cache.loading && cache.attempts < 2) {
+      cache.attempts++;
+      cache.loading = load().then((fresh) => {
+        if (!fresh || this.disposed || cache !== this.guidanceFor(session)) return;
+        cache.guidance = fresh;
+        if (fresh.status) console.info(fresh.status);
+      }).finally(() => { cache.loading = undefined; });
+    }
+    return cache;
+  }
+
+  retryGuidance(): void {
+    if (this.surface === "knowledge") {
+      this.shared = { attempts: 0 };
+    } else {
+      for (const session of this.active.values()) session.cache = { attempts: 0 };
+    }
   }
 
   current(id: string | undefined, session: Session): boolean {

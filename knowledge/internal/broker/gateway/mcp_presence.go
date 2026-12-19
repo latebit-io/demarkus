@@ -26,13 +26,11 @@ type PeerNotes interface {
 	OnPeerNote(take func(payload string))
 }
 
-// markPresent records the caller on its client and tells the peers when they
-// are due. initialize is skipped: the session has no client name until it returns.
 func (g *Gateway) markPresent(ctx context.Context, _ any, method mcp.MCPMethod, _ any) {
 	if method == mcp.MethodInitialize {
 		return
 	}
-	agent := mcpbind.ClientName(ctx)
+	agent := toolAgent(ctx)
 	if agent == mcpbind.UnknownClient {
 		agent = ""
 	}
@@ -60,9 +58,6 @@ func (g *Gateway) learnPresent(payload string) {
 	g.present.Learn(entry)
 }
 
-// clientsOf is the cell naming p's clients. A legacy session's client name
-// lives only on the replica that opened it, until a restart or the idle
-// sweep, so the unnamed client shows only for a person with no named one.
 func clientsOf(p *presence.Person) string {
 	named := slices.DeleteFunc(p.Agents, func(agent string) bool { return agent == "" })
 	if len(named) == 0 {

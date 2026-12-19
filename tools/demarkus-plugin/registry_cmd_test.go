@@ -27,6 +27,18 @@ func TestParseMemoryJoinArgsReadsTokenFromStdin(t *testing.T) {
 	}
 }
 
+func TestAdoptionDefersProjectBinding(t *testing.T) {
+	opts, err := parseMemoryJoinArgs([]string{"mark://team", "--token-stdin", "--adopt", "team"}, strings.NewReader("test"))
+	if err != nil || opts.adopt != "team" || opts.bind != "" || opts.token != "test" {
+		t.Fatalf("adoption options: %v", err)
+	}
+	for _, flags := range [][]string{{"--adopt", "team", "--bind", "/repo"}, {"--adopt="}, {"--adopt"}} {
+		if _, err := parseMemoryJoinArgs(append([]string{"mark://team"}, flags...), strings.NewReader("")); err == nil {
+			t.Errorf("accepted %q", flags)
+		}
+	}
+}
+
 func TestParseMemoryJoinArgsRejectsTwoTokenSources(t *testing.T) {
 	_, err := parseMemoryJoinArgs([]string{"mark://example.com", "--token", "secret", "--token-stdin"}, strings.NewReader("other"))
 	if err == nil {

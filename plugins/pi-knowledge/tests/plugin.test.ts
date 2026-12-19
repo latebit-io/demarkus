@@ -19,7 +19,9 @@ test("standalone Knowledge checks the helper and gates proxy writes without prov
 echo "$*" >> "$HOME/calls"
 case "$1" in
   version) echo 999.0.0 ;;
-  guidance) echo '{"context":"Knowledge"}' ;;
+  guidance)
+    if [ -f "$HOME/.demarkus/knowledge-systems" ]; then echo '{"context":"Knowledge"}'
+    else echo '{"context":"Join a system"}'; fi ;;
   nudge) cat >/dev/null; echo '{}' ;;
   gate) cat >/dev/null; echo '{"decision":"ask","reason":"verify","stamp":{"source-trust":"tainted","source-trust-from":"helper"}}' ;;
   *) exit 3 ;;
@@ -36,6 +38,10 @@ esac
   } as any);
   const ctx = { hasUI: true, cwd: home, ui: { notify: assert.fail, confirm: async () => true } };
   await hooks.get("session_start")!({}, ctx);
+  await hooks.get("session_shutdown")!({}, ctx);
+  await hooks.get("session_start")!({}, ctx);
+  assert.doesNotMatch(readFileSync(join(home, "calls"), "utf8"), /^guidance /m);
+  writeFileSync(join(home, ".demarkus", "knowledge-systems"), "org\n");
   const prompt = hooks.get("before_agent_start")!;
   assert.equal((await prompt({ prompt: "test" }, ctx)).message.content, "Knowledge");
   assert.equal(await prompt({ messageType: "custom" }, ctx), undefined);

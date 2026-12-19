@@ -42,11 +42,12 @@ bounded() {
   "$@" <&0 &
   pid=$!
   (
-    sleep "$seconds"
+    set +m
+    sleep "$seconds" 2>/dev/null || { signal_group KILL "$pid"; exit 125; }
     trap 'exit 124' TERM
     if ((grace > 0)); then
       terminate_group "$pid"
-      sleep "$grace"
+      sleep "$grace" 2>/dev/null || { signal_group KILL "$pid"; exit 125; }
     fi
     signal_group KILL "$pid"
     exit 124
@@ -56,10 +57,12 @@ bounded() {
   wait "$pid" 2>/dev/null || rc=$?
   signal_group TERM "$timer"
   wait "$timer" 2>/dev/null || timer_rc=$?
+  signal_group KILL "$timer"
   if [[ $timer_rc == 124 ]]; then
     rc=124
   elif [[ $timer_rc != 0 && $timer_rc != 143 ]]; then
     echo "[demarkus] Timer exited $timer_rc" >&2
+    rc=125
   fi
   [[ $rc -le 128 && $timer_rc != 124 ]] || signal_group KILL "$pid"
   trap - HUP INT TERM
@@ -70,7 +73,7 @@ launch_memory() {
   bounded "$setup_timeout" bash "$PLUGIN_ROOT/scripts/bootstrap.sh" </dev/null >&2 ||
     echo "[demarkus] bootstrap failed or timed out. Trying installed memory." >&2
   if [[ $agent == codex && ! -x $helper && -x $helper-codex ]]; then
-    exec "$helper-codex" mcp-serve "$@"
+    helper="$helper-codex"
   fi
   if [[ ! -x $helper ]]; then
     echo "[demarkus] Helper missing. Check the download errors above or run bash \"$PLUGIN_ROOT/scripts/bootstrap.sh\"." >&2
@@ -79,10 +82,8 @@ launch_memory() {
   if "$helper" hook supported </dev/null >/dev/null 2>&1; then
     exec "$helper" launch "$@"
   fi
-  if [[ $agent != codex ]]; then
-    bounded "$setup_timeout" "$helper" provision </dev/null >&2 ||
-      echo "[demarkus] provision failed or timed out. Trying installed memory." >&2
-  fi
+  bounded "$setup_timeout" "$helper" provision </dev/null >&2 ||
+    echo "[demarkus] provision failed or timed out. Trying installed memory." >&2
   exec "$helper" mcp-serve "$@"
 }
 
@@ -227,19 +228,38 @@ legacy_cursor_activity() {
   esac
 }
 
+cursor_activity() {
+  local payload verdict rc=0 grace=0
+  payload=$(bounded 9 hook_payload) || return 1
+  if [[ -x $helper ]]; then
+    "$helper" hook supported </dev/null >/dev/null 2>&1 || rc=$?
+    if [[ $rc == 0 ]]; then
+      verdict=$("$helper" hook cursor memory activity <<<"$payload") || return $?
+      [[ -z $verdict ]] || printf '%s\n' "$verdict"
+      return
+    fi
+    [[ $rc == 1 ]] || return "$rc"
+  elif ! helper_missing; then
+    return 126
+  fi
+  export DEMARKUS_BRAND_FILE="$PLUGIN_ROOT/context/brand.json"
+  legacy_cursor_activity "$payload"
+}
+
 legacy_hook() {
   local format="$agent-pre" payload verdict rc=0 grace=0
   [[ $agent != cursor ]] || format=cursor
   export DEMARKUS_BRAND_FILE="$PLUGIN_ROOT/context/brand.json"
   case $event in
-    activity) [[ $agent:$surface == cursor:memory ]] || return 1 ;;
     gate-pre|consent-pre) exec "$helper" "${event%-pre}" --format "$format" ;;
     gate-post) set -- gate --format "$agent-post" ;;
     recall-first|consult-first) set -- gate "--$event" --format "$format" ;;
     consent-prompt) set -- consent --event prompt --format cursor ;;
     consent) set -- nudge --event consent --format claude --consent-brand ;;
     consent-stop) exec "$helper" consent --event settle </dev/null ;;
-    recall|promote|session-end) set -- nudge --event "$event" --surface "$surface" --format "$agent" --consent-brand ;;
+    recall|promote|session-end)
+      set -- nudge --event "$event" --surface "$surface" --format "$agent"
+      if opt_in; then set -- "$@" --consent-brand; fi ;;
     session-start)
       set -- guidance --surface "$surface" --guidance-file "$PLUGIN_ROOT/context/session-guidance.md" --format "$agent"
       if opt_in; then set -- "$@" --consent-brand
@@ -248,10 +268,6 @@ legacy_hook() {
   esac
   payload=$(bounded 4 cat) || rc=$?
   [[ $rc == 0 || $rc == 124 && $payload =~ \}[[:space:]]*$ ]] || return 1
-  if [[ $event == activity ]]; then
-    legacy_cursor_activity "$payload"
-    return
-  fi
   verdict=$("$helper" "$@" <<<"$payload") || return 1
   if [[ -n $verdict ]]; then printf '%s\n' "$verdict"
   elif [[ $agent == antigravity ]]; then echo '{}'; fi
@@ -268,18 +284,58 @@ hook_command() {
 check_write() {
   local verdict
   verdict=$(bounded "$write_timeout" hook_command "$@") || return 2
-  [[ $agent != antigravity || -n $verdict ]] || return 2
+  if [[ $agent == antigravity ]]; then
+    [[ -n $verdict ]] || return 2
+    [[ $verdict != '{"decision":"allow"}' ]] || verdict='{}'
+  fi
   [[ -z $verdict ]] || printf '%s\n' "$verdict"
 }
 
-if [[ -x $helper ]]; then
+hook_payload() {
+  local LC_ALL=C chunk input="" depth=0 quoted=0 i opens parts
+  if [[ $agent == antigravity && $("$helper" hook supported payload </dev/null 2>/dev/null) == payload ]]; then
+    exec "$helper" hook payload
+  fi
+  while IFS= read -r -d '}' chunk; do
+    input+="$chunk}"
+    chunk=${chunk//\\\\/}
+    chunk=${chunk//\\\"/}
+    IFS='"' read -r -a parts <<<"${chunk//$'\n'/ } "
+    for ((i=quoted; i<${#parts[@]}; i+=2)); do
+      opens=${parts[i]//[^\{]/}
+      depth=$((depth + ${#opens}))
+    done
+    quoted=$(((quoted + ${#parts[@]} - 1) % 2))
+    if (( !quoted && --depth == 0 )); then
+      printf '%s' "$input"
+      return
+    fi
+  done
+  return 1
+}
+
+helper_missing() {
+  local dir
+  for dir in "$HOME" "$HOME/.demarkus" "${helper%/*}"; do
+    [[ -d $dir && -x $dir ]] && continue
+    [[ ! -e $dir && ! -L $dir ]]
+    return
+  done
+  [[ ! -e $helper && ! -L $helper ]]
+}
+
+if [[ $agent:$surface:$event == cursor:memory:activity ]]; then
+  cursor_activity || echo "[demarkus] Cursor activity failed (exit $?)." >&2
+  exit 0
+fi
+
+if [[ -x $helper ]] || { [[ $event == gate-pre ]] && ! helper_missing; }; then
   if [[ $agent:$event == antigravity:gate-pre ]]; then
-    payload=""
     deadline=$((SECONDS + write_timeout))
-    IFS= read -r -t "$write_timeout" -d '' payload || [[ $? == 1 && -n $payload ]] || {
+    if ! payload=$(bounded "$write_timeout" hook_payload) || [[ -z $payload ]]; then
       echo '{"decision":"deny","reason":"Demarkus could not read the tool call."}'
       exit 0
-    }
+    fi
     write_timeout=$((deadline - SECONDS))
     ((write_timeout > 0)) || write_timeout=1
     check_write "$@" <<<"$payload" && exit 0
@@ -296,9 +352,6 @@ if [[ -x $helper ]]; then
     *) (hook_command "$@") && exit 0 ;;
   esac
   echo "[demarkus] $agent $event failed (exit $?)." >&2
-elif [[ $agent:$surface:$event == cursor:memory:activity ]]; then
-  legacy_hook || echo "[demarkus] Cursor activity failed (exit $?)." >&2
-  exit 0
 elif [[ $event == gate-pre ]]; then
   echo "[demarkus] $helper missing. Allowing the write." >&2
   case $agent in

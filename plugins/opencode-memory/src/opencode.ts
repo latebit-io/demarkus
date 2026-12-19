@@ -5,7 +5,7 @@ import type { Plugin } from "@opencode/plugin";
 import { HostAsks, callKey, unpromptedWarning } from "./host-ask.ts";
 import { assertPackageInstall, loadCommand as readCommand, loadCommands, registerPrompts } from "./package.ts";
 import { ASSETS, callGuidance, prepare, type Fields, type Guidance, type Surface } from "./runtime.ts";
-import { Sessions, type Session, type ToolServices } from "./sessions.ts";
+import { Sessions, type ToolServices } from "./sessions.ts";
 
 export { callGate } from "./runtime.ts";
 export { ownsGate } from "./sessions.ts";
@@ -30,11 +30,14 @@ export function loadCommand(file: string, commandsDir = join(ASSETS, "commands")
 
 function startup(surface: Surface, sessions: Sessions, begin: typeof prepare, warn: (text: string) => void, connect?: Connect | void) {
   let starting: Promise<void> | undefined;
+  let prepared = false;
   return () => {
     if (sessions.disposed) return;
     starting ??= begin(surface).then(async (warning) => {
       if (sessions.disposed) return;
       if (warning) warn(warning);
+      if (!prepared) sessions.retryGuidance();
+      if (!warning) prepared = true;
       if (connect && await connect(!warning)) connect = undefined;
     }).catch((error) => {
       if (!sessions.disposed) warn(`demarkus-${surface} setup failed: ${error}`);
@@ -162,33 +165,32 @@ async function registerTools(ctx: Plugin.Context, sessions: Sessions, asks: Host
 }
 
 async function registerContext(ctx: Plugin.Context, sessions: Sessions, surface: Surface, load: () => Promise<Guidance | null>) {
-  const shared: Pick<Session, "guidance" | "loading" | "attempts"> = { attempts: 0 };
   await ctx.session.hook("prompt", async (event) => {
     if (sessions.disposed) return;
     const session = sessions.get(event.sessionID);
-    (surface === "knowledge" ? shared : session).attempts = 0;
-    session.recall = sessions.nudge({ event: "recall", surface, prompt: event.prompt.text });
+    sessions.guidanceFor(session).attempts = 0;
+    const recall = sessions.nudge({ event: "recall", surface, prompt: event.prompt.text });
+    session.recall = session.recall
+      ? Promise.all([session.recall, recall]).then(([previous, next]) => next || previous)
+      : recall;
     await session.recall;
   });
   await ctx.session.hook("context", async (event) => {
     if (sessions.disposed) return;
     const session = sessions.get(event.sessionID);
-    const cache = surface === "knowledge" ? shared : session;
-    if (!cache.guidance && !cache.loading && cache.attempts < 2) {
-      cache.attempts++;
-      cache.loading = load().then((fresh) => {
-        if (!fresh || sessions.disposed) return;
-        cache.guidance = fresh;
-        if (fresh.status) console.info(fresh.status);
-      }).finally(() => { cache.loading = undefined; });
-    }
     const pending = session.recall;
+    const epoch = session.recallEpoch;
+    session.recall = undefined;
+    const cache = sessions.loadGuidance(session, load);
     const [recall] = await Promise.all([pending, cache.loading]);
     const journal = await session.takeJournal();
     if (!sessions.current(event.sessionID, session)) return;
-    const deliver = session.recall === pending;
-    if (deliver) session.recall = undefined;
-    for (const text of [cache.guidance?.context, journal, deliver && recall]) {
+    if (cache !== sessions.guidanceFor(session)) {
+      await sessions.loadGuidance(session, load).loading;
+      if (!sessions.current(event.sessionID, session)) return;
+    }
+    const guidance = sessions.guidanceFor(session).guidance?.context;
+    for (const text of [guidance, journal, session.recallEpoch === epoch && recall]) {
       if (text) event.system.push({ type: "text", text });
     }
   });
