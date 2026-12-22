@@ -114,6 +114,19 @@ func TestCodexPreflight(t *testing.T) {
 	}
 }
 
+func TestCodexSessionChecksRespelledName(t *testing.T) {
+	home := registrytest.SetupHomeWith(t, map[string]string{"souls": "team.kb\thttps://a.example\t0\t-\n"})
+	stubCodex(t, home)
+	t.Setenv("servers", "[]")
+	if err := PinCodexEndpoints("first"); err != nil {
+		t.Fatal(err)
+	}
+	err := VerifyCodexEndpoint("first", "team_kb", true)
+	if err == nil || strings.Contains(err.Error(), "not registered") {
+		t.Fatalf("respelled pin: %v", err)
+	}
+}
+
 func TestCodexSessionReusedName(t *testing.T) {
 	home := registrytest.SetupHome(t)
 	stubCodex(t, home)

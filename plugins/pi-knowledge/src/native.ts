@@ -90,7 +90,7 @@ export function piConfigs(cwd: string, trusted: boolean): string[] {
   return trusted ? [join(agent, "mcp.json"), join(cwd, ".pi", "mcp.json")] : [join(agent, "mcp.json")];
 }
 
-const fold = (name: string) => name.replaceAll("-", "_");
+export const fold = (name: string) => name.replaceAll("-", "_");
 
 function launch(server: Record<string, unknown>): string {
   const env = isRecord(server.env) ? Object.entries(server.env).sort() : [];

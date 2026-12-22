@@ -9,6 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/latebit-io/demarkus/protocol/toolvocab"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"
 )
 
 // Args is tool arguments: an object or JSON text.
@@ -290,30 +293,31 @@ func cursorGate(_ string, v Verdict) (any, bool) {
 	}
 }
 
-// NormalizeCall unwraps the pi-mcp-adapter "mcp" proxy: when the tool is the
-// literal "mcp", the real tool name is input.tool and the real args are
-// input.args (a JSON string or an object). Direct calls pass through unchanged.
+// NormalizeCall unwraps pi-mcp-adapter's "mcp" proxy; others pass unchanged.
 func NormalizeCall(tool string, input map[string]any) (name string, args map[string]any) {
 	if input == nil {
 		input = map[string]any{}
 	}
-	if tool != "mcp" {
+	name, _ = input["tool"].(string)
+	if tool != "mcp" || name == "" {
 		return tool, input
 	}
-	t, ok := input["tool"].(string)
-	if !ok || t == "" {
-		return tool, input
+	if server, _ := input["server"].(string); server != "" {
+		if known, _, ok := toolvocab.Suffix(name); ok {
+			name = known
+		}
+		name = toolname.Qualify(name, server)
 	}
 	switch raw := input["args"].(type) {
 	case string:
 		var parsed map[string]any
 		if json.Unmarshal([]byte(raw), &parsed) == nil {
-			return t, parsed
+			return name, parsed
 		}
-		return t, map[string]any{}
+		return name, map[string]any{}
 	case map[string]any:
-		return t, raw
+		return name, raw
 	default:
-		return t, map[string]any{}
+		return name, map[string]any{}
 	}
 }

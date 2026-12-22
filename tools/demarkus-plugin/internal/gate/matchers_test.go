@@ -61,6 +61,27 @@ func TestHookMatchersNameTheStoreWrites(t *testing.T) {
 	}
 }
 
+func TestPiProxyKnowsEveryTool(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugins", "pi-memory", "src", "plugin.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`STORE_TOOL = /\(\?:\^\|_\)\(mark_\(\?:([a-z_|]+)\)\)\$/`).FindStringSubmatch(string(raw))
+	if m == nil {
+		t.Fatal("no STORE_TOOL pattern")
+	}
+	got := strings.Split(m[1], "|")
+	slices.Sort(got)
+	want := make([]string, 0, len(toolvocab.Known))
+	for tool := range toolvocab.Known {
+		want = append(want, strings.TrimPrefix(tool, toolvocab.Prefix))
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("STORE_TOOL names %v, want %v", got, want)
+	}
+}
+
 func TestCursorRecallMatcherCoversEverySoulRead(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "plugins", "cursor-memory", "hooks", "hooks.json"))
 	if err != nil {

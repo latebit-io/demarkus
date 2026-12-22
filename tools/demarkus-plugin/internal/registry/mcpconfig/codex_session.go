@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/statefile"
+	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"
 )
 
 type sessionPin struct {
@@ -113,10 +116,8 @@ func VerifyCodexEndpoint(session, server string, registered bool) error {
 	if err := json.Unmarshal(data, &pins); err != nil {
 		return err
 	}
-	for slug, pin := range pins {
-		if config.SameName(slug, server) {
-			return pin.verify(slug)
-		}
+	if slug := toolname.Named(slices.Sorted(maps.Keys(pins)), server); slug != "" {
+		return pins[slug].verify(slug)
 	}
 	if registered {
 		return errors.New("endpoint not registered at session start")

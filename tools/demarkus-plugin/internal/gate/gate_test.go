@@ -307,12 +307,43 @@ func TestMcpProxyUnwrap(t *testing.T) {
 	}
 }
 
+func TestMcpProxyRoutesToTheNamedServer(t *testing.T) {
+	t.Setenv("DEMARKUS_MEMORY_STRICTNESS", "block")
+	t.Setenv("DEMARKUS_GOVERNANCE_STRICTNESS", "block")
+	repo := t.TempDir()
+	setupHome(t, map[string]string{
+		"souls":             "other-x\tmark://o.example\t0\t-\n",
+		"knowledge-systems": "corp\norg.kb\n",
+		"project-souls":     repo + "\tother-x\n",
+	})
+	tagless := map[string]any{"url": "/x.md"}
+	tagged := map[string]any{"url": "/x.md", "body": "# X", "metadata": map[string]any{"tags": "a"}}
+	policy := map[string]any{"url": "/.well-known/demarkus/policy.md", "body": "# P", "metadata": map[string]any{"tags": "a"}}
+	for _, c := range []struct {
+		inner, server string
+		args          map[string]any
+		want, reason  string
+	}{
+		{"mark_publish", "other-x", tagged, "allow", ""},
+		{"other_2d_x_mark_publish", "other-x", tagless, "block", "no metadata.tags"},
+		{"mark_publish", "corp", policy, "block", "changes a governance document"},
+		{"mark_publish", "org.kb", policy, "block", "changes a governance document"},
+		{"mark_publish", "stranger", tagless, "allow", ""},
+	} {
+		d := mustEval(t, &Input{Tool: "mcp", Cwd: repo, Input: map[string]any{"tool": c.inner, "server": c.server, "args": c.args}})
+		if d.Decision != c.want || !strings.Contains(d.Reason, c.reason) {
+			t.Errorf("%s @%s: got %q (%s), want %s (%s)", c.inner, c.server, d.Decision, d.Reason, c.want, c.reason)
+		}
+	}
+}
+
 func TestUnrelatedServerAllowed(t *testing.T) {
 	t.Setenv("DEMARKUS_MEMORY_STRICTNESS", "block")
 	setupHome(t, nil)
-	// not the local memory, not a registered remote memory or knowledge system → allow
-	if d := mustEval(t, &Input{Tool: "someother_mark_publish", Input: map[string]any{"url": "/x.md"}}); d.Decision != "allow" {
-		t.Fatalf("unrelated server: want allow, got %q", d.Decision)
+	for _, tool := range []string{"someother_mark_publish", "mcp__hub__describe_tool__mark_publish"} {
+		if d := mustEval(t, &Input{Tool: tool, Input: map[string]any{"url": "/x.md"}}); d.Decision != "allow" {
+			t.Errorf("%s: want allow, got %q", tool, d.Decision)
+		}
 	}
 }
 

@@ -25,6 +25,8 @@ func TestParse(t *testing.T) {
 		{"benchmark_notes_mark_publish", "benchmark_notes", "publish", true},
 		{"mcp__benchmark-notes__mark_publish", "benchmark-notes", "publish", true},
 		{"bookmark_publish", "", "", false},
+		{"mcp__team___mark_publish", "team_", "publish", true},
+		{"mcp__team____mark_publish", "team__", "publish", true},
 	}
 	for _, c := range cases {
 		pt, ok := Parse(c.tool)
@@ -62,6 +64,78 @@ func TestRoutingSurvivesMarkInTheServerName(t *testing.T) {
 	}
 	if slug, err := KnowledgeScope("benchmark_notes_mark_publish"); err != nil || slug != "benchmark-notes" {
 		t.Errorf("knowledge scope = %q, %v, want benchmark-notes", slug, err)
+	}
+}
+
+func TestRoutingSurvivesDotsInTheSlug(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"souls": "me.v2\tmark://b.example\t0\t-\n", "knowledge-systems": "org_kb\norg.kb\na-b_c.d\n"})
+	for _, tool := range []string{
+		"mcp__me.v2__mark_publish", "me_v2_mark_publish", "mcp__me_v2__mark_publish",
+		"me_2e_v2_mark_publish", "mcp__me_2e_v2_mark_publish", "mcp___mcpns_me_2e_v2__mark_publish",
+	} {
+		if id, err := MemoryTargetID(tool); err != nil || id != "me.v2" {
+			t.Errorf("MemoryTargetID(%q) = %q, %v, want me.v2", tool, id, err)
+		}
+	}
+	for tool, want := range map[string]string{
+		"mcp__org_kb__mark_publish":                "org_kb",
+		"mcp___mcpns_org_2e_kb__mark_publish":      "org.kb",
+		"mcp___mcpns_a__b__c_2e_d__mark_publish":   "a-b_c.d",
+		"mcp__orgkb__mark_publish":                 "",
+		"mcp___mcpns_org_2e_kb_2e_x__mark_publish": "",
+	} {
+		if slug, err := KnowledgeScope(tool); err != nil || slug != want {
+			t.Errorf("KnowledgeScope(%q) = %q, %v, want %q", tool, slug, err, want)
+		}
+	}
+}
+
+func TestExactNameBeatsRespelledAcrossRegistries(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"souls": "team.kb\tmark://b.example\t0\t-\n", "knowledge-systems": "team_kb\n"})
+	for _, c := range []struct{ tool, memory, knowledge string }{
+		{"mcp__team_kb__mark_publish", "", "team_kb"},
+		{"mcp__team.kb__mark_publish", "team.kb", ""},
+		{"team_2e_kb_mark_publish", "team.kb", ""},
+	} {
+		memory, err := MemoryTargetID(c.tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		knowledge, err := KnowledgeScope(c.tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if memory != c.memory || knowledge != c.knowledge {
+			t.Errorf("%s routes to memory %q, knowledge %q, want %q, %q", c.tool, memory, knowledge, c.memory, c.knowledge)
+		}
+	}
+}
+
+func TestRoutingSurvivesATrailingSeparatorInTheSlug(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"knowledge-systems": "team\nteam-\nops-\norg.kb_\n"})
+	for tool, want := range map[string]string{
+		"mcp__team__mark_publish":               "team",
+		"mcp__team___mark_publish":              "team-",
+		"mcp__team-__mark_publish":              "team-",
+		"mcp__ops___mark_publish":               "ops-",
+		"ops__mark_publish":                     "ops-",
+		"mcp___mcpns_org_2e_kb____mark_publish": "org.kb_",
+		"mcp__org.kb___mark_publish":            "org.kb_",
+	} {
+		if slug, err := KnowledgeScope(tool); err != nil || slug != want {
+			t.Errorf("KnowledgeScope(%q) = %q, %v, want %q", tool, slug, err, want)
+		}
+	}
+}
+
+func TestSimilarServerNamesStayUnregistered(t *testing.T) {
+	registrytest.SetupHomeWith(t, map[string]string{"knowledge-systems": "corp-mcp\norg.kb\nteam\n"})
+	for _, tool := range []string{
+		"mcp__team-__mark_publish", "mcp__team___mark_publish",
+		"mcp__corp__mark_publish", "corp_mark_publish", "mcp__orgkb__mark_publish", "mcp__org__mark_publish"} {
+		if slug, err := KnowledgeScope(tool); err != nil || slug != "" {
+			t.Errorf("KnowledgeScope(%q) = %q, %v, want none", tool, slug, err)
+		}
 	}
 }
 
