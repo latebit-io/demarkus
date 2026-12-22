@@ -47,8 +47,11 @@ func Parse(tool string) (Parsed, bool) {
 		return Parsed{}, false
 	}
 	server = strings.TrimPrefix(server, "mcp__")
-	server = strings.TrimSuffix(server, "__")
-	server = strings.TrimSuffix(server, "_")
+	if bare, double := strings.CutSuffix(server, "__"); double {
+		server = bare
+	} else {
+		server = strings.TrimSuffix(server, "_")
+	}
 	return Parsed{Server: server, Verb: strings.TrimPrefix(name, toolvocab.Prefix)}, true
 }
 
@@ -129,11 +132,7 @@ func MemoryServerID(server string) (string, error) {
 	if local {
 		return config.LocalMemoryID, nil
 	}
-	remotes, err := config.ListRemoteMemories()
-	if err != nil {
-		return "", err
-	}
-	return named(remotes, server), nil
+	return registered(server, config.ListRemoteMemories, config.ListKnowledgeSystems)
 }
 
 // KnowledgeScope is the registered knowledge-system slug a tool targets, or
@@ -152,21 +151,52 @@ func KnowledgeSystem(server string) (string, error) {
 	if err != nil || local {
 		return "", err
 	}
-	systems, err := config.ListKnowledgeSystems()
+	return registered(server, config.ListKnowledgeSystems, config.ListRemoteMemories)
+}
+
+func registered(server string, own, other func() ([]string, error)) (string, error) {
+	slugs, err := own()
 	if err != nil {
 		return "", err
 	}
-	return named(systems, server), nil
+	slug := named(slugs, server)
+	if slug == "" || config.SameName(slug, server) {
+		return slug, nil
+	}
+	others, err := other()
+	if err != nil {
+		return "", err
+	}
+	if config.SameName(named(others, server), server) {
+		return "", nil
+	}
+	return slug, nil
 }
 
-// named is the slug server names, or "".
 func named(slugs []string, server string) string {
-	for _, slug := range slugs {
-		if config.SameName(slug, server) {
-			return slug
+	for _, same := range []func(slug, server string) bool{config.SameName, respelled} {
+		for _, slug := range slugs {
+			if same(slug, server) {
+				return slug
+			}
 		}
 	}
 	return ""
+}
+
+var namespaceEscape = strings.NewReplacer("-", "__", "_", "__", ".", "_2e_")
+
+func respelled(slug, server string) bool {
+	if encoded, ok := strings.CutPrefix(server, "_mcpns_"); ok {
+		return config.SameName(namespaceEscape.Replace(slug), encoded)
+	}
+	for _, dot := range []string{"_", "_2e_"} {
+		name := strings.ReplaceAll(slug, ".", dot)
+		if config.SameName(name, server) || config.SameName(strings.TrimRight(name, "-_"), server) {
+			return true
+		}
+	}
+	return false
 }
 
 // TargetsMemory reports a tool that targets a memory this plugin routes: the

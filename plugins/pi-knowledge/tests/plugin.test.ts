@@ -49,7 +49,7 @@ esac
   assert.match(messages[0].content, /https:\/\/example\.org\/\$&/);
   const call = hooks.get("tool_call")!;
   const args = { url: "mark://team/doc", metadata: { tags: "topic" } };
-  const proxy = (raw: unknown) => ({ toolName: "mcp", input: { tool: "org_mark_publish", args: raw } });
+  const proxy = (raw: unknown) => ({ toolName: "mcp", input: { tool: "org_mark_publish", server: "org", args: raw } });
   for (const malformed of ["{", "null", [], 45]) assert.ok((await call(proxy(malformed), ctx)).block);
   assert.ok((await call(proxy(args), { ...ctx, hasUI: false })).block);
   assert.ok((await call(proxy(args), { ...ctx, ui: { confirm: async () => false } })).block);
