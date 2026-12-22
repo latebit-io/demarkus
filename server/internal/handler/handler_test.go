@@ -3013,3 +3013,23 @@ func (unknownOutcomeStore) Publish(context.Context, storagebackend.WriteRequest)
 func (s unknownOutcomeStore) Append(ctx context.Context, req storagebackend.WriteRequest) (*storefmt.Document, error) {
 	return s.Publish(ctx, req)
 }
+
+type abortableStream struct {
+	*mockStream
+	aborted bool
+}
+
+func (s *abortableStream) Abort() { s.aborted = true }
+
+func TestUnknownWriteOutcomeAbortsTheStream(t *testing.T) {
+	b := fileBackend(t)
+	h := newHandler(b, writeTokens(nil))
+	h.store = &refusingStore{DocumentStore: b.Store, err: storagebackend.ErrOutcomeUnknown}
+	for verb, body := range map[string]string{protocol.VerbPublish: "more\n", protocol.VerbAppend: "more\n", protocol.VerbArchive: ""} {
+		stream := &abortableStream{mockStream: newMockStream(verb + " /doc.md\n---\nauth: " + testWriteToken + "\nexpected-version: 1\n---\n" + body)}
+		h.HandleStream(t.Context(), stream)
+		if !stream.aborted || stream.output.Len() != 0 {
+			t.Errorf("%s: aborted = %v, output %q; want an abort and no response", verb, stream.aborted, stream.output.String())
+		}
+	}
+}

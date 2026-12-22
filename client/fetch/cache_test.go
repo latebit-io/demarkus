@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -90,5 +91,51 @@ func TestFetchTreatsACacheReadErrorAsAMiss(t *testing.T) {
 	got, err := c.Fetch(t.Context(), FetchRequest{Host: host, Path: "/doc.md"})
 	if err != nil || got.Response.Body != "# Doc\n" {
 		t.Fatalf("fetch = %+v, %v, want the server's answer", got, err)
+	}
+}
+
+func TestFetchSeesTwoVersionsSavedInTheSameSecond(t *testing.T) {
+	const saved = "2026-12-22T10:00:05Z"
+	var version atomic.Int32
+	version.Store(1)
+	host := startTestServer(t, func(req protocol.Request) protocol.Response {
+		etag := fmt.Sprintf("etag-%d", version.Load())
+		if req.Metadata["if-none-match"] == etag || req.Metadata["if-modified-since"] == saved {
+			return protocol.Response{Status: protocol.StatusNotModified}
+		}
+		return protocol.Response{
+			Status:   protocol.StatusOK,
+			Metadata: map[string]string{"etag": etag, "modified": saved},
+			Body:     fmt.Sprintf("# Version %d\n", version.Load()),
+		}
+	})
+	c := NewClient(Options{Insecure: true, Cache: &memoryCache{}})
+	defer c.Close()
+
+	for want := int32(1); want <= 2; want++ {
+		version.Store(want)
+		got, err := c.Fetch(t.Context(), FetchRequest{Host: host, Path: "/doc.md"})
+		if err != nil || got.FromCache || got.Response.Body != fmt.Sprintf("# Version %d\n", want) {
+			t.Fatalf("version %d: fetch = %+v, %v", want, got, err)
+		}
+	}
+}
+
+func TestFetchRevalidatesByTimeWithoutAnEtag(t *testing.T) {
+	const saved = "2026-12-22T10:00:05Z"
+	host := startTestServer(t, func(req protocol.Request) protocol.Response {
+		if req.Metadata["if-modified-since"] == saved {
+			return protocol.Response{Status: protocol.StatusNotModified}
+		}
+		return protocol.Response{Status: protocol.StatusOK, Metadata: map[string]string{"modified": saved}, Body: "# Doc\n"}
+	})
+	c := NewClient(Options{Insecure: true, Cache: &memoryCache{}})
+	defer c.Close()
+
+	for _, cached := range []bool{false, true} {
+		got, err := c.Fetch(t.Context(), FetchRequest{Host: host, Path: "/doc.md"})
+		if err != nil || got.FromCache != cached || got.Response.Body != "# Doc\n" {
+			t.Fatalf("fetch = %+v, %v, want from cache %v", got, err, cached)
+		}
 	}
 }

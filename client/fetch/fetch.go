@@ -298,8 +298,7 @@ func (c *Client) cachedRead(ctx context.Context, host string, encoded protocol.R
 				req.Metadata = maps.Clone(encoded.Metadata)
 				if etag := cached.Response.Metadata["etag"]; etag != "" {
 					req.Metadata["if-none-match"] = etag
-				}
-				if mod := cached.Response.Metadata["modified"]; mod != "" {
+				} else if mod := cached.Response.Metadata["modified"]; mod != "" {
 					req.Metadata["if-modified-since"] = mod
 				}
 			}
@@ -350,6 +349,9 @@ func (c *Client) requestOnConnContext(ctx context.Context, conn *quic.Conn, req 
 		}
 		return Result{}, &sentError{cause: fmt.Errorf("read response: %w", err)}
 	}
+	if resp.Status == "" {
+		return Result{}, &sentError{cause: errNoStatus}
+	}
 
 	return Result{Response: resp}, nil
 }
@@ -382,6 +384,8 @@ func sendRequest(ctx context.Context, stream *quic.Stream, req protocol.Request)
 	return nil
 }
 
+var errNoStatus = errors.New("server closed the request without a status")
+
 // sentError wraps a failure that happened after request bytes left the client.
 type sentError struct{ cause error }
 
@@ -409,6 +413,7 @@ const (
 
 func (c *Client) retry(ctx context.Context, host string, resend bool, fn func(conn *quic.Conn) (Result, error)) (Result, error) {
 	var lastErr error
+	blank := false
 	for attempt := range maxRetries {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
@@ -438,6 +443,13 @@ func (c *Client) retry(ctx context.Context, host string, resend bool, fn func(co
 		}
 		if ctx.Err() != nil {
 			return Result{}, ctx.Err()
+		}
+
+		if errors.Is(err, errNoStatus) {
+			if blank {
+				return Result{}, err
+			}
+			blank = true
 		}
 
 		lastErr = err
@@ -615,7 +627,7 @@ func isConnectionError(err error) bool {
 	if err == nil || errors.Is(err, ErrResponseBudget) || isStreamError(err) {
 		return false
 	}
-	if isTimeoutError(err) || isTemporaryError(err) || isConnectionClosed(err) {
+	if isTimeoutError(err) || isTemporaryError(err) || isConnectionClosed(err) || errors.Is(err, errNoStatus) {
 		return true
 	}
 	errStr := err.Error()

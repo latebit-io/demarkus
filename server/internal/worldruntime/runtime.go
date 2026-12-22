@@ -28,12 +28,16 @@ import (
 
 const maxRateWaitBudget = 10 * time.Second
 
+const timeoutAnswerGrace = time.Second
+
 // ErrClosing is Exchange's answer once the runtime is closing.
 var ErrClosing = errors.New("world runtime: closing")
 
 // Config defines one runtime and transfers backend ownership on success.
 type Config struct {
-	Name         string
+	Name string
+	// Identity names the stored world across runtimes that serve it.
+	Identity     string
 	Store        backend.Store
 	CloseBackend func() error
 	TokensFile   string
@@ -97,6 +101,7 @@ type Runtime struct {
 	limiter        *ratelimit.Limiter
 	logger         *slog.Logger
 	closeBackend   func() error
+	identity       string
 	changes        *changefeed.Hub
 	watches        *fanout.Fanout
 
@@ -160,6 +165,7 @@ func New(config *Config) (*Runtime, error) {
 		requireGate:    config.RequireGate,
 		logger:         logger,
 		closeBackend:   config.CloseBackend,
+		identity:       config.Identity,
 		changes:        config.Changes,
 	}
 	if config.Changes != nil {
@@ -229,8 +235,7 @@ func (r *Runtime) Endpoint(authority string) quicserve.Endpoint {
 	return &runtimeEndpoint{runtime: r, logger: r.logger.With("authority", authority), authority: authority}
 }
 
-// Gates builds the gate of a bearer connection to authority, once per
-// connection; an error refuses the connection.
+// Gates builds the gate of a bearer connection to authority.
 type Gates = func(authority string) (protocol.Gate, error)
 
 // Gatable is a routed endpoint that also serves bearer connections.
@@ -383,6 +388,7 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 	inProcess := parsed != nil
 	r, logger := endpoint.runtime, endpoint.logger
 	if !r.beginStream() {
+		endpoint.refuse(stream, remote, handler.ErrorResponse(protocol.StatusServerError, "this world is restarting or was removed, try again later"))
 		if err := stream.Close(); err != nil {
 			logger.Debug("closing rejected stream", "error", err)
 		}
@@ -397,7 +403,7 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 	}()
 
 	if !r.withinRate(ctx, remote, logger) {
-		r.refuse(stream, remote, logger)
+		endpoint.refuse(stream, remote, protocol.Response{Status: protocol.StatusRateLimited})
 		return
 	}
 	h := r.handler.WithLogger(logger)
@@ -417,7 +423,7 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 	held, admitted := r.takeSlot(ctx, remote, logger)
 	uploaded()
 	if !admitted {
-		r.refuse(stream, remote, logger)
+		endpoint.refuse(stream, remote, protocol.Response{Status: protocol.StatusRateLimited})
 		return
 	}
 	defer held.release()
@@ -430,7 +436,7 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 		if err := stream.SetReadDeadline(deadline); err != nil {
 			logger.Debug("setting stream read deadline", "error", err)
 		}
-		if err := stream.SetWriteDeadline(deadline); err != nil {
+		if err := stream.SetWriteDeadline(deadline.Add(timeoutAnswerGrace)); err != nil {
 			logger.Debug("setting stream write deadline", "error", err)
 		}
 	}
@@ -445,6 +451,10 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 		grant, err := endpoint.gate(requestCtx, req)
 		// The bearer is not a capability token; the handler never sees it.
 		delete(req.Metadata, "auth")
+		if err != nil && requestCtx.Err() != nil {
+			endpoint.refuse(stream, remote, handler.ErrorResponse(protocol.StatusServerError, "request timed out"))
+			return
+		}
 		if err != nil {
 			h.Deny(stream, req, gateDenial(err))
 			return
@@ -461,14 +471,30 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 	h.Serve(requestCtx, stream, req)
 }
 
-func (r *Runtime) refuse(stream quicserve.Stream, remote net.Addr, logger *slog.Logger) {
-	if err := r.writeRateLimited(stream); err != nil {
-		logger.Warn("writing rate-limited response", "ip", ratelimit.ExtractIP(remote), "error", err)
+func (endpoint *runtimeEndpoint) refuse(stream quicserve.Stream, remote net.Addr, resp protocol.Response) {
+	if _, err := resp.WriteTo(boundedWriter{stream: stream, budget: endpoint.runtime.budget()}); err != nil {
+		endpoint.logger.Warn("writing refusal", "status", resp.Status, "ip", ratelimit.ExtractIP(remote), "error", err)
 	}
 }
 
 func (endpoint *runtimeEndpoint) ServeStream(ctx context.Context, remote net.Addr, stream quicserve.Stream) {
 	endpoint.serve(ctx, remote, stream, nil)
+}
+
+// Retired reports whether the runtime has started closing.
+func (r *Runtime) Retired() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closing
+}
+
+// Retired reports whether the endpoint's runtime has started closing.
+func (endpoint *runtimeEndpoint) Retired() bool { return endpoint.runtime.Retired() }
+
+// SameServer reports whether other serves the same stored world.
+func (endpoint *runtimeEndpoint) SameServer(other quicserve.Endpoint) bool {
+	next, ok := other.(*runtimeEndpoint)
+	return ok && next.runtime.identity != "" && next.runtime.identity == endpoint.runtime.identity
 }
 
 // RequiresGate reports whether the world refuses ungated streams.
@@ -540,12 +566,17 @@ func (r *Runtime) Drain() {
 	}
 }
 
+// Retire refuses new streams; Close still has to run.
+func (r *Runtime) Retire() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closing = true
+}
+
 // Close stops runtime-local workers, drains streams, then closes the backend.
 func (r *Runtime) Close() error {
 	r.closeOnce.Do(func() {
-		r.mu.Lock()
-		r.closing = true
-		r.mu.Unlock()
+		r.Retire()
 		if r.watchCancel != nil {
 			r.watchCancel()
 		}
@@ -562,18 +593,9 @@ func (r *Runtime) Close() error {
 	return r.closeErr
 }
 
-// writeRateLimited refuses before the request deadlines exist, so it bounds
-// its own write: a peer that stops reading must not hold the stream open.
-func (r *Runtime) writeRateLimited(stream quicserve.Stream) error {
-	if err := stream.SetWriteDeadline(time.Now().Add(r.budget())); err != nil {
-		return fmt.Errorf("set write deadline: %w", err)
-	}
-	_, err := protocol.Response{Status: protocol.StatusRateLimited}.WriteTo(stream)
-	return err
-}
-
 var (
 	_ quicserve.Endpoint = (*Runtime)(nil)
+	_ quicserve.Retirer  = (*runtimeEndpoint)(nil)
 	_ Exchanger          = (*runtimeEndpoint)(nil)
 	_ Gatable            = (*runtimeEndpoint)(nil)
 )

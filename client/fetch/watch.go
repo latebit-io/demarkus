@@ -246,6 +246,9 @@ func (w *Watch) subscribe(ctx context.Context, since protocol.Cursor) (*watchStr
 	defer stop()
 	ws := &watchStream{stream: stream, reader: protocol.NewWatchReader(stream)}
 	first, err := ws.reader.Next()
+	if errors.Is(err, io.EOF) {
+		err = errNoStatus
+	}
 	if err != nil {
 		err = &sentError{cause: fmt.Errorf("read acknowledgement: %w", err)}
 		stream.Release(err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/latebit-io/demarkus/server/internal/knowledgeconfig"
@@ -128,14 +129,12 @@ func (m *worldManager) bring(ctx context.Context, target *knowledgeconfig.WorldC
 func (m *worldManager) replaceFileWorld(ctx context.Context, target *knowledgeconfig.WorldConfig, previous *worldEntry) error {
 	name := target.Name
 	m.mu.Lock()
-	routed := previous.published
 	m.dropEntryLocked(name, previous)
-	if routed {
-		if err := m.publishLocked(); err != nil {
-			// Still routed, so it cannot close: put it back as it was.
+	if previous.published {
+		if err := m.vacateLocked(previous.config.Dir); err != nil {
 			m.reinstateLocked(name, previous)
 			m.mu.Unlock()
-			return fmt.Errorf("unroute before the replacement: %w", err)
+			return err
 		}
 	}
 	m.mu.Unlock()
@@ -155,14 +154,26 @@ func (m *worldManager) replaceFileWorld(ctx context.Context, target *knowledgeco
 
 // reinstateLocked undoes dropEntryLocked for an entry that never closed.
 func (m *worldManager) reinstateLocked(name string, entry *worldEntry) {
-	for index, retired := range m.retiring {
-		if retired.entry == entry {
-			m.retiring = append(m.retiring[:index], m.retiring[index+1:]...)
-			break
-		}
-	}
+	m.retiring = slices.DeleteFunc(m.retiring, func(retired retiredWorld) bool { return retired.entry == entry })
 	m.entries[name] = entry
 	m.setPolicyStore(name, entry.store)
+}
+
+func (m *worldManager) vacateLocked(dir string) error {
+	onDir := func(retired retiredWorld) bool { return retired.entry.config.Dir == dir }
+	if !slices.ContainsFunc(m.retiring, onDir) {
+		return nil
+	}
+	if err := m.routeLocked(); err != nil {
+		return fmt.Errorf("unroute the directory's previous world: %w", err)
+	}
+	for _, retired := range m.retiring {
+		if onDir(retired) {
+			m.retireEntryLocked(retired.name, retired.entry)
+		}
+	}
+	m.retiring = slices.DeleteFunc(m.retiring, onDir)
+	return nil
 }
 
 // open builds one world outside m.mu: store, policy seed and runtime. ctx
@@ -176,6 +187,14 @@ func (m *worldManager) open(ctx context.Context, world *knowledgeconfig.WorldCon
 	seed, err := policySeed(world)
 	if err != nil {
 		return nil, fmt.Errorf("policy seed: %w", err)
+	}
+	if world.IsFile() {
+		m.mu.Lock()
+		err = m.vacateLocked(world.Dir)
+		m.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
 	}
 	store, err := m.openStore(ctx, world, worldstore.Hooks{
 		Logger:     m.logger.With("world", world.Name),
@@ -261,10 +280,18 @@ func (m *worldManager) publish() error {
 	return err
 }
 
-// publishLocked rebuilds the router and token-coordinator views from
-// the live entries. A failure keeps that surface's previous view and is
-// returned to the caller; every apply re-attempts, so it self-heals.
 func (m *worldManager) publishLocked() error {
+	if err := m.routeLocked(); err != nil {
+		return err
+	}
+	for _, retired := range m.retiring {
+		m.retireEntryLocked(retired.name, retired.entry)
+	}
+	m.retiring = nil
+	return nil
+}
+
+func (m *worldManager) routeLocked() error {
 	mappings := make([]snirouter.Mapping, 0, len(m.entries))
 	worlds := make([]tokenWorld, 0, len(m.entries))
 	for name, entry := range m.entries {
@@ -293,9 +320,8 @@ func (m *worldManager) publishLocked() error {
 	}
 	// The router left them only now; a failed publish keeps them serving.
 	for _, retired := range m.retiring {
-		m.retireEntryLocked(retired.name, retired.entry)
+		retired.entry.runtime.Retire()
 	}
-	m.retiring = nil
 	return nil
 }
 
