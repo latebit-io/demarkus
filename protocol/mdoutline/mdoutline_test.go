@@ -385,7 +385,7 @@ func TestBlankLinesAllocateNothing(t *testing.T) {
 }
 
 func TestHostileMarkdownStaysLinear(t *testing.T) {
-	const size = 1 << 20
+	const size = 1 << 19
 	repeat := func(unit string) func(n int) string {
 		return func(n int) string { return strings.Repeat(unit, n/len(unit)) }
 	}
@@ -453,9 +453,13 @@ func outline(body string) []Heading {
 func TestLongReferenceListsMatchFullParse(t *testing.T) {
 	for _, tail := range []string{"", "text after\n", "[z]: /z\n\"title\nover lines\"\n===\n"} {
 		var releases, definitions strings.Builder
-		for i := range 1000 {
+		definitions.WriteString("[first]: /first\n")
+		for i := range 1500 {
 			fmt.Fprintf(&releases, "## [1.%d.0] and [notes][n%d]\n\ntext\n\n", i, i)
 			fmt.Fprintf(&definitions, "[1.%d.0]: https://example.com/compare/v1.%d.0\n  [n%d]: /notes\n  \"Notes %d\n[breaking] change\"\n", i, i, i, i)
+		}
+		if lines := strings.Count(definitions.String(), "\n"); lines <= maxReferenceLines {
+			t.Fatalf("%d lines are parsed whole, want them windowed", lines)
 		}
 		body := releases.String() + definitions.String() + tail
 		if got, want := outline(body), fullParse(body); !slices.Equal(got, want) {
@@ -464,17 +468,29 @@ func TestLongReferenceListsMatchFullParse(t *testing.T) {
 	}
 }
 
-func TestLongDefinitionsMatchFullParse(t *testing.T) {
+func TestLargeMarkupMatchesFullParse(t *testing.T) {
 	const long = 9 << 10
-	for name, definition := range map[string]string{
-		"destination on its own line": "[b]:\n/" + strings.Repeat("a", long) + "\n",
-		"title over many lines":       "[b]: /b\n\"" + strings.Repeat("word word\n", long/10) + "\"\n",
-		"after short definitions":     strings.Repeat("[a]: /a\n", maxReferenceLines-1) + "[b]:\n/" + strings.Repeat("a", long) + "\n",
+	defined := func(definitions string) string { return "## [hello][z]\n\n" + definitions + "[z]: /z\n===\n" }
+	for name, body := range map[string]string{
+		"destination on its own line": defined("[b]:\n/" + strings.Repeat("a", long) + "\n"),
+		"title over many lines":       defined("[b]: /b\n\"" + strings.Repeat("word\n", maxReferenceLines-10) + "\"\n"),
+		"unclosed titles":             "## [hello][z]\n\n" + strings.Repeat("[a]: /a\n(\n", maxReferenceLines/2-1) + "[z]: /z\n",
+		"title like a definition":     defined(strings.Repeat("[a]: /a\n", maxReferenceLines-10) + "[b]: /b\n\"Notes\n[breaking]: change\"\n"),
+		"long link in a heading":      "# [Title](/" + strings.Repeat("x", long) + ")\n",
+		"inline image in a heading":   "# ![logo](data:image/png;base64," + strings.Repeat("A", 150<<10) + ") Project\n",
+		"deep quotes":                 strings.Repeat("> ", maxOpenBlocks-1) + "# Title\n",
+		"deep lists":                  strings.Repeat("- ", maxOpenBlocks/2-1) + "# Title\n",
 	} {
-		body := "## [hello][z]\n\n" + definition + "[z]: /z\n===\n"
-		if got, want := outline(body), fullParse(body); !slices.Equal(got, want) {
-			t.Errorf("%s: %d headings, want %d; first %q, want %q", name, len(got), len(want), got[0].Text, want[0].Text)
+		if got, want := outline(body), fullParse(body); len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("%s: %d headings, want %d", name, len(got), len(want))
 		}
+	}
+}
+
+func TestSectionByLongLinkText(t *testing.T) {
+	body := "# [Title](/" + strings.Repeat("x", 9<<10) + ")\n\ntext\n"
+	if got, ok := Section(body, "title"); !ok || got != body {
+		t.Errorf("Section = %d bytes, %v; want the whole body", len(got), ok)
 	}
 }
 

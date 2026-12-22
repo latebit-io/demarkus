@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	maxOpenBlocks      = 32
-	maxReferenceLines  = 1 << 10
-	maxInlineHeading   = 1 << 10
+	maxOpenBlocks      = 100
+	maxReferenceLines  = 4 << 10
+	maxInlineCost      = 1 << 20
 	inlineMarkupBytes  = "\\`*_[]!<"
 	defaultTransformer = 100
 )
@@ -115,7 +115,13 @@ func (r blankRunReader) AdvanceLine() {
 func headingText(h *ast.Heading, src []byte, document parser.Context) string {
 	raw := h.Lines().Value(src)
 	var b strings.Builder
-	if len(raw) > maxInlineHeading || !bytes.ContainsAny(raw, inlineMarkupBytes) {
+	markup := 0
+	for _, c := range raw {
+		if strings.IndexByte(inlineMarkupBytes, c) >= 0 {
+			markup++
+		}
+	}
+	if markup == 0 || markup*len(raw) > maxInlineCost {
 		for _, line := range h.Lines().Sliced(0, h.Lines().Len()) {
 			line = line.TrimRightSpace(src)
 			b.Write(line.Value(src))
