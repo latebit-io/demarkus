@@ -3,7 +3,9 @@ package knowledgeserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -470,12 +472,21 @@ func TestConnectionsFollowAReplacedWorld(t *testing.T) {
 			}
 		}
 	}
+	fresh := func(stage string) {
+		t.Helper()
+		for i, addr := range addrs {
+			if got := exchange(t, dialBearer(t, addr, bearerAuthority), health); got.Status != protocol.StatusOK {
+				t.Errorf("%s, listener %d: fresh connection: status %q", stage, i, got.Status)
+			}
+		}
+	}
 
 	check("before", protocol.StatusOK)
 	reload(worldFragment("alice", testWorldID, alice, false) + bobWorld)
 	check("replaced", protocol.StatusOK)
 	reload(strings.Replace(worldFragment("alice", testWorldID, alice, true), "gs://memory-alice", "gs://moved-alice", 1) + bobWorld)
 	check("same world ID in another bucket", protocol.StatusServerError)
+	fresh("moved bucket")
 	reload(worldFragment("alice", testWorldID, alice, true) + bobWorld)
 	check("original bucket back", protocol.StatusOK)
 	reload(bobWorld)
@@ -483,11 +494,7 @@ func TestConnectionsFollowAReplacedWorld(t *testing.T) {
 	carol := strings.Replace(worldFragment("carol", "72b471f7-8d38-4c89-b44a-6f4f8b1a4f48", writeTokens(t, dir, "carol"), true), "- carol.", "- alice.", 1)
 	reload(carol + bobWorld)
 	check("authority given to another world", protocol.StatusServerError)
-	for i, addr := range addrs {
-		if got := exchange(t, dialBearer(t, addr, bearerAuthority), health); got.Status != protocol.StatusOK {
-			t.Errorf("listener %d: fresh connection to the other world: status %q", i, got.Status)
-		}
-	}
+	fresh("other world")
 	reload(worldFragment("alice", testWorldID, alice, true) + bobWorld)
 	check("added back", protocol.StatusOK)
 }
@@ -604,6 +611,57 @@ func TestFileWorldOpensOnlyAVacatedDirectory(t *testing.T) {
 				t.Errorf("events = %q, want leaving closed before its directory opens", events)
 			}
 			h.manager.beforeRetire = nil
+		})
+	}
+}
+
+func TestStagedWorldGoesLiveWithItsCurrentTokens(t *testing.T) {
+	for name, takeover := range map[string]bool{"a later reload": false, "a directory takeover": true} {
+		t.Run(name, func(t *testing.T) {
+			dir, content := t.TempDir(), t.TempDir()
+			world := func(name, dir string) string {
+				return fileWorldFragment(name, filepath.Join(content, dir), filepath.Join(content, name+".toml"), false)
+			}
+			grant := func(name, secret string) {
+				t.Helper()
+				tokens := fmt.Sprintf("[tokens.w]\nhash = %q\npaths = [\"/*\"]\noperations = [\"publish\"]\n", protocol.HashToken(secret))
+				if err := os.WriteFile(filepath.Join(content, name+".toml"), []byte(tokens), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, secret := range map[string]string{"live": "revoked", "staged": "revoked", "leaving": "leaving", "renamed": "renamed"} {
+				grant(name, secret)
+			}
+			live, leaving := world("live", "live"), world("leaving", "shared")
+			h := newHarness(dir)
+			reload := func(worlds string) {
+				t.Helper()
+				h.writeFragment(t, "worlds:\n"+worlds)
+				if err := h.manager.Reload(); err != nil {
+					t.Fatalf("reload: %v", err)
+				}
+			}
+			h.writeFragment(t, "worlds:\n"+live+leaving)
+			if err := h.open(t, "worldsFile: worlds.yaml\n", worldStores(bucketworlds.ForWorlds(noBuckets))); err != nil {
+				t.Fatal(err)
+			}
+			reload(live + leaving + world("staged", "staged"))
+			if h.routes("staged.example.com") {
+				t.Fatal("a world sharing a live token went live")
+			}
+
+			grant("live", "live")
+			grant("staged", "staged")
+			if err := h.manager.Tokens().Reload(); err != nil {
+				t.Fatalf("token reload: %v", err)
+			}
+			if takeover {
+				leaving = world("renamed", "shared")
+			}
+			reload(live + leaving + world("staged", "staged"))
+			if hashes := h.tokens(t, "staged").Hashes(); !h.routes("staged.example.com") || !slices.Equal(hashes, []string{protocol.HashToken("staged")}) {
+				t.Errorf("staged world routed = %v with tokens %q, want only its current one", h.routes("staged.example.com"), hashes)
+			}
 		})
 	}
 }

@@ -292,6 +292,9 @@ func (m *worldManager) publishLocked() error {
 }
 
 func (m *worldManager) routeLocked() error {
+	if err := m.reloadStagedTokensLocked(); err != nil {
+		return fmt.Errorf("reload staged tokens: %w", err)
+	}
 	mappings := make([]snirouter.Mapping, 0, len(m.entries))
 	worlds := make([]tokenWorld, 0, len(m.entries))
 	for name, entry := range m.entries {
@@ -402,15 +405,9 @@ func (m *worldManager) retryPending() {
 	}
 }
 
-// republish is the retry loop's publish, staged tokens first.
 func (m *worldManager) republish() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.reloadStagedTokensLocked(); err != nil {
-		m.logger.Error("staged token reload failed; publish deferred", "error", err)
-		m.needsPublish = true
-		return
-	}
 	if err := m.publishLocked(); err != nil {
 		m.logger.Error("publish after world retry failed", "error", err)
 		m.needsPublish = true
