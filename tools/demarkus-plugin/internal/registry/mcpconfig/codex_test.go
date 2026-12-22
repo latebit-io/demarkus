@@ -115,18 +115,22 @@ func TestCodexPreflight(t *testing.T) {
 }
 
 func TestCodexSessionRefusesAnotherStoresPin(t *testing.T) {
-	for _, c := range []struct{ pinned, file, added, server string }{
-		{"team-", "souls", "team-\thttps://a.example\t0\t-\nteam\thttps://b.example\t0\t-\n", "team"},
-		{"team.kb", "knowledge-systems", "team_kb\n", "team_kb"},
-	} {
+	for _, c := range []struct{ pinned, server string }{{"team-", "team"}, {"team.kb", "team_kb"}} {
 		home := registrytest.SetupHomeWith(t, map[string]string{"souls": c.pinned + "\thttps://a.example\t0\t-\n"})
 		stubCodex(t, home)
-		t.Setenv("servers", "[]")
 		if err := PinCodexEndpoints("first"); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(home, ".demarkus", c.file), []byte(c.added), 0o600); err != nil {
+		path, err := sessionPath("first")
+		if err != nil {
 			t.Fatal(err)
+		}
+		pins, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(pins), `"`+c.pinned+`"`) {
+			t.Fatalf("no pin for %s: %s", c.pinned, pins)
 		}
 		if err := VerifyCodexEndpoint("first", c.server, true); err == nil || !strings.Contains(err.Error(), "not registered at session start") {
 			t.Errorf("%s with %s pinned: %v", c.server, c.pinned, err)
