@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -373,20 +374,48 @@ func (c *countedStore) Close() error {
 
 var health = protocol.Request{Verb: protocol.VerbFetch, Path: "/health"}
 
-func holdRequest(t *testing.T, conn *quic.Conn) *quic.Stream {
+type heldRequest struct {
+	conn              *quic.Conn
+	stream            *quic.Stream
+	taken             atomic.Bool
+	admitted, release chan struct{}
+}
+
+func (held *heldRequest) gates(string) (protocol.Gate, error) {
+	return func(ctx context.Context, _ protocol.Request) (protocol.Grant, error) {
+		if held.taken.CompareAndSwap(false, true) {
+			close(held.admitted)
+			select {
+			case <-held.release:
+			case <-ctx.Done():
+				return protocol.Grant{}, ctx.Err()
+			}
+		}
+		return protocol.Grant{Label: "eve"}, nil
+	}, nil
+}
+
+func (h *worldsTestHarness) holdRequest(t *testing.T, authority string) *heldRequest {
 	t.Helper()
-	stream, err := conn.OpenStreamSync(t.Context())
+	held := &heldRequest{admitted: make(chan struct{}), release: make(chan struct{})}
+	held.conn = dialBearer(t, serveWorlds(t, gatedSelector(h.manager.Router().Selector(), held.gates)), authority)
+	stream, err := held.conn.OpenStreamSync(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stream.Write([]byte("FETCH /hea")); err != nil {
+	if _, err := stream.Write([]byte("FETCH /health\n")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if got := exchange(t, conn, health); got.Status != protocol.StatusOK {
-		t.Fatalf("before the reload: status %q", got.Status)
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
 	}
-	return stream
+	held.stream = stream
+	select {
+	case <-held.admitted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server never admitted the held request")
+	}
+	return held
 }
 
 func (h *worldsTestHarness) startReload(t *testing.T, worlds string) <-chan error {
@@ -397,13 +426,14 @@ func (h *worldsTestHarness) startReload(t *testing.T, worlds string) <-chan erro
 	return reloaded
 }
 
-func finishReload(t *testing.T, held *quic.Stream, reloaded <-chan error) {
+func (held *heldRequest) finishReload(t *testing.T, reloaded <-chan error) {
 	t.Helper()
-	if err := held.Close(); err != nil {
-		t.Fatal(err)
-	}
+	close(held.release)
 	if err := <-reloaded; err != nil {
 		t.Fatalf("reload: %v", err)
+	}
+	if got, err := protocol.ParseResponse(held.stream); err != nil || got.Status != protocol.StatusOK {
+		t.Errorf("request in flight: %+v, %v", got, err)
 	}
 }
 
@@ -461,22 +491,15 @@ func TestConnectionsFollowAReplacedWorld(t *testing.T) {
 func TestReplacedWorldAnswersTheRequestInFlight(t *testing.T) {
 	alice := writeTokens(t, t.TempDir(), "alice")
 	h := newWorldsHarness(t, "worlds:\n"+worldFragment("alice", testWorldID, alice, true))
-	conn := dialBearer(t, serveWorlds(t, h.manager.Router().Selector()), bearerAuthority)
-	held := holdRequest(t, conn)
+	held := h.holdRequest(t, bearerAuthority)
 	old := h.runtime(t, "alice")
 
 	reloaded := h.startReload(t, worldFragment("alice", testWorldID, alice, false))
 	eventually(t, "the old world to retire", old.Retired)
-	if got := exchange(t, conn, health); got.Status != protocol.StatusOK {
+	if got := exchange(t, held.conn, health); got.Status != protocol.StatusOK {
 		t.Errorf("request during the drain: status %q", got.Status)
 	}
-	if _, err := held.Write([]byte("lth\n")); err != nil {
-		t.Fatal(err)
-	}
-	finishReload(t, held, reloaded)
-	if got, err := protocol.ParseResponse(held); err != nil || got.Status != protocol.StatusOK {
-		t.Errorf("request in flight: %+v, %v", got, err)
-	}
+	held.finishReload(t, reloaded)
 }
 
 func TestReloadRetiresEveryWorldBeforeDraining(t *testing.T) {
@@ -484,12 +507,11 @@ func TestReloadRetiresEveryWorldBeforeDraining(t *testing.T) {
 	alice, bob := writeTokens(t, dir, "alice"), writeTokens(t, dir, "bob")
 	aliceWorld := worldFragment("alice", testWorldID, alice, true)
 	h := newWorldsHarness(t, "worlds:\n"+aliceWorld+worldFragment("bob", testWorldIDB, bob, true))
-	addr := serveWorlds(t, h.manager.Router().Selector())
-	aliceConn, bobConn := dialBearer(t, addr, bearerAuthority), dialBearer(t, addr, otherAuthority)
+	aliceConn := dialBearer(t, serveWorlds(t, h.manager.Router().Selector()), bearerAuthority)
 	if got := exchange(t, aliceConn, health); got.Status != protocol.StatusOK {
 		t.Fatalf("before the reload: status %q", got.Status)
 	}
-	held := holdRequest(t, bobConn)
+	held := h.holdRequest(t, otherAuthority)
 
 	reloaded := h.startReload(t, aliceWorld+"    gated: true\n")
 	got := exchange(t, aliceConn, health)
@@ -504,7 +526,7 @@ func TestReloadRetiresEveryWorldBeforeDraining(t *testing.T) {
 		t.Errorf("reload ended before the held request: %v", err)
 	default:
 	}
-	finishReload(t, held, reloaded)
+	held.finishReload(t, reloaded)
 }
 
 func TestFileWorldSwapDoesNotWaitForOtherWorlds(t *testing.T) {
@@ -516,12 +538,11 @@ func TestFileWorldSwapDoesNotWaitForOtherWorlds(t *testing.T) {
 	if err := h.open(t, "worldsFile: worlds.yaml\n", worldStores(bucketworlds.ForWorlds(noBuckets))); err != nil {
 		t.Fatal(err)
 	}
-	addr := serveWorlds(t, h.manager.Router().Selector())
-	leavingConn, changedConn := dialBearer(t, addr, "leaving.example.com"), dialBearer(t, addr, "changed.example.com")
+	changedConn := dialBearer(t, serveWorlds(t, h.manager.Router().Selector()), "changed.example.com")
 	if got := exchange(t, changedConn, health); got.Status != protocol.StatusOK {
 		t.Fatalf("before the reload: status %q", got.Status)
 	}
-	held := holdRequest(t, leavingConn)
+	held := h.holdRequest(t, "leaving.example.com")
 	old := h.runtime(t, "changed")
 
 	reloaded := h.startReload(t, changed+"    limits:\n      maxWatches: 512\n")
@@ -537,10 +558,10 @@ func TestFileWorldSwapDoesNotWaitForOtherWorlds(t *testing.T) {
 	if !old.Retired() || got.Status != protocol.StatusOK {
 		t.Errorf("changed world: retired = %v, status %q while another world drains; want true and ok", old.Retired(), got.Status)
 	}
-	if got := exchange(t, leavingConn, health); got.Status != protocol.StatusServerError {
+	if got := exchange(t, held.conn, health); got.Status != protocol.StatusServerError {
 		t.Errorf("removed world: status %q, want server-error", got.Status)
 	}
-	finishReload(t, held, reloaded)
+	held.finishReload(t, reloaded)
 }
 
 func TestFileWorldOpensOnlyAVacatedDirectory(t *testing.T) {

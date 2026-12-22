@@ -59,9 +59,7 @@ type Endpoint interface {
 
 // Retirer is an Endpoint replaceable under its connections.
 type Retirer interface {
-	// Retired reports whether the endpoint has stopped serving.
 	Retired() bool
-	// SameServer reports whether other serves the same logical server.
 	SameServer(other Endpoint) bool
 }
 
@@ -531,7 +529,6 @@ func (s *quicStream) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Abort makes Close reset the stream, for an unknown outcome.
 func (s *quicStream) Abort() { s.cut.Store(true) }
 
 func (s *quicStream) Close() error {

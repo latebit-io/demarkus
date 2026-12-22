@@ -35,8 +35,7 @@ var ErrClosing = errors.New("world runtime: closing")
 
 // Config defines one runtime and transfers backend ownership on success.
 type Config struct {
-	Name string
-	// Identity names the stored world across runtimes that serve it.
+	Name         string
 	Identity     string
 	Store        backend.Store
 	CloseBackend func() error
@@ -488,10 +487,8 @@ func (r *Runtime) Retired() bool {
 	return r.closing
 }
 
-// Retired reports whether the endpoint's runtime has started closing.
 func (endpoint *runtimeEndpoint) Retired() bool { return endpoint.runtime.Retired() }
 
-// SameServer reports whether other serves the same stored world.
 func (endpoint *runtimeEndpoint) SameServer(other quicserve.Endpoint) bool {
 	next, ok := other.(*runtimeEndpoint)
 	return ok && next.runtime.identity != "" && next.runtime.identity == endpoint.runtime.identity

@@ -304,9 +304,6 @@ func (m *worldManager) routeLocked() error {
 			worlds = append(worlds, tokenWorld{name: name, runtime: entry.runtime})
 		}
 	}
-	// Prevalidate tokens, then let SwapWith pair routing with the token
-	// commit (it rolls routing back if the commit loses the tiny
-	// validate-to-commit race).
 	if err := m.tokens.ValidateWorlds(worlds); err != nil {
 		return err
 	}

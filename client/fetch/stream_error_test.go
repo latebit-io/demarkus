@@ -89,7 +89,7 @@ func blankFirstConnection(t *testing.T) (srv *testServer, requests *atomic.Int32
 		}
 		requests.Add(1)
 		if retired.CompareAndSwap(nil, conn) || retired.Load() == conn {
-			_ = stream.Close()
+			_ = stream.Close() // close error: the client's result shows it
 			return
 		}
 		answerOK(stream)
@@ -155,8 +155,8 @@ func TestResponseWithoutAStatusIsRetriedOnce(t *testing.T) {
 					return
 				}
 				requests.Add(1)
-				_, _ = stream.Write([]byte(answer))
-				_ = stream.Close()
+				_, _ = stream.Write([]byte(answer)) // write error: the client's result shows it
+				_ = stream.Close()                  // close error: the client's result shows it
 			})
 			c := NewClient(Options{Insecure: true})
 			t.Cleanup(c.Close)
@@ -185,13 +185,14 @@ func TestCutResponseIsRetriedNotCached(t *testing.T) {
 		if requests.Add(1) == 1 {
 			body = "# Who"
 		}
+		// write error: the client's result shows it
 		_, _ = protocol.Response{Status: protocol.StatusOK, Metadata: map[string]string{"etag": "whole"}, Body: body}.WriteTo(stream)
 		if body != whole {
 			time.Sleep(50 * time.Millisecond)
 			stream.CancelWrite(0)
 			return
 		}
-		_ = stream.Close()
+		_ = stream.Close() // close error: the client's result shows it
 	})
 	c := NewClient(Options{Insecure: true, Cache: &memoryCache{}})
 	t.Cleanup(c.Close)
