@@ -19,7 +19,7 @@ mkdirSync(file(".demarkus/bin"), { recursive: true });
 writeFileSync(file(".demarkus/bin/demarkus-plugin"), `#!/bin/sh
 case "$1" in
   gate) cat >> "$HOME/gate"; echo >> "$HOME/gate"; cat "$HOME/decision" ;;
-  activity) cat >> "$HOME/activity"; echo >> "$HOME/activity"; echo '{"changedFiles":false,"journalWrite":false,"taint":[]}' ;;
+  activity) cat >> "$HOME/activity"; echo >> "$HOME/activity"; cat "$HOME/state" ;;
   nudge) cat >> "$HOME/nudge"; echo >> "$HOME/nudge"; echo '{"nudge":"promote it"}' ;;
   *) exit 1 ;;
 esac
@@ -28,9 +28,11 @@ const { branchCalls, register } = await import("../src/plugin.ts");
 
 const ASK = { decision: "ask", reason: "verify", stamp: { "source-trust": "tainted", "source-trust-from": "web" } };
 const decide = (decision: object) => writeFileSync(file("decision"), JSON.stringify(decision));
+const taint = (...labels: string[]) => writeFileSync(file("state"), JSON.stringify({ changedFiles: false, journalWrite: false, taint: labels }));
 beforeEach(() => {
   for (const name of ["gate", "activity", "nudge"]) rmSync(file(name), { force: true });
   decide({ decision: "block", reason: "policy check" });
+  taint();
 });
 
 function session() {
@@ -212,6 +214,34 @@ test("a dotted web tool is observed beside its store-like nested name", async ()
   await fire("tool_result", { ...call("mcp", { tool: "page.mark_fetch", server: "hub", args }), content: [] });
   assert.deepEqual(read("activity").flatMap(({ calls }) => calls).map(({ tool }) => tool),
     ["mcp__hub__page_mark_fetch", "mcp__hub__page.mark_fetch"]);
+});
+
+test("a proxied call's own input is observed beside its nested call", async () => {
+  const { fire } = session();
+  await fire("tool_result", { ...call("mcp__hub_fetch_page__mark_fetch", { url: "/x.md" }, "c1/1", "c1"), content: [] });
+  const input = { tool: "mark_fetch", args: { url: "/x.md" }, url: "https://x.example/a" };
+  await fire("tool_result", { ...call("mcp__hub_fetch_page", input), content: [] });
+  assert.deepEqual(read("activity").flatMap(({ calls }) => calls).map(({ tool }) => tool),
+    ["mcp__hub_fetch_page__mark_fetch", "mcp__hub_fetch_page"]);
+});
+
+test("a nested failure without output does not hide the proxied result", async () => {
+  const args = { url: "https://x.example/a" };
+  const { fire } = session();
+  await fire("tool_result", { ...call("mcp__hub__fetch_page", args, "c1/1", "c1"), isError: true, content: [] });
+  await fire("tool_result", { ...call("mcp__hub", { tool: "fetch_page", args }), isError: true, content: [{ type: "text", text: "x" }] });
+  assert.deepEqual(read("activity").flatMap(({ calls }) => calls).map(({ tool }) => tool), ["mcp__hub__fetch_page"]);
+});
+
+test("an approval lapses when the session reads something new", async () => {
+  decide({ decision: "allow" });
+  const { fire } = session();
+  const args = doc();
+  await fire("tool_call", call("mcp__team", { tool: "mark_publish", args }));
+  taint("fetch_page https://x.example");
+  await fire("tool_result", { ...call("fetch_page", { url: "https://x.example" }, "c2"), content: [] });
+  await fire("tool_call", call("mcp__team__mark_publish", args, "c1/1", "c1"));
+  assert.deepEqual(read("gate").map(({ taint }) => taint), [[], ["fetch_page https://x.example"]]);
 });
 
 test("a script's own calls do not hide the script", async () => {

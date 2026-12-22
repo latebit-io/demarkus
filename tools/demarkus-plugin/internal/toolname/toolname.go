@@ -159,7 +159,7 @@ func registered(server string, own, other func() ([]string, error)) (string, err
 	if err != nil {
 		return "", err
 	}
-	slug := Named(slugs, server)
+	slug := named(slugs, server)
 	if slug == "" || config.SameName(slug, server) {
 		return slug, nil
 	}
@@ -167,14 +167,13 @@ func registered(server string, own, other func() ([]string, error)) (string, err
 	if err != nil {
 		return "", err
 	}
-	if config.SameName(Named(others, server), server) {
+	if config.SameName(named(others, server), server) {
 		return "", nil
 	}
 	return slug, nil
 }
 
-// Named is the slug server names, exact first, or "".
-func Named(slugs []string, server string) string {
+func named(slugs []string, server string) string {
 	for _, same := range []func(slug, server string) bool{config.SameName, respelled} {
 		for _, slug := range slugs {
 			if same(slug, server) {

@@ -115,18 +115,18 @@ const spelling = (tool: string) =>
 const readKey = (tool: string, url?: string) => JSON.stringify([spelling(tool), STORE_TOOL.test(tool), url]);
 
 class ProxyCalls {
-  private readonly approved = new Map<string, { server: string; write: string; named: boolean }>();
+  private readonly approved = new Map<string, { server: string; write: string; named: boolean; taint: string }>();
   private readonly nested = new Map<string, Set<string>>();
 
-  approve(id: string, proxy: string, tool: string, args: Fields): void {
+  approve(id: string, proxy: string, tool: string, args: Fields, taint: string[]): void {
     const { server, verb } = splitTool(tool);
-    this.approved.set(id, { server, write: JSON.stringify([verb, args]), named: proxy === "mcp" });
+    this.approved.set(id, { server, write: JSON.stringify([verb, args]), named: proxy === "mcp", taint: JSON.stringify(taint) });
   }
 
-  consume(id: string, tool: string, args: Fields): boolean {
+  consume(id: string, tool: string, args: Fields, taint: string[]): boolean {
     const { server, verb } = splitTool(tool);
     const approval = this.approved.get(id);
-    if (approval?.write !== JSON.stringify([verb, args])) return false;
+    if (approval?.write !== JSON.stringify([verb, args]) || approval.taint !== JSON.stringify(taint)) return false;
     if (server !== approval.server && (server || !approval.named)) return false;
     return this.approved.delete(id);
   }
@@ -253,8 +253,9 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
     if (event.toolName === "mcp" && (typeof input.server !== "string" || !input.server)) {
       return { block: true, reason: `Name the MCP server this write goes to: mcp({ tool: "${tool}", server: "<server>", args }).` };
     }
-    if (event.parentToolCallId && proxies.consume(event.parentToolCallId, tool, args)) return;
-    const decision = await callGate(tool, args, ctx.cwd, (await current.activity.snapshot()).taint);
+    const { taint } = await current.activity.snapshot();
+    if (event.parentToolCallId && proxies.consume(event.parentToolCallId, tool, args, taint)) return;
+    const decision = await callGate(tool, args, ctx.cwd, taint);
     switch (decision.decision) {
       case "block":
         return { block: true, reason: decision.reason ?? "Demarkus blocked this write." };
@@ -271,7 +272,7 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
       case "warn":
         if (decision.reason) remind(`⚠️ ${decision.reason}`);
     }
-    if (proxied) proxies.approve(event.toolCallId, event.toolName, tool, args);
+    if (proxied) proxies.approve(event.toolCallId, event.toolName, tool, args, taint);
   });
 
   pi.on("tool_execution_end", (event) => {
@@ -282,14 +283,16 @@ export function register(pi: ExtensionAPI, surface: Surface, onReady?: (ctx: Ext
     const current = active(ctx);
     if (!current) return;
     const { tool, args, proxied } = normalize(event.toolName, event.input);
-    const calls = observed(event.toolName, event.input);
-    if (event.parentToolCallId) proxies.report(event.parentToolCallId, calls);
-    if (proxied && proxies.reported(event.toolCallId, observedCall(tool, args))) return;
+    const known = (call: ObservedCall) => proxied && proxies.reported(event.toolCallId, call);
+    const seen = observed(event.toolName, event.input);
+    const calls = seen.filter((call) => !known(call));
+    const evidence = !event.isError || Boolean(event.content?.length) || event.structuredContent !== undefined;
+    if (event.parentToolCallId && evidence) proxies.report(event.parentToolCallId, seen);
     if (current.ownsGate()) {
       if (!event.isError) for (const call of calls) await current.activity.record(call.tool, call);
-      else if (event.content?.length || event.structuredContent !== undefined) await current.activity.replay(calls);
+      else if (evidence) await current.activity.replay(calls);
     }
-    if (event.isError || surface !== "memory" || !tool.endsWith("mark_publish")) return;
+    if (known(observedCall(tool, args)) || event.isError || surface !== "memory" || !tool.endsWith("mark_publish")) return;
     const nudge = await callNudge({ event: "promote", tool, input: args });
     if (nudge) remind(nudge);
   });

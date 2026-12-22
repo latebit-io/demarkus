@@ -114,16 +114,23 @@ func TestCodexPreflight(t *testing.T) {
 	}
 }
 
-func TestCodexSessionChecksRespelledName(t *testing.T) {
-	home := registrytest.SetupHomeWith(t, map[string]string{"souls": "team.kb\thttps://a.example\t0\t-\n"})
-	stubCodex(t, home)
-	t.Setenv("servers", "[]")
-	if err := PinCodexEndpoints("first"); err != nil {
-		t.Fatal(err)
-	}
-	err := VerifyCodexEndpoint("first", "team_kb", true)
-	if err == nil || strings.Contains(err.Error(), "not registered") {
-		t.Fatalf("respelled pin: %v", err)
+func TestCodexSessionRefusesAnotherStoresPin(t *testing.T) {
+	for _, c := range []struct{ pinned, file, added, server string }{
+		{"team-", "souls", "team-\thttps://a.example\t0\t-\nteam\thttps://b.example\t0\t-\n", "team"},
+		{"team.kb", "knowledge-systems", "team_kb\n", "team_kb"},
+	} {
+		home := registrytest.SetupHomeWith(t, map[string]string{"souls": c.pinned + "\thttps://a.example\t0\t-\n"})
+		stubCodex(t, home)
+		t.Setenv("servers", "[]")
+		if err := PinCodexEndpoints("first"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, ".demarkus", c.file), []byte(c.added), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := VerifyCodexEndpoint("first", c.server, true); err == nil || !strings.Contains(err.Error(), "not registered at session start") {
+			t.Errorf("%s with %s pinned: %v", c.server, c.pinned, err)
+		}
 	}
 }
 
