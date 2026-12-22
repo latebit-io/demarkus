@@ -69,7 +69,7 @@ func (h *Handler) prepareLookup(ctx context.Context, req protocol.Request) (look
 	if err != nil || spec.mode != catalog.MatchSimilar {
 		return spec, err
 	}
-	spec.draft, spec.draftErr = analyzeDraft(ctx, draftAnalyses, req.Body)
+	spec.draft, spec.draftErr = analyzeDraft(ctx, h.draftAnalyses, req.Body)
 	if spec.draftErr != nil {
 		if logIt, suppressed := h.unjudgedDrafts.Allow(); logIt {
 			h.logger.Warn("lookup draft not judged", "path", sanitize(req.Path), "bytes", len(req.Body), "error", spec.draftErr, "suppressed", suppressed)

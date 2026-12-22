@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 	"github.com/latebit-io/demarkus/server/internal/auth"
@@ -54,6 +56,7 @@ type Handler struct {
 
 	unreadRequests *logthrottle.Throttle
 	unjudgedDrafts *logthrottle.Throttle
+	draftAnalyses  *semaphore.Weighted
 }
 
 // New refuses a config without a store or a logger, so neither can be missing
@@ -76,6 +79,7 @@ func New(config Config) (*Handler, error) {
 
 		unreadRequests: logthrottle.New(logthrottle.DefaultWindow),
 		unjudgedDrafts: logthrottle.New(logthrottle.DefaultWindow),
+		draftAnalyses:  semaphore.NewWeighted(draftSlots),
 	}, nil
 }
 

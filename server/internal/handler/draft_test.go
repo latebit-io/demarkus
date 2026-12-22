@@ -66,10 +66,10 @@ func TestLookupOpensNoViewBeforeItIsReady(t *testing.T) {
 		t.Fatalf("refused lookup opened %d views, want none", n)
 	}
 
-	if err := draftAnalyses.Acquire(t.Context(), draftSlots); err != nil {
+	if err := h.draftAnalyses.Acquire(t.Context(), draftSlots); err != nil {
 		t.Fatalf("hold the draft slots: %v", err)
 	}
-	defer draftAnalyses.Release(draftSlots)
+	defer h.draftAnalyses.Release(draftSlots)
 	start := time.Now()
 	resp := sendLookup(t, h, lookupReq("/", "match: similar")+neardtest.LessonDoc)
 	if resp.Metadata["match"] != protocol.MatchCatalog {
@@ -77,6 +77,21 @@ func TestLookupOpensNoViewBeforeItIsReady(t *testing.T) {
 	}
 	if len(store.opened) != 1 || store.opened[0].Sub(start) < draftWait {
 		t.Errorf("views opened at %v, want one after the draft's %v wait", store.opened, draftWait)
+	}
+}
+
+func TestDraftSlotsAreTheWorldsOwn(t *testing.T) {
+	busy, idle := lookupHandler(t, fileBackend(t)), lookupHandler(t, fileBackend(t))
+	if err := busy.draftAnalyses.Acquire(t.Context(), draftSlots); err != nil {
+		t.Fatalf("hold the draft slots: %v", err)
+	}
+	defer busy.draftAnalyses.Release(draftSlots)
+	request := lookupReq("/", "match: similar") + neardtest.LessonDoc
+	if got := sendLookup(t, busy, request).Metadata["match"]; got != protocol.MatchCatalog {
+		t.Errorf("busy world answered match %q, want catalog", got)
+	}
+	if got := sendLookup(t, idle, request).Metadata["match"]; got != protocol.MatchSimilar {
+		t.Errorf("idle world answered match %q beside a busy one, want similar", got)
 	}
 }
 

@@ -17,8 +17,6 @@ const (
 	draftWait     = 250 * time.Millisecond
 )
 
-var draftAnalyses = semaphore.NewWeighted(draftSlots)
-
 func analyzeDraft(ctx context.Context, slots *semaphore.Weighted, body string) (*neardup.Text, error) {
 	if len(body) > maxDraftBytes {
 		return nil, fmt.Errorf("%w: draft exceeds %d bytes", storagebackend.ErrBodyMatchUnavailable, maxDraftBytes)
