@@ -55,6 +55,7 @@ func TestWriteRejectionStatusMapping(t *testing.T) {
 		{name: "quota", err: fmt.Errorf("document %w: limit 10", storagebackend.ErrQuota), status: protocol.StatusNotPermitted, contains: "quota"},
 		{name: "policy violations", err: violationsError{}, status: protocol.StatusBadRequest, contains: "missing-tags"},
 		{name: "read-only store", err: fmt.Errorf("commit: %w", storagebackend.ErrReadOnly), status: protocol.StatusNotPermitted, contains: "read-only"},
+		{name: "unknown outcome", err: fmt.Errorf("commit: %w: %w", storagebackend.ErrOutcomeUnknown, context.DeadlineExceeded), status: protocol.StatusServerError, contains: "may have landed"},
 		{name: "unclassified", err: errors.New("bucket unreachable"), status: protocol.StatusServerError, contains: "internal error"},
 	}
 	requests := []struct {

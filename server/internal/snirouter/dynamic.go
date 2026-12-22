@@ -14,8 +14,6 @@ import (
 // selector and handshake hook for life while the world set changes
 // underneath. Swap validates before publishing, so routing never breaks.
 type Dynamic struct {
-	// swapMu serializes publications: the rollback in SwapWith is only
-	// safe when one writer owns the load-store-commit sequence.
 	swapMu  sync.Mutex
 	current atomic.Pointer[Router]
 }
@@ -35,9 +33,7 @@ func (d *Dynamic) Swap(mappings []Mapping) error {
 	return d.SwapWith(mappings, func() error { return nil })
 }
 
-// SwapWith validates and publishes the mapping set, then runs commit,
-// restoring the previous router on commit failure so paired views never
-// diverge from routing; the rollback discipline lives here, not in callers.
+// SwapWith publishes the mapping set once commit succeeds.
 func (d *Dynamic) SwapWith(mappings []Mapping, commit func() error) error {
 	router, err := New(mappings)
 	if err != nil {
@@ -45,12 +41,10 @@ func (d *Dynamic) SwapWith(mappings []Mapping, commit func() error) error {
 	}
 	d.swapMu.Lock()
 	defer d.swapMu.Unlock()
-	previous := d.current.Load()
-	d.current.Store(router)
 	if err := commit(); err != nil {
-		d.current.Store(previous)
 		return err
 	}
+	d.current.Store(router)
 	return nil
 }
 

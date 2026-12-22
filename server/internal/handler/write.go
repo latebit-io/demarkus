@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 	storagebackend "github.com/latebit-io/demarkus/server/internal/backend"
+	"github.com/latebit-io/demarkus/server/internal/quicserve"
 )
 
 func (h *Handler) handleArchive(ctx context.Context, call *writeCall) {
@@ -35,6 +37,18 @@ func (h *Handler) handleArchive(ctx context.Context, call *writeCall) {
 	h.writeResponse(w, resp)
 }
 
+func (h *Handler) failWrite(w io.Writer, err error) {
+	if !errors.Is(err, storagebackend.ErrOutcomeUnknown) {
+		h.writeError(w, protocol.StatusServerError, "internal error")
+		return
+	}
+	if stream, ok := w.(quicserve.Aborter); ok {
+		stream.Abort()
+		return
+	}
+	h.writeError(w, protocol.StatusServerError, "write outcome unknown; it may have landed: fetch the document before retrying")
+}
+
 // writeArchiveError answers a failed archive transition in either direction.
 func (h *Handler) writeArchiveError(call *writeCall, operation string, err error) {
 	w, reqPath, label := call.w, sanitize(call.req.Path), sanitize(call.tokenLabel)
@@ -50,7 +64,7 @@ func (h *Handler) writeArchiveError(call *writeCall, operation string, err error
 		return
 	}
 	outcome.Error("archive failed", "audit", true, "operation", operation, "path", reqPath, "token_label", label, "success", false, "error", err)
-	h.writeError(w, protocol.StatusServerError, "internal error")
+	h.failWrite(w, err)
 }
 
 // handleUnarchive is PUBLISH with an empty body: it restores an archived
@@ -238,7 +252,7 @@ func (h *Handler) writePublishError(call *writeCall, expectedVersion int, doc *s
 		h.writeError(w, refused.status, refused.message)
 	default:
 		outcome.Error("publish failed", "audit", true, "operation", "PUBLISH", "path", sanitize(req.Path), "token_label", sanitize(tokenLabel), "success", false, "error", err)
-		h.writeError(w, protocol.StatusServerError, "internal error")
+		h.failWrite(w, err)
 	}
 }
 
@@ -316,7 +330,7 @@ func (h *Handler) writeAppendError(call *writeCall, expectedVersion int, doc *st
 		h.writeError(w, refused.status, refused.message)
 	default:
 		outcome.Error("append failed", "audit", true, "operation", "APPEND", "path", sanitize(req.Path), "token_label", sanitize(tokenLabel), "success", false, "error", err)
-		h.writeError(w, protocol.StatusServerError, "internal error")
+		h.failWrite(w, err)
 	}
 }
 

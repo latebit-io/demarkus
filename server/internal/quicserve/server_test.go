@@ -1,16 +1,20 @@
 package quicserve
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	servertls "github.com/latebit-io/demarkus/server/internal/tls"
 	"github.com/quic-go/quic-go"
 )
 
@@ -331,7 +335,7 @@ type fakeConnection struct {
 }
 
 type acceptStreamResult struct {
-	stream Stream
+	stream acceptedStream
 	err    error
 }
 
@@ -358,7 +362,7 @@ func (c *fakeConnection) QUICConn() *quic.Conn {
 	return nil
 }
 
-func (c *fakeConnection) AcceptStream(ctx context.Context) (Stream, error) {
+func (c *fakeConnection) AcceptStream(ctx context.Context) (acceptedStream, error) {
 	select {
 	case result := <-c.streams:
 		return result.stream, result.err
@@ -402,18 +406,24 @@ func (c *fakeConnection) waitClosed(t *testing.T) {
 }
 
 type fakeStream struct {
-	closed    chan struct{}
-	closeOnce sync.Once
+	closed, expired       chan struct{}
+	closeOnce, expireOnce sync.Once
 }
 
 func newFakeStream() *fakeStream {
-	return &fakeStream{closed: make(chan struct{})}
+	return &fakeStream{closed: make(chan struct{}), expired: make(chan struct{})}
 }
 
 func (s *fakeStream) Read([]byte) (int, error) {
-	<-s.closed
-	return 0, io.ErrClosedPipe
+	select {
+	case <-s.closed:
+		return 0, io.ErrClosedPipe
+	case <-s.expired:
+		return 0, os.ErrDeadlineExceeded
+	}
 }
+
+func (s *fakeStream) CancelRead(quic.StreamErrorCode) {}
 
 func (s *fakeStream) Write(p []byte) (int, error) {
 	select {
@@ -430,6 +440,7 @@ func (s *fakeStream) Close() error {
 }
 
 func (s *fakeStream) SetReadDeadline(time.Time) error {
+	s.expireOnce.Do(func() { close(s.expired) })
 	return nil
 }
 
@@ -537,4 +548,289 @@ func TestHandlerContextEndsWithTheConnection(t *testing.T) {
 		t.Error(err)
 	}
 	shutdownServer(t, server, serveResult)
+}
+
+type retiringEndpoint struct {
+	endpointFunc
+	retired atomic.Bool
+	world   string
+}
+
+func (e *retiringEndpoint) Retired() bool { return e.retired.Load() }
+
+func (e *retiringEndpoint) SameServer(other Endpoint) bool {
+	next, ok := other.(*retiringEndpoint)
+	return ok && next.world == e.world
+}
+
+type fakeRoute struct {
+	atomic.Pointer[retiringEndpoint]
+}
+
+func (r *fakeRoute) selectEndpoint(*quic.Conn) (Endpoint, error) {
+	if endpoint := r.Load(); endpoint != nil {
+		return endpoint, nil
+	}
+	return nil, errors.New("no endpoint")
+}
+
+func TestRetiredEndpointHandsLaterStreamsToItsReplacement(t *testing.T) {
+	listener := newFakeListener()
+	server := newServer(listener, discardLogger())
+	connection := newFakeConnection()
+	listener.accept(connection)
+
+	oldServed, newServed, release := make(chan Stream, 2), make(chan Stream, 2), make(chan struct{})
+	first := &retiringEndpoint{endpointFunc: func(_ context.Context, _ net.Addr, stream Stream) {
+		oldServed <- stream
+		<-release
+	}}
+	second := &retiringEndpoint{endpointFunc: func(_ context.Context, _ net.Addr, stream Stream) { newServed <- stream }}
+	var route fakeRoute
+	route.Store(first)
+	serveResult := runServe(server, route.selectEndpoint)
+	next := func(served <-chan Stream) {
+		t.Helper()
+		stream := newFakeStream()
+		connection.accept(stream)
+		if got := waitForStream(t, served); got != stream {
+			t.Fatalf("served %v, want %v", got, stream)
+		}
+	}
+
+	next(oldServed)
+	first.retired.Store(true)
+	route.Store(nil)
+	next(oldServed)
+	route.Store(second)
+	next(newServed)
+	next(newServed)
+	select {
+	case <-connection.closed:
+		t.Fatal("connection closed")
+	default:
+	}
+	close(release)
+	shutdownServer(t, server, serveResult)
+}
+
+func TestUnroutedConnectionClosesOnceItsStreamsFinish(t *testing.T) {
+	for name, tt := range map[string]struct {
+		routed *retiringEndpoint
+		stays  bool
+	}{
+		"removed":          {},
+		"another world":    {routed: &retiringEndpoint{world: "b"}},
+		"replaced in time": {routed: &retiringEndpoint{world: "a"}, stays: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			listener := newFakeListener()
+			server := newServer(listener, discardLogger())
+			server.unroutedGrace, server.closeLinger = 50*time.Millisecond, 20*time.Millisecond
+			connection := newFakeConnection()
+			listener.accept(connection)
+			slow, served, release := newFakeStream(), make(chan Stream, 8), make(chan struct{})
+			endpoint := &retiringEndpoint{world: "a", endpointFunc: func(_ context.Context, _ net.Addr, stream Stream) {
+				served <- stream
+				if stream == slow {
+					<-release
+				}
+			}}
+			var route fakeRoute
+			route.Store(endpoint)
+			serveResult := runServe(server, route.selectEndpoint)
+			connection.accept(slow)
+			waitForStream(t, served)
+			endpoint.retired.Store(true)
+			route.Store(nil)
+			connection.accept(newFakeStream())
+			waitForStream(t, served)
+			if tt.routed != nil {
+				tt.routed.endpointFunc = func(_ context.Context, _ net.Addr, stream Stream) { t.Errorf("unexpected stream %v", stream) }
+				if tt.stays {
+					tt.routed.endpointFunc = func(_ context.Context, _ net.Addr, stream Stream) { served <- stream }
+				}
+				route.Store(tt.routed)
+			}
+
+			time.Sleep(150 * time.Millisecond)
+			connection.accept(newFakeStream())
+			waitForStream(t, served)
+			select {
+			case <-connection.closed:
+				t.Fatal("connection closed under a stream still being served")
+			default:
+			}
+			close(release)
+			if tt.stays {
+				select {
+				case <-connection.closed:
+					t.Fatal("connection closed although its world is routed")
+				case <-time.After(150 * time.Millisecond):
+				}
+			} else {
+				connection.waitClosed(t)
+			}
+			shutdownServer(t, server, serveResult)
+		})
+	}
+}
+
+func TestCutResponseIsResetNotEnded(t *testing.T) {
+	tlsConfig, err := servertls.GenerateDevConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := Listen(Config{Address: "127.0.0.1:0", TLSConfig: tlsConfig, Logger: discardLogger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := bytes.Repeat([]byte("x"), 2<<20)
+	answered := make(chan struct{}, 2)
+	serveResult := runServe(server, func(*quic.Conn) (Endpoint, error) {
+		return endpointFunc(func(_ context.Context, _ net.Addr, stream Stream) {
+			request, err := io.ReadAll(stream)
+			if err != nil {
+				t.Errorf("read request: %v", err)
+			}
+			if string(request) == "unknown" {
+				stream.(interface{ Abort() }).Abort()
+				if err := stream.Close(); err != nil {
+					t.Errorf("close: %v", err)
+				}
+				return
+			}
+			if string(request) == "slow" {
+				if err := stream.SetWriteDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+					t.Errorf("set deadline: %v", err)
+				}
+			}
+			if _, err := stream.Write(full); (err != nil) != (string(request) == "slow") {
+				t.Errorf("%s: write error = %v", request, err)
+			}
+			if err := stream.Close(); err != nil {
+				t.Errorf("close: %v", err)
+			}
+			answered <- struct{}{}
+		}), nil
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	conn, err := quic.DialAddr(ctx, server.Addr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: tlsConfig.NextProtos}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(kind string) *quic.Stream {
+		t.Helper()
+		stream, err := conn.OpenStreamSync(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := stream.Write([]byte(kind)); err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return stream
+	}
+
+	cut := request("slow")
+	waitClosed(t, answered, "the slow answer")
+	body, err := io.ReadAll(cut)
+	if _, reset := errors.AsType[*quic.StreamError](err); !reset {
+		t.Errorf("cut response: read %d of %d bytes, error %v; want a stream reset", len(body), len(full), err)
+	}
+	body, err = io.ReadAll(request("unknown"))
+	if _, reset := errors.AsType[*quic.StreamError](err); !reset || len(body) != 0 {
+		t.Errorf("aborted response: read %d bytes, error %v; want a stream reset", len(body), err)
+	}
+	if body, err := io.ReadAll(request("whole")); err != nil || !bytes.Equal(body, full) {
+		t.Errorf("whole response: read %d of %d bytes, error %v", len(body), len(full), err)
+	}
+	if err := conn.CloseWithError(0, ""); err != nil {
+		t.Errorf("close connection: %v", err)
+	}
+	shutdownServer(t, server, serveResult)
+}
+
+func TestActivityIsQuietOnlyAfterItsPeriod(t *testing.T) {
+	var a activity
+	a.begin()
+	if a.quiet(0) {
+		t.Error("quiet with a stream open")
+	}
+	a.end()
+	if !a.quiet(0) || a.quiet(time.Hour) {
+		t.Errorf("after the end: quiet(0) = %v, quiet(1h) = %v, want true and false", a.quiet(0), a.quiet(time.Hour))
+	}
+}
+
+type uploadingStream struct {
+	*fakeStream
+	finished, canceled chan struct{}
+	cancelOnce         sync.Once
+}
+
+func (s *uploadingStream) Read([]byte) (int, error) {
+	select {
+	case <-s.finished:
+		return 0, io.EOF
+	case <-s.canceled:
+		return 0, io.ErrClosedPipe
+	}
+}
+
+func (s *uploadingStream) CancelRead(quic.StreamErrorCode) {
+	s.cancelOnce.Do(func() { close(s.canceled) })
+}
+
+func TestUnroutedConnectionWaitsForItsRefusals(t *testing.T) {
+	listener := newFakeListener()
+	server := newServer(listener, discardLogger())
+	server.unroutedGrace, server.closeLinger, server.unroutedLimit = 20*time.Millisecond, 20*time.Millisecond, 400*time.Millisecond
+	slow := &uploadingStream{fakeStream: newFakeStream(), finished: make(chan struct{}), canceled: make(chan struct{})}
+	served := make(chan Stream, 2)
+	endpoint := &retiringEndpoint{endpointFunc: func(_ context.Context, _ net.Addr, stream Stream) {
+		select {
+		case served <- stream:
+		default:
+		}
+	}}
+	var route fakeRoute
+	route.Store(endpoint)
+	serveResult := runServe(server, route.selectEndpoint)
+	quiet, busy := newFakeConnection(), newFakeConnection()
+	listener.accept(quiet)
+	listener.accept(busy)
+	quiet.accept(newFakeStream())
+	busy.accept(newFakeStream())
+	waitForStream(t, served)
+	waitForStream(t, served)
+	endpoint.retired.Store(true)
+	route.Store(nil)
+
+	quiet.streams <- acceptStreamResult{stream: slow}
+	waitForStream(t, served)
+	select {
+	case <-slow.canceled:
+		t.Error("refused upload cut off")
+	case <-quiet.closed:
+		t.Error("connection closed under a refused upload")
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(slow.finished)
+	quiet.waitClosed(t)
+
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		select {
+		case <-busy.closed:
+			shutdownServer(t, server, serveResult)
+			return
+		case busy.streams <- acceptStreamResult{stream: newFakeStream()}:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a busy client kept its unrouted connection")
+		}
+	}
 }

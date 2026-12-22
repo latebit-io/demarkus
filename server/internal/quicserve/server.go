@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/quic-go/quic-go"
 )
 
@@ -25,6 +26,9 @@ type Stream interface {
 	SetReadDeadline(time.Time) error
 	SetWriteDeadline(time.Time) error
 }
+
+// Aborter is a stream that can reset instead of ending.
+type Aborter interface{ Abort() }
 
 // ConnState is what stream handlers share per connection, reached through
 // the stream context.
@@ -53,7 +57,13 @@ type Endpoint interface {
 	ServeStream(context.Context, net.Addr, Stream)
 }
 
-// Selector chooses the endpoint pinned to an accepted connection.
+// Retirer is an Endpoint replaceable under its connections.
+type Retirer interface {
+	Retired() bool
+	SameServer(other Endpoint) bool
+}
+
+// Selector chooses a connection's endpoint, again once it retires.
 type Selector func(*quic.Conn) (Endpoint, error)
 
 // Config configures a QUIC server listener.
@@ -81,6 +91,10 @@ type Server struct {
 	drained      chan struct{}
 	drainOnce    sync.Once
 	serveDone    chan struct{}
+
+	unroutedGrace time.Duration
+	closeLinger   time.Duration
+	unroutedLimit time.Duration
 
 	stopOnce sync.Once
 	stopDone chan struct{}
@@ -112,14 +126,17 @@ func Listen(config Config) (*Server, error) {
 func newServer(listener connectionListener, logger *slog.Logger) *Server {
 	acceptCtx, cancelAccept := context.WithCancel(context.Background())
 	return &Server{
-		listener:     listener,
-		logger:       logger,
-		acceptCtx:    acceptCtx,
-		cancelAccept: cancelAccept,
-		connections:  make(map[*trackedConnection]struct{}),
-		drained:      make(chan struct{}),
-		serveDone:    make(chan struct{}),
-		stopDone:     make(chan struct{}),
+		listener:      listener,
+		logger:        logger,
+		acceptCtx:     acceptCtx,
+		cancelAccept:  cancelAccept,
+		connections:   make(map[*trackedConnection]struct{}),
+		drained:       make(chan struct{}),
+		serveDone:     make(chan struct{}),
+		unroutedGrace: unroutedGrace,
+		closeLinger:   closeLinger,
+		unroutedLimit: unroutedLimit,
+		stopDone:      make(chan struct{}),
 	}
 }
 
@@ -157,6 +174,7 @@ func (s *Server) Serve(ctx context.Context, selector Selector) error {
 		tracked := &trackedConnection{
 			connection: connection,
 			server:     s,
+			selector:   selector,
 			handlerCtx: handlerCtx,
 			cancel:     cancelHandler,
 		}
@@ -164,7 +182,7 @@ func (s *Server) Serve(ctx context.Context, selector Selector) error {
 			tracked.close()
 			continue
 		}
-		go s.serveConnection(tracked, selector)
+		go s.serveConnection(tracked)
 	}
 }
 
@@ -190,10 +208,10 @@ func (s *Server) finishServing() {
 	close(s.serveDone)
 }
 
-func (s *Server) serveConnection(tracked *trackedConnection, selector Selector) {
+func (s *Server) serveConnection(tracked *trackedConnection) {
 	defer s.untrack(tracked)
 
-	endpoint, err := selector(tracked.connection.QUICConn())
+	endpoint, err := tracked.selector(tracked.connection.QUICConn())
 	if err != nil {
 		s.logger.Warn("quicserve: selecting endpoint failed", "remote", tracked.connection.RemoteAddr(), "error", err)
 		tracked.close()
@@ -205,22 +223,124 @@ func (s *Server) serveConnection(tracked *trackedConnection, selector Selector) 
 		return
 	}
 
+	acceptCtx, stopAccepting := context.WithCancel(s.acceptCtx)
+	defer stopAccepting()
 	for {
-		stream, err := tracked.connection.AcceptStream(s.acceptCtx)
+		stream, err := tracked.connection.AcceptStream(acceptCtx)
 		if err != nil {
-			if s.acceptCtx.Err() == nil {
+			if acceptCtx.Err() == nil {
 				s.logger.Debug("quicserve: accepting stream ended", "remote", tracked.connection.RemoteAddr(), "error", err)
 			}
 			break
 		}
 
+		serving, routed := s.route(tracked, endpoint)
+		endpoint = serving
+		if routed {
+			tracked.answers.begin()
+		} else {
+			tracked.refusals.begin()
+			if tracked.leaving.CompareAndSwap(false, true) {
+				go s.leave(acceptCtx, tracked, serving, stopAccepting)
+			}
+		}
 		tracked.streams.Go(func() {
-			endpoint.ServeStream(tracked.handlerCtx, tracked.connection.RemoteAddr(), stream)
+			serving.ServeStream(tracked.handlerCtx, tracked.connection.RemoteAddr(), stream)
+			if routed {
+				tracked.answers.end()
+				s.release(acceptCtx, stream)
+				return
+			}
+			s.release(acceptCtx, stream)
+			tracked.refusals.end()
 		})
 	}
 
 	tracked.streams.Wait()
 	tracked.close()
+}
+
+const (
+	unroutedGrace = 5 * time.Second
+	closeLinger   = time.Second
+	unroutedLimit = 15 * time.Second
+	unreadTimeout = 10 * time.Second
+	unreadLimit   = protocol.MaxBodyLength + 2*protocol.MaxRequestFrontmatterLength
+)
+
+type activity struct {
+	mu    sync.Mutex
+	open  int
+	ended time.Time
+}
+
+func (a *activity) begin() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.open++
+}
+
+func (a *activity) end() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.open--
+	a.ended = time.Now()
+}
+
+func (a *activity) quiet(period time.Duration) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.open == 0 && time.Since(a.ended) >= period
+}
+
+func (s *Server) leave(ctx context.Context, tracked *trackedConnection, retired Endpoint, stop func()) {
+	defer tracked.leaving.Store(false)
+	started, wait := time.Now(), s.unroutedGrace
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if _, routed := s.route(tracked, retired); routed {
+			return
+		}
+		refusalsDone := tracked.refusals.quiet(s.closeLinger) || time.Since(started) >= s.unroutedLimit
+		if refusalsDone && tracked.answers.quiet(s.closeLinger) {
+			stop()
+			return
+		}
+		wait = s.closeLinger
+	}
+}
+
+func (s *Server) release(ctx context.Context, stream acceptedStream) {
+	cancel := func() { stream.CancelRead(0) }
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	if err := stream.SetReadDeadline(time.Now().Add(unreadTimeout)); err != nil {
+		s.logger.Debug("quicserve: setting unread request deadline", "error", err)
+		return
+	}
+	if _, err := io.CopyN(io.Discard, stream, unreadLimit); err != nil && !errors.Is(err, io.EOF) {
+		s.logger.Debug("quicserve: discarding unread request", "error", err)
+	}
+}
+
+func (s *Server) route(tracked *trackedConnection, endpoint Endpoint) (Endpoint, bool) {
+	retirer, ok := endpoint.(Retirer)
+	if !ok || !retirer.Retired() {
+		return endpoint, true
+	}
+	next, err := tracked.selector(tracked.connection.QUICConn())
+	if err != nil {
+		s.logger.Debug("quicserve: retired endpoint has no replacement", "remote", tracked.connection.RemoteAddr(), "error", err)
+		return endpoint, false
+	}
+	if next == nil || !retirer.SameServer(next) {
+		return endpoint, false
+	}
+	return next, true
 }
 
 func (s *Server) track(connection *trackedConnection) bool {
@@ -356,10 +476,17 @@ type acceptedConnection interface {
 	QUICConn() *quic.Conn
 	// Context ends when the connection does, whichever side closed it.
 	Context() context.Context
-	AcceptStream(context.Context) (Stream, error)
+	AcceptStream(context.Context) (acceptedStream, error)
 	RemoteAddr() net.Addr
 	CloseWithError(quic.ApplicationErrorCode, string) error
 }
+
+type acceptedStream interface {
+	Stream
+	CancelRead(quic.StreamErrorCode)
+}
+
+var _ Aborter = (*quicStream)(nil)
 
 type quicListener struct {
 	*quic.Listener
@@ -381,17 +508,48 @@ func (c *quicConnection) QUICConn() *quic.Conn {
 	return c.Conn
 }
 
-func (c *quicConnection) AcceptStream(ctx context.Context) (Stream, error) {
-	return c.Conn.AcceptStream(ctx)
+func (c *quicConnection) AcceptStream(ctx context.Context) (acceptedStream, error) {
+	stream, err := c.Conn.AcceptStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &quicStream{Stream: stream}, nil
+}
+
+type quicStream struct {
+	*quic.Stream
+	cut atomic.Bool
+}
+
+func (s *quicStream) Write(p []byte) (int, error) {
+	n, err := s.Stream.Write(p)
+	if err != nil {
+		s.cut.Store(true)
+	}
+	return n, err
+}
+
+func (s *quicStream) Abort() { s.cut.Store(true) }
+
+func (s *quicStream) Close() error {
+	if s.cut.Load() {
+		s.CancelWrite(0)
+		return nil
+	}
+	return s.Stream.Close()
 }
 
 type trackedConnection struct {
 	connection acceptedConnection
 	server     *Server
+	selector   Selector
 	handlerCtx context.Context
 	cancel     context.CancelFunc
 	streams    sync.WaitGroup
 	closeOnce  sync.Once
+	answers    activity
+	refusals   activity
+	leaving    atomic.Bool
 }
 
 func (c *trackedConnection) close() {

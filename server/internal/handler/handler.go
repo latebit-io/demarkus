@@ -316,7 +316,7 @@ func (h *Handler) writeParseError(w io.Writer, err error) {
 		h.writeError(w, protocol.StatusBadRequest, "bad request")
 		return
 	}
-	unread := errorResponse(protocol.StatusServerError, "could not read request")
+	unread := ErrorResponse(protocol.StatusServerError, "could not read request")
 	if !errors.Is(err, ErrUnread) {
 		h.logger.Error("parse request failed", "error", err)
 		h.writeResponse(w, unread)
@@ -343,10 +343,11 @@ func (h *Handler) handleHealth(w io.Writer) {
 }
 
 func (h *Handler) writeError(w io.Writer, status, message string) {
-	h.writeResponse(w, errorResponse(status, message))
+	h.writeResponse(w, ErrorResponse(status, message))
 }
 
-func errorResponse(status, message string) protocol.Response {
+// ErrorResponse is an error answer with its standard body.
+func ErrorResponse(status, message string) protocol.Response {
 	return protocol.Response{
 		Status:   status,
 		Metadata: map[string]string{},

@@ -1,6 +1,7 @@
 package knowledgeserver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -265,6 +266,7 @@ func (m *worldManager) serve(
 	}
 	runtime, err := worldruntime.New(&worldruntime.Config{
 		Name:             world.Name,
+		Identity:         cmp.Or(world.Dir, world.Bucket.URL+"#"+world.ID()),
 		Store:            writepolicy.Enforce(store, m.enforceOptions(world)),
 		CloseBackend:     store.Close,
 		Changes:          store.Changes(),

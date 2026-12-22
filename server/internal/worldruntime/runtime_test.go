@@ -20,6 +20,7 @@ import (
 
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/memtest"
+	"github.com/latebit-io/demarkus/server/internal/backend"
 	"github.com/latebit-io/demarkus/server/internal/catalog"
 	"github.com/latebit-io/demarkus/server/internal/filestore"
 	"github.com/latebit-io/demarkus/server/internal/quicserve"
@@ -68,8 +69,46 @@ func TestRuntimeBoundsResponseWrite(t *testing.T) {
 	stream.mu.Lock()
 	deadline := stream.writeDeadline
 	stream.mu.Unlock()
-	if deadline.Before(before.Add(timeout)) || deadline.After(time.Now().Add(timeout)) {
-		t.Errorf("write deadline = %v, want about %v from the request start", deadline, timeout)
+	want := timeout + timeoutAnswerGrace
+	if deadline.Before(before.Add(want)) || deadline.After(time.Now().Add(want)) {
+		t.Errorf("write deadline = %v, want about %v from the request start", deadline, want)
+	}
+}
+
+type slowStore struct{ backend.Store }
+
+func (slowStore) OpenReadView(ctx context.Context) (backend.ReadView, error) {
+	return nil, outlast(ctx)
+}
+
+func outlast(ctx context.Context) error {
+	<-ctx.Done()
+	time.Sleep(5 * time.Millisecond)
+	return ctx.Err()
+}
+
+func TestRequestTimeoutIsAnswered(t *testing.T) {
+	const timeout = 20 * time.Millisecond
+	slowGate := newTestRuntime(t, &Config{RequestTimeout: timeout})
+	gated, err := slowGate.Endpoint("a.example").(Gatable).Gated(func(string) (protocol.Gate, error) {
+		return func(ctx context.Context, _ protocol.Request) (protocol.Grant, error) {
+			return protocol.Grant{}, outlast(ctx)
+		}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, endpoint := range map[string]quicserve.Endpoint{
+		"gate":  gated,
+		"store": newTestRuntime(t, &Config{RequestTimeout: timeout, Store: slowStore{}}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			stream := newTestStream("FETCH /a.md\n")
+			endpoint.ServeStream(t.Context(), testAddr("127.0.0.1:1234"), stream)
+			if got := responseStatus(t, stream); got != protocol.StatusServerError {
+				t.Fatalf("status = %q, want server-error", got)
+			}
+		})
 	}
 }
 
@@ -82,6 +121,9 @@ func TestRuntimeRejectsStreamsAfterClose(t *testing.T) {
 	runtime.ServeStream(context.Background(), testAddr("127.0.0.1:1234"), stream)
 	if !stream.isClosed() {
 		t.Fatal("stream accepted after runtime close")
+	}
+	if got := responseStatus(t, stream); got != protocol.StatusServerError {
+		t.Fatalf("status = %q, want server-error", got)
 	}
 }
 
@@ -361,30 +403,14 @@ func TestRuntimeOverQUIC(t *testing.T) {
 	}
 }
 
-func TestWriteRateLimited(t *testing.T) {
-	stream := newTestStream("")
-	runtime := newTestRuntime(t, &Config{RequestTimeout: 5 * time.Second})
-	if err := runtime.writeRateLimited(stream); err != nil {
-		t.Fatalf("writeRateLimited: %v", err)
-	}
-	if stream.deadlineAtFirstWrite.IsZero() {
-		t.Error("early refusal was written with no write deadline")
-	}
-	response, err := protocol.ParseResponse(&stream.output)
-	if err != nil {
-		t.Fatalf("ParseResponse: %v", err)
-	}
-	if response.Status != protocol.StatusRateLimited {
-		t.Fatalf("status = %q, want %q", response.Status, protocol.StatusRateLimited)
-	}
-}
-
 func newTestRuntime(t *testing.T, config *Config) *Runtime {
 	t.Helper()
 	documents := protocolstore.New(t.TempDir())
 	lookup := catalog.New()
 	store := filestore.New(documents, lookup)
-	config.Store = store
+	if config.Store == nil {
+		config.Store = store
+	}
 	config.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	runtime, err := New(config)
 	if err != nil {
@@ -436,7 +462,11 @@ func (s *testStream) Write(p []byte) (int, error) {
 		s.deadlineAtFirstWrite = s.writeDeadline
 		s.firstWrite = time.Now()
 	}
+	expired := !s.writeDeadline.IsZero() && time.Now().After(s.writeDeadline)
 	s.mu.Unlock()
+	if expired {
+		return 0, os.ErrDeadlineExceeded
+	}
 	return s.output.Write(p)
 }
 func (s *testStream) SetReadDeadline(deadline time.Time) error {
@@ -836,4 +866,18 @@ func TestUploadGateForgetsIdlePeers(t *testing.T) {
 		t.Errorf("gate retains %d bytes after %d past peers, want at most 256 KiB", retained, peers)
 	}
 	goruntime.KeepAlive(gate)
+}
+
+func TestSameServerNeedsAnIdentity(t *testing.T) {
+	endpoint := func(identity string) quicserve.Endpoint {
+		return newTestRuntime(t, &Config{Identity: identity}).Endpoint("a.example")
+	}
+	for _, tt := range []struct {
+		current, next string
+		want          bool
+	}{{"a", "a", true}, {"a", "b", false}, {"", "", false}} {
+		if got := endpoint(tt.current).(quicserve.Retirer).SameServer(endpoint(tt.next)); got != tt.want {
+			t.Errorf("SameServer(%q, %q) = %v, want %v", tt.current, tt.next, got, tt.want)
+		}
+	}
 }

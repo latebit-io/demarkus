@@ -3,18 +3,26 @@ package knowledgeserver
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/server/blob"
 	"github.com/latebit-io/demarkus/server/internal/knowledgeconfig"
 	"github.com/latebit-io/demarkus/server/internal/peerhint"
+	"github.com/latebit-io/demarkus/server/internal/quicserve"
+	servertls "github.com/latebit-io/demarkus/server/internal/tls"
 	"github.com/latebit-io/demarkus/server/internal/worldstore"
 	"github.com/latebit-io/demarkus/server/knowledgeserver/bucketworlds"
+	"github.com/quic-go/quic-go"
 )
 
 // gatedStores is the harness's bucket factory with a gate per world: an open
@@ -364,4 +372,366 @@ func (c *countedStore) Close() error {
 	err := c.Store.Close()
 	c.closed()
 	return err
+}
+
+var health = protocol.Request{Verb: protocol.VerbFetch, Path: "/health"}
+
+type heldRequest struct {
+	conn              *quic.Conn
+	stream            *quic.Stream
+	taken             atomic.Bool
+	admitted, release chan struct{}
+}
+
+func (held *heldRequest) gates(string) (protocol.Gate, error) {
+	return func(ctx context.Context, _ protocol.Request) (protocol.Grant, error) {
+		if held.taken.CompareAndSwap(false, true) {
+			close(held.admitted)
+			select {
+			case <-held.release:
+			case <-ctx.Done():
+				return protocol.Grant{}, ctx.Err()
+			}
+		}
+		return protocol.Grant{Label: "eve"}, nil
+	}, nil
+}
+
+func (h *worldsTestHarness) holdRequest(t *testing.T, authority string) *heldRequest {
+	t.Helper()
+	held := &heldRequest{admitted: make(chan struct{}), release: make(chan struct{})}
+	held.conn = dialBearer(t, serveWorlds(t, gatedSelector(h.manager.Router().Selector(), held.gates)), authority)
+	stream, err := held.conn.OpenStreamSync(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Write([]byte("FETCH /health\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	held.stream = stream
+	select {
+	case <-held.admitted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server never admitted the held request")
+	}
+	return held
+}
+
+func (h *worldsTestHarness) startReload(t *testing.T, worlds string) <-chan error {
+	t.Helper()
+	h.writeFragment(t, "worlds:\n"+worlds)
+	reloaded := make(chan error, 1)
+	go func() { reloaded <- h.manager.Reload() }()
+	return reloaded
+}
+
+func (held *heldRequest) finishReload(t *testing.T, reloaded <-chan error) {
+	t.Helper()
+	close(held.release)
+	if err := <-reloaded; err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if got, err := protocol.ParseResponse(held.stream); err != nil || got.Status != protocol.StatusOK {
+		t.Errorf("request in flight: %+v, %v", got, err)
+	}
+}
+
+func TestConnectionsFollowAReplacedWorld(t *testing.T) {
+	dir := t.TempDir()
+	alice, bob := writeTokens(t, dir, "alice"), writeTokens(t, dir, "bob")
+	bobWorld := worldFragment("bob", testWorldIDB, bob, true)
+	h := newWorldsHarness(t, "worlds:\n"+worldFragment("alice", testWorldID, alice, true)+bobWorld)
+	open := func(string) (protocol.Gate, error) {
+		return func(context.Context, protocol.Request) (protocol.Grant, error) {
+			return protocol.Grant{Label: "eve"}, nil
+		}, nil
+	}
+	reload := func(worlds string) {
+		t.Helper()
+		h.writeFragment(t, "worlds:\n"+worlds)
+		if err := h.manager.Reload(); err != nil {
+			t.Errorf("reload: %v", err)
+		}
+	}
+	route := h.manager.Router().Selector()
+	selectors := []quicserve.Selector{route, gatedSelector(route, open)}
+	conns, addrs := make([]*quic.Conn, 0, len(selectors)), make([]string, 0, len(selectors))
+	for _, selector := range selectors {
+		addr := serveWorlds(t, selector)
+		addrs = append(addrs, addr)
+		conns = append(conns, dialBearer(t, addr, bearerAuthority))
+	}
+	check := func(stage, want string) {
+		t.Helper()
+		for i, conn := range conns {
+			if got := exchange(t, conn, health); got.Status != want {
+				t.Errorf("%s, listener %d: status %q, want %q", stage, i, got.Status, want)
+			}
+		}
+	}
+	fresh := func(stage string) {
+		t.Helper()
+		for i, addr := range addrs {
+			if got := exchange(t, dialBearer(t, addr, bearerAuthority), health); got.Status != protocol.StatusOK {
+				t.Errorf("%s, listener %d: fresh connection: status %q", stage, i, got.Status)
+			}
+		}
+	}
+
+	check("before", protocol.StatusOK)
+	reload(worldFragment("alice", testWorldID, alice, false) + bobWorld)
+	check("replaced", protocol.StatusOK)
+	reload(strings.Replace(worldFragment("alice", testWorldID, alice, true), "gs://memory-alice", "gs://moved-alice", 1) + bobWorld)
+	check("same world ID in another bucket", protocol.StatusServerError)
+	fresh("moved bucket")
+	reload(worldFragment("alice", testWorldID, alice, true) + bobWorld)
+	check("original bucket back", protocol.StatusOK)
+	reload(bobWorld)
+	check("removed", protocol.StatusServerError)
+	carol := strings.Replace(worldFragment("carol", "72b471f7-8d38-4c89-b44a-6f4f8b1a4f48", writeTokens(t, dir, "carol"), true), "- carol.", "- alice.", 1)
+	reload(carol + bobWorld)
+	check("authority given to another world", protocol.StatusServerError)
+	fresh("other world")
+	reload(worldFragment("alice", testWorldID, alice, true) + bobWorld)
+	check("added back", protocol.StatusOK)
+}
+
+func TestReplacedWorldAnswersTheRequestInFlight(t *testing.T) {
+	alice := writeTokens(t, t.TempDir(), "alice")
+	h := newWorldsHarness(t, "worlds:\n"+worldFragment("alice", testWorldID, alice, true))
+	held := h.holdRequest(t, bearerAuthority)
+	old := h.runtime(t, "alice")
+
+	reloaded := h.startReload(t, worldFragment("alice", testWorldID, alice, false))
+	eventually(t, "the old world to retire", old.Retired)
+	if got := exchange(t, held.conn, health); got.Status != protocol.StatusOK {
+		t.Errorf("request during the drain: status %q", got.Status)
+	}
+	held.finishReload(t, reloaded)
+}
+
+func TestReloadRetiresEveryWorldBeforeDraining(t *testing.T) {
+	dir := t.TempDir()
+	alice, bob := writeTokens(t, dir, "alice"), writeTokens(t, dir, "bob")
+	aliceWorld := worldFragment("alice", testWorldID, alice, true)
+	h := newWorldsHarness(t, "worlds:\n"+aliceWorld+worldFragment("bob", testWorldIDB, bob, true))
+	aliceConn := dialBearer(t, serveWorlds(t, h.manager.Router().Selector()), bearerAuthority)
+	if got := exchange(t, aliceConn, health); got.Status != protocol.StatusOK {
+		t.Fatalf("before the reload: status %q", got.Status)
+	}
+	held := h.holdRequest(t, otherAuthority)
+
+	reloaded := h.startReload(t, aliceWorld+"    gated: true\n")
+	got := exchange(t, aliceConn, health)
+	for deadline := time.Now().Add(2 * time.Second); got.Status == protocol.StatusOK && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		got = exchange(t, aliceConn, health)
+	}
+	if got.Status != protocol.StatusNotPermitted {
+		t.Errorf("gated world on an open connection: status %q, want not-permitted", got.Status)
+	}
+	select {
+	case err := <-reloaded:
+		t.Errorf("reload ended before the held request: %v", err)
+	default:
+	}
+	held.finishReload(t, reloaded)
+}
+
+func TestFileWorldSwapDoesNotWaitForOtherWorlds(t *testing.T) {
+	dir, content := t.TempDir(), t.TempDir()
+	leaving := fileWorldFragment("leaving", filepath.Join(content, "leaving"), writeTokens(t, dir, "leaving"), false)
+	changed := fileWorldFragment("changed", filepath.Join(content, "changed"), writeTokens(t, dir, "changed"), false)
+	h := newHarness(dir)
+	h.writeFragment(t, "worlds:\n"+leaving+changed)
+	if err := h.open(t, "worldsFile: worlds.yaml\n", worldStores(bucketworlds.ForWorlds(noBuckets))); err != nil {
+		t.Fatal(err)
+	}
+	changedConn := dialBearer(t, serveWorlds(t, h.manager.Router().Selector()), "changed.example.com")
+	if got := exchange(t, changedConn, health); got.Status != protocol.StatusOK {
+		t.Fatalf("before the reload: status %q", got.Status)
+	}
+	held := h.holdRequest(t, "leaving.example.com")
+	old := h.runtime(t, "changed")
+
+	reloaded := h.startReload(t, changed+"    limits:\n      maxWatches: 512\n")
+	deadline := time.Now().Add(2 * time.Second)
+	for !old.Retired() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	got := exchange(t, changedConn, health)
+	for got.Status != protocol.StatusOK && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		got = exchange(t, changedConn, health)
+	}
+	if !old.Retired() || got.Status != protocol.StatusOK {
+		t.Errorf("changed world: retired = %v, status %q while another world drains; want true and ok", old.Retired(), got.Status)
+	}
+	if got := exchange(t, held.conn, health); got.Status != protocol.StatusServerError {
+		t.Errorf("removed world: status %q, want server-error", got.Status)
+	}
+	held.finishReload(t, reloaded)
+}
+
+func TestFileWorldOpensOnlyAVacatedDirectory(t *testing.T) {
+	for name, next := range map[string]struct{ world, dir string }{
+		"a live world moves in":  {world: "live", dir: "shared"},
+		"the world is renamed":   {world: "renamed", dir: "shared"},
+		"nothing shares the dir": {world: "live", dir: "other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, content := t.TempDir(), t.TempDir()
+			world := func(name, dir string) string {
+				return fileWorldFragment(name, filepath.Join(content, dir), filepath.Join(content, name+".toml"), false)
+			}
+			for _, name := range []string{"leaving", "live", "renamed"} {
+				writeTokens(t, content, name)
+			}
+			var events []string
+			stores := worldStores(bucketworlds.ForWorlds(noBuckets))
+			h := newHarness(dir)
+			h.writeFragment(t, "worlds:\n"+world("leaving", "shared")+world("live", "own"))
+			if err := h.open(t, "worldsFile: worlds.yaml\n", func(ctx context.Context, w *knowledgeconfig.WorldConfig, hooks worldstore.Hooks) (worldstore.Store, error) {
+				events = append(events, "open "+w.Name+" "+filepath.Base(w.Dir))
+				return stores(ctx, w, hooks)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h.manager.beforeRetire = func(name string) { events = append(events, "close "+name) }
+			events = nil
+
+			h.writeFragment(t, "worlds:\n"+world(next.world, next.dir))
+			if err := h.manager.Reload(); err != nil {
+				t.Fatalf("reload: %v", err)
+			}
+			opened, closed := slices.Index(events, "open "+next.world+" "+next.dir), slices.Index(events, "close leaving")
+			if opened < 0 || closed < 0 || (next.dir == "shared" && closed > opened) {
+				t.Errorf("events = %q, want leaving closed before its directory opens", events)
+			}
+			h.manager.beforeRetire = nil
+		})
+	}
+}
+
+func TestStagedWorldGoesLiveWithItsCurrentTokens(t *testing.T) {
+	for name, tt := range map[string]struct {
+		next       string
+		unreadable bool
+	}{
+		"a later reload":            {next: "leaving"},
+		"a directory takeover":      {next: "renamed"},
+		"an unreadable tokens file": {next: "leaving", unreadable: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, content := t.TempDir(), t.TempDir()
+			world := func(name, dir string) string {
+				return fileWorldFragment(name, filepath.Join(content, dir), filepath.Join(content, name+".toml"), false)
+			}
+			grant := func(name, secret string) {
+				t.Helper()
+				tokens := fmt.Sprintf("[tokens.w]\nhash = %q\npaths = [\"/*\"]\noperations = [\"publish\"]\n", protocol.HashToken(secret))
+				if err := os.WriteFile(filepath.Join(content, name+".toml"), []byte(tokens), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, secret := range map[string]string{"live": "revoked", "staged": "revoked", "leaving": "leaving", "renamed": "renamed"} {
+				grant(name, secret)
+			}
+			live, staged := world("live", "live"), world("staged", "staged")
+			h := newHarness(dir)
+			reload := func(worlds string) {
+				t.Helper()
+				h.writeFragment(t, "worlds:\n"+worlds)
+				if err := h.manager.Reload(); err != nil {
+					t.Fatalf("reload: %v", err)
+				}
+			}
+			h.writeFragment(t, "worlds:\n"+live+world("leaving", "shared"))
+			if err := h.open(t, "worldsFile: worlds.yaml\n", worldStores(bucketworlds.ForWorlds(noBuckets))); err != nil {
+				t.Fatal(err)
+			}
+			reload(live + world("leaving", "shared") + staged)
+			if h.routes("staged.example.com") {
+				t.Fatal("a world sharing a live token went live")
+			}
+
+			grant("live", "live")
+			grant("staged", "staged")
+			if err := h.manager.Tokens().Reload(); err != nil {
+				t.Fatalf("token reload: %v", err)
+			}
+			if tt.unreadable {
+				if err := os.WriteFile(filepath.Join(content, "staged.toml"), []byte("not [valid toml"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var retired []string
+			h.manager.beforeRetire = func(name string) { retired = append(retired, name) }
+			reload(live + world(tt.next, "shared") + staged)
+			h.manager.beforeRetire = nil
+			if got := h.routes("staged.example.com"); got == tt.unreadable {
+				t.Errorf("staged world routed = %v, want %v", got, !tt.unreadable)
+			}
+			if !h.routes("live.example.com") {
+				t.Error("live world lost its route")
+			}
+			if tt.unreadable {
+				if len(retired) != 0 {
+					t.Errorf("retired = %q, want none", retired)
+				}
+				return
+			}
+			if hashes := h.tokens(t, "staged").Hashes(); !slices.Equal(hashes, []string{protocol.HashToken("staged")}) {
+				t.Errorf("staged world went live with tokens %q, want only its current one", hashes)
+			}
+		})
+	}
+}
+
+func TestRefusedRequestsFreeTheirStreams(t *testing.T) {
+	dir := t.TempDir()
+	alice, bob := writeTokens(t, dir, "alice"), writeTokens(t, dir, "bob")
+	bobWorld := worldFragment("bob", testWorldIDB, bob, true)
+	h := newWorldsHarness(t, "worlds:\n"+worldFragment("alice", testWorldID, alice, true)+bobWorld)
+	conn := dialBearer(t, serveWorlds(t, h.manager.Router().Selector()), bearerAuthority)
+	if got := exchange(t, conn, health); got.Status != protocol.StatusOK {
+		t.Fatalf("before the removal: status %q", got.Status)
+	}
+	h.writeFragment(t, "worlds:\n"+bobWorld)
+	if err := h.manager.Reload(); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	upload := protocol.Request{Verb: protocol.VerbPublish, Path: "/a.md", Body: strings.Repeat("x", protocol.MaxBodyLength)}
+	for i := range 3 * serveWorldsStreams {
+		if got := exchange(t, conn, upload); got.Status != protocol.StatusServerError {
+			t.Fatalf("refusal %d: status %q", i, got.Status)
+		}
+	}
+}
+
+const serveWorldsStreams = 4
+
+func serveWorlds(t *testing.T, selector quicserve.Selector) string {
+	t.Helper()
+	tlsConfig, err := servertls.GenerateDevConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := quicserve.Listen(quicserve.Config{Address: "127.0.0.1:0", TLSConfig: tlsConfig, QUICConfig: &quic.Config{MaxIncomingStreams: serveWorldsStreams}, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(context.Background(), selector) }()
+	t.Cleanup(func() {
+		if err := server.Close(); err != nil {
+			t.Errorf("close listener: %v", err)
+		}
+		if err := <-served; !errors.Is(err, quicserve.ErrServerClosed) {
+			t.Errorf("serve: %v", err)
+		}
+	})
+	return server.Addr().String()
 }
