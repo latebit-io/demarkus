@@ -5,16 +5,21 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"os"
+	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/memtest"
 	"github.com/latebit-io/demarkus/server/internal/catalog"
 	"github.com/latebit-io/demarkus/server/internal/filestore"
 	"github.com/latebit-io/demarkus/server/internal/quicserve"
@@ -225,31 +230,41 @@ func TestRuntimeCloseDrainsActiveStream(t *testing.T) {
 	<-served
 }
 
-// Refused streams log once per window, not once each, and are all refused.
+func holdSlot(t *testing.T, runtime *Runtime) (release func()) {
+	t.Helper()
+	entered, leave, served := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	gated, err := runtime.Endpoint("w").(Gatable).Gated(func(string) (protocol.Gate, error) {
+		return func(context.Context, protocol.Request) (protocol.Grant, error) {
+			close(entered)
+			<-leave
+			return protocol.Grant{}, nil
+		}, nil
+	})
+	if err != nil {
+		t.Fatalf("Gated: %v", err)
+	}
+	go func() {
+		gated.ServeStream(context.Background(), testAddr("127.0.0.1:1234"), newTestStream("FETCH /health\n"))
+		close(served)
+	}()
+	<-entered
+	return func() {
+		close(leave)
+		<-served
+	}
+}
+
 func TestRuntimeLogsConcurrencyRefusalFloodOnce(t *testing.T) {
 	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: 10 * time.Millisecond})
 	var logs bytes.Buffer
 	runtime.logger = slog.New(slog.NewTextHandler(&logs, nil))
-	reader := &blockingReader{started: make(chan struct{}), release: make(chan struct{})}
-	served := make(chan struct{})
-	go func() {
-		runtime.ServeStream(context.Background(), testAddr("127.0.0.1:1234"), &testStream{Reader: reader})
-		close(served)
-	}()
-	<-reader.started
+	release := holdSlot(t, runtime)
 	for i := range 5 {
-		refused := newTestStream("FETCH /health\n")
-		runtime.ServeStream(context.Background(), testAddr("127.0.0.1:1234"), refused)
-		response, err := protocol.ParseResponse(&refused.output)
-		if err != nil {
-			t.Fatalf("stream %d: parse response: %v", i, err)
-		}
-		if response.Status != protocol.StatusRateLimited {
-			t.Fatalf("stream %d: status = %q, want %q", i, response.Status, protocol.StatusRateLimited)
+		if status := serveStatusFrom(context.Background(), runtime, testAddr("127.0.0.1:1234")); status != protocol.StatusRateLimited {
+			t.Fatalf("stream %d: status = %q, want %q", i, status, protocol.StatusRateLimited)
 		}
 	}
-	close(reader.release)
-	<-served
+	release()
 	if got := strings.Count(logs.String(), "concurrency limited"); got != 1 {
 		t.Fatalf("logged %d refusal lines, want 1:\n%s", got, logs.String())
 	}
@@ -257,15 +272,7 @@ func TestRuntimeLogsConcurrencyRefusalFloodOnce(t *testing.T) {
 
 func TestRuntimeLimitsConcurrentStreams(t *testing.T) {
 	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: 10 * time.Millisecond})
-	reader := &blockingReader{started: make(chan struct{}), release: make(chan struct{})}
-	first := &testStream{Reader: reader}
-	served := make(chan struct{})
-	go func() {
-		runtime.ServeStream(context.Background(), testAddr("127.0.0.1:1234"), first)
-		close(served)
-	}()
-	<-reader.started
-
+	release := holdSlot(t, runtime)
 	second := newTestStream("FETCH /health\n")
 	runtime.ServeStream(context.Background(), testAddr("127.0.0.1:1234"), second)
 	response, err := protocol.ParseResponse(&second.output)
@@ -278,8 +285,7 @@ func TestRuntimeLimitsConcurrentStreams(t *testing.T) {
 	if second.deadlineAtFirstWrite.IsZero() {
 		t.Error("concurrency refusal was written with no write deadline")
 	}
-	close(reader.release)
-	<-served
+	release()
 	if err := runtime.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
@@ -411,9 +417,11 @@ type testStream struct {
 	output        bytes.Buffer
 	mu            sync.Mutex
 	closed        bool
+	readDeadline  time.Time
 	writeDeadline time.Time
 	// deadlineAtFirstWrite is the write deadline in force when output began.
 	deadlineAtFirstWrite time.Time
+	firstWrite           time.Time
 	wrote                bool
 }
 
@@ -426,11 +434,17 @@ func (s *testStream) Write(p []byte) (int, error) {
 	if !s.wrote {
 		s.wrote = true
 		s.deadlineAtFirstWrite = s.writeDeadline
+		s.firstWrite = time.Now()
 	}
 	s.mu.Unlock()
 	return s.output.Write(p)
 }
-func (s *testStream) SetReadDeadline(time.Time) error { return nil }
+func (s *testStream) SetReadDeadline(deadline time.Time) error {
+	s.mu.Lock()
+	s.readDeadline = deadline
+	s.mu.Unlock()
+	return nil
+}
 func (s *testStream) SetWriteDeadline(deadline time.Time) error {
 	s.mu.Lock()
 	s.writeDeadline = deadline
@@ -553,4 +567,273 @@ func serveStatusFrom(ctx context.Context, runtime *Runtime, remote net.Addr) str
 		return "unparsed: " + err.Error()
 	}
 	return response.Status
+}
+
+func TestRuntimeHalfOpenRequestsHoldNoSlot(t *testing.T) {
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: time.Minute})
+	remote := testAddr("192.0.2.1:1234")
+	var held sync.WaitGroup
+	release := make(chan struct{})
+	for range 8 {
+		reader := &blockingReader{started: make(chan struct{}), release: release}
+		held.Go(func() { runtime.ServeStream(context.Background(), remote, &testStream{Reader: reader}) })
+		<-reader.started
+	}
+	served := make(chan string, 1)
+	go func() { served <- serveStatusFrom(context.Background(), runtime, remote) }()
+	select {
+	case status := <-served:
+		if status != protocol.StatusOK {
+			t.Errorf("same IP beside half-open requests = %q, want ok", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("request waited behind half-open requests")
+	}
+	close(release)
+	held.Wait()
+}
+
+var largeRequest = "PUBLISH /a.md\n" + strings.Repeat("a", 2*smallRequest)
+
+type countingReader struct {
+	io.Reader
+	read atomic.Int64
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.read.Add(int64(n))
+	return n, err
+}
+
+func responseStatus(t *testing.T, stream *testStream) string {
+	t.Helper()
+	response, err := protocol.ParseResponse(&stream.output)
+	if err != nil {
+		t.Fatalf("parse response: %v", err)
+	}
+	return response.Status
+}
+
+func upload(t *testing.T, runtime *Runtime, ip string) string {
+	t.Helper()
+	stream := newTestStream(largeRequest)
+	runtime.ServeStream(context.Background(), testAddr(ip+":1234"), stream)
+	if !stream.deadlineAtFirstWrite.After(stream.firstWrite) {
+		t.Error("answer was written past its write deadline")
+	}
+	return responseStatus(t, stream)
+}
+
+func stallUpload(runtime *Runtime, ip string) (finish func()) {
+	tail := &blockingReader{started: make(chan struct{}), release: make(chan struct{})}
+	served := make(chan struct{})
+	go func() {
+		stream := &testStream{Reader: io.MultiReader(strings.NewReader(largeRequest), tail)}
+		runtime.ServeStream(context.Background(), testAddr(ip+":1234"), stream)
+		close(served)
+	}()
+	<-tail.started
+	return func() {
+		close(tail.release)
+		<-served
+	}
+}
+
+func TestRuntimeCapsLargeUploads(t *testing.T) {
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 2, RequestTimeout: 200 * time.Millisecond})
+	finishFirst := stallUpload(runtime, "192.0.2.1")
+	if got := upload(t, runtime, "192.0.2.1"); got != protocol.StatusRateLimited {
+		t.Errorf("second upload from one IP = %q, want %q", got, protocol.StatusRateLimited)
+	}
+	if got := serveStatusFrom(context.Background(), runtime, testAddr("192.0.2.1:1234")); got != protocol.StatusOK {
+		t.Errorf("small request beside an upload = %q, want ok", got)
+	}
+	if got := upload(t, runtime, "192.0.2.2"); got == protocol.StatusRateLimited {
+		t.Error("another IP's upload was refused below the world's cap")
+	}
+	finishSecond := stallUpload(runtime, "192.0.2.2")
+	if got := upload(t, runtime, "192.0.2.3"); got != protocol.StatusRateLimited {
+		t.Errorf("upload over the world's cap = %q, want %q", got, protocol.StatusRateLimited)
+	}
+	finishFirst()
+	finishSecond()
+	if got := upload(t, runtime, "192.0.2.1"); got == protocol.StatusRateLimited {
+		t.Error("the IP stayed limited after its upload ended")
+	}
+}
+
+func TestRuntimeUploadKeepsItsPermitUntilItHasASlot(t *testing.T) {
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: time.Minute})
+	releaseSlot := holdSlot(t, runtime)
+	var served sync.WaitGroup
+	start := func(ip string, until int64) *countingReader {
+		reader := &countingReader{Reader: strings.NewReader(largeRequest)}
+		served.Go(func() {
+			runtime.ServeStream(context.Background(), testAddr(ip+":1234"), &testStream{Reader: reader})
+		})
+		for deadline := time.Now().Add(5 * time.Second); reader.read.Load() < until; {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s read %d bytes, want %d", ip, reader.read.Load(), until)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return reader
+	}
+	start("192.0.2.1", int64(len(largeRequest)))
+	waiting := start("192.0.2.1", smallRequest)
+	time.Sleep(50 * time.Millisecond)
+	if got := waiting.read.Load(); got != smallRequest {
+		t.Errorf("read %d bytes beside an upload awaiting its slot, want %d", got, smallRequest)
+	}
+	releaseSlot()
+	served.Wait()
+	if got := waiting.read.Load(); got != int64(len(largeRequest)) {
+		t.Errorf("read %d bytes once the slot was free, want %d", got, len(largeRequest))
+	}
+}
+
+func TestRuntimeEndsHalfOpenRequest(t *testing.T) {
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: 500 * time.Millisecond})
+	client, server := net.Pipe()
+	served := make(chan struct{})
+	go func() {
+		runtime.ServeStream(context.Background(), testAddr("192.0.2.1:1234"), server)
+		close(served)
+	}()
+	if err := client.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if _, err := io.WriteString(client, "FETCH /hea"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	response, err := protocol.ParseResponse(client)
+	if err != nil || response.Status != protocol.StatusServerError {
+		t.Errorf("half-open request = %q, %v; want %q", response.Status, err, protocol.StatusServerError)
+	}
+	if err := client.Close(); err != nil {
+		t.Errorf("close: %v", err)
+	}
+	<-served
+}
+
+type answeringStream struct {
+	*testStream
+	onWrite func()
+}
+
+func (s *answeringStream) Write(p []byte) (int, error) {
+	s.onWrite()
+	return s.testStream.Write(p)
+}
+
+func TestRuntimeAnswersAFailedUploadWithoutItsPermit(t *testing.T) {
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: time.Minute})
+	unfinished := io.MultiReader(strings.NewReader(largeRequest), iotest.ErrReader(os.ErrDeadlineExceeded))
+	stream := &answeringStream{testStream: &testStream{Reader: unfinished}}
+	stream.onWrite = func() {
+		if !runtime.uploads.world.TryAcquire(2) {
+			t.Error("the failed upload kept its permit while it was answered")
+			return
+		}
+		runtime.uploads.world.Release(2)
+	}
+	runtime.ServeStream(context.Background(), testAddr("192.0.2.1:1234"), stream)
+	if got := responseStatus(t, stream.testStream); got != protocol.StatusServerError {
+		t.Errorf("unfinished upload = %q, want %q", got, protocol.StatusServerError)
+	}
+}
+
+func TestRuntimeUploadCapCountsAnIPv6NetworkOnce(t *testing.T) {
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: 200 * time.Millisecond})
+	finish := stallUpload(runtime, "[2001:db8::1]")
+	if got := upload(t, runtime, "[2001:db8::2]"); got != protocol.StatusRateLimited {
+		t.Errorf("upload from the same /64 = %q, want %q", got, protocol.StatusRateLimited)
+	}
+	if got := upload(t, runtime, "[2001:db8:0:1::1]"); got == protocol.StatusRateLimited {
+		t.Error("one client's stalled upload blocked another network")
+	}
+	finish()
+}
+
+type pausedReader struct {
+	stream *testStream
+	first  io.Reader
+	pause  time.Duration
+	rest   io.Reader
+}
+
+func (r *pausedReader) Read(p []byte) (int, error) {
+	if n, err := r.first.Read(p); err == nil {
+		return n, nil
+	}
+	if r.pause > 0 {
+		left := time.Until(r.stream.readDeadline)
+		time.Sleep(min(r.pause, left))
+		if left < r.pause {
+			return 0, os.ErrDeadlineExceeded
+		}
+		r.pause = 0
+	}
+	return r.rest.Read(p)
+}
+
+func TestRuntimeLatePermitLeavesTimeToRead(t *testing.T) {
+	const timeout = 2 * time.Second
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1, RequestTimeout: timeout})
+	finish := stallUpload(runtime, "192.0.2.1")
+	stream := &testStream{}
+	stream.Reader = &pausedReader{
+		stream: stream,
+		first:  strings.NewReader("PUBLISH /a.md\n" + strings.Repeat("a", smallRequest)),
+		pause:  timeout * 6 / 10,
+		rest:   strings.NewReader("a"),
+	}
+	time.AfterFunc(timeout/2, finish)
+	runtime.ServeStream(context.Background(), testAddr("192.0.2.1:1234"), stream)
+	if got := responseStatus(t, stream); got == protocol.StatusServerError || got == protocol.StatusRateLimited {
+		t.Errorf("upload with a late permit = %q, want it read", got)
+	}
+}
+
+func TestRuntimeBoundsReadsWithoutARequestTimeout(t *testing.T) {
+	runtime := newTestRuntime(t, &Config{MaxConcurrent: 1})
+	stream := newTestStream("FETCH /health\n")
+	request := runtime.incoming(context.Background(), testAddr("192.0.2.1:1234"), stream, runtime.logger)
+	first := stream.readDeadline
+	if !first.After(time.Now()) {
+		t.Fatalf("read deadline = %v, want one ahead", first)
+	}
+	time.Sleep(time.Millisecond)
+	if _, err := request.Read(make([]byte, 8)); err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if !stream.readDeadline.After(first) {
+		t.Error("progress did not extend the read deadline")
+	}
+}
+
+func TestUploadGateForgetsIdlePeers(t *testing.T) {
+	const peers = 20_000
+	gate := newUploadGate(peers)
+	retained := memtest.Retained(func() {
+		releases := make([]func(), 0, peers)
+		for i := range peers {
+			release, err := gate.acquire(t.Context(), fmt.Sprintf("2001:db8::%x", i))
+			if err != nil {
+				t.Fatalf("acquire %d: %v", i, err)
+			}
+			releases = append(releases, release)
+		}
+		for _, release := range releases {
+			release()
+		}
+	})
+	if len(gate.peers) != 0 {
+		t.Errorf("gate keeps %d idle peers, want none", len(gate.peers))
+	}
+	if retained > 256<<10 {
+		t.Errorf("gate retains %d bytes after %d past peers, want at most 256 KiB", retained, peers)
+	}
+	goruntime.KeepAlive(gate)
 }

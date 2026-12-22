@@ -4,6 +4,7 @@ package ratelimit
 import (
 	"context"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,6 +50,7 @@ func NewWithCleanup(r float64, burst int, cleanupEvery, staleAfter time.Duration
 
 // Allow reports whether a request from the given IP should be permitted.
 func (l *Limiter) Allow(ip string) bool {
+	ip = ClientKey(ip)
 	now := time.Now().UnixNano()
 
 	// Fast path: reuse existing entry without allocating a new limiter.
@@ -79,6 +81,7 @@ func (l *Limiter) Allow(ip string) bool {
 // sustained flood that cannot be served within the budget still fails fast
 // rather than queueing unboundedly.
 func (l *Limiter) Wait(ctx context.Context, ip string) error {
+	ip = ClientKey(ip)
 	now := time.Now().UnixNano()
 
 	if v, ok := l.ips.Load(ip); ok {
@@ -118,6 +121,21 @@ func (l *Limiter) cleanup() {
 			})
 		}
 	}
+}
+
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+
+// ClientKey is the address, for IPv6 its /64 network.
+func ClientKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.Unmap().Is4() || nat64.Contains(addr) {
+		return ip
+	}
+	network, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return network.String()
 }
 
 // ExtractIP returns the IP portion of a net.Addr (strips the port).
