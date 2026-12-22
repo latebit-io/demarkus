@@ -1,9 +1,19 @@
 package mdoutline
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"reflect"
+	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 const sampleDoc = `# Title
@@ -327,5 +337,180 @@ func TestAnchors(t *testing.T) {
 	want := []string{"title", "setup", "details", "usage"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Anchors = %v, want %v", got, want)
+	}
+}
+
+func TestAnchorsMatchSequentialSuffixing(t *testing.T) {
+	words := []string{"a", "a", "b", "a-1", "a-2", "a-1-1", "b-1"}
+	rng := rand.New(rand.NewPCG(1, 2))
+	const count = 60
+	for range 200 {
+		var body strings.Builder
+		want := make([]string, 0, count)
+		used := map[string]bool{}
+		for range count {
+			slug := words[rng.IntN(len(words))]
+			fmt.Fprintf(&body, "# %s\n", slug)
+			anchor := slug
+			for n := 1; used[anchor]; n++ {
+				anchor = slug + "-" + strconv.Itoa(n)
+			}
+			used[anchor] = true
+			want = append(want, anchor)
+		}
+		got := make([]string, 0, count)
+		for _, h := range Headings(body.String()) {
+			got = append(got, h.Anchor)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("anchors = %v, want %v for\n%s", got, want, body.String())
+		}
+	}
+}
+
+func TestBlankLinesAllocateNothing(t *testing.T) {
+	nested := strings.Repeat("- ", 200) + "a\n"
+	allocated := func(body string) uint64 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		Headings(body)
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	const blanks = 256 << 10
+	one, many := allocated(nested+"\n"), allocated(nested+strings.Repeat("\n", blanks))
+	if grown := int64(many) - int64(one); grown > 4*blanks {
+		t.Errorf("%d blank lines allocated %d bytes", blanks, grown)
+	}
+}
+
+func TestHostileMarkdownStaysLinear(t *testing.T) {
+	const size = 1 << 19
+	repeat := func(unit string) func(n int) string {
+		return func(n int) string { return strings.Repeat(unit, n/len(unit)) }
+	}
+	parse := func(body string) time.Duration {
+		start := time.Now()
+		Headings(body)
+		return time.Since(start)
+	}
+	for name, body := range map[string]func(n int) string{
+		"repeated headings":  repeat("# a\n"),
+		"open links":         repeat("[a]("),
+		"open images":        repeat("![]("),
+		"reversed links":     repeat("]("),
+		"links in a heading": func(n int) string { return "# " + repeat("[a](")(n) },
+		"nested quotes":      repeat(">"),
+		"nested lists":       repeat("1. "),
+		"nested, then blank": func(n int) string { return strings.Repeat("- ", 200) + "a\n" + repeat("\n")(n) },
+		"definitions":        repeat("[a]: b\n"),
+		"open definitions":   repeat("[a]: b\n(\n"),
+		"split labels":       repeat("[a\n]:b\n"),
+		"title, then labels": func(n int) string {
+			return "[a]: b\n\"" + repeat("a\n")(n/2) + "\"\n" + repeat("[a]: b\n")(n/2)
+		},
+		"long titles": repeat("[a]: b\n\"" + strings.Repeat("a\n", 1000) + "\"\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			quarter, whole := parse(body(size/4)), parse(body(size))
+			if whole > time.Second && whole > 8*quarter {
+				t.Errorf("%d bytes took %v, a quarter of them %v", size, whole, quarter)
+			}
+		})
+	}
+}
+
+func fullParse(body string) []Heading {
+	src := []byte(body)
+	var hs []Heading
+	walk(goldmark.DefaultParser().Parse(text.NewReader(src)), func(n ast.Node, entering bool) ast.WalkStatus {
+		h, ok := n.(*ast.Heading)
+		if !ok || !entering || h.Lines().Len() == 0 {
+			return ast.WalkContinue
+		}
+		var b strings.Builder
+		walk(h, func(n ast.Node, entering bool) ast.WalkStatus {
+			if t, ok := n.(*ast.Text); ok && entering {
+				b.Write(t.Segment.Value(src))
+			}
+			return ast.WalkContinue
+		})
+		start := strings.LastIndexByte(body[:h.Lines().At(0).Start], '\n') + 1
+		hs = append(hs, Heading{Level: h.Level, Text: b.String(), Start: start})
+		return ast.WalkContinue
+	})
+	return hs
+}
+
+func outline(body string) []Heading {
+	hs := Headings(body)
+	for i := range hs {
+		hs[i].Anchor, hs[i].End, hs[i].Lines = "", 0, 0
+	}
+	return hs
+}
+
+func TestLongReferenceListsMatchFullParse(t *testing.T) {
+	for _, tail := range []string{"", "text after\n", "[z]: /z\n\"title\nover lines\"\n===\n"} {
+		var releases, definitions strings.Builder
+		definitions.WriteString("[first]: /first\n")
+		for i := range 1500 {
+			fmt.Fprintf(&releases, "## [1.%d.0] and [notes][n%d]\n\ntext\n\n", i, i)
+			fmt.Fprintf(&definitions, "[1.%d.0]: https://example.com/compare/v1.%d.0\n  [n%d]: /notes\n  \"Notes %d\n[breaking] change\"\n", i, i, i, i)
+		}
+		if lines := strings.Count(definitions.String(), "\n"); lines <= maxReferenceLines {
+			t.Fatalf("%d lines are parsed whole, want them windowed", lines)
+		}
+		body := releases.String() + definitions.String() + tail
+		if got, want := outline(body), fullParse(body); !slices.Equal(got, want) {
+			t.Errorf("tail %q: %d headings, want %d; first %+v, want %+v", tail, len(got), len(want), got[0], want[0])
+		}
+	}
+}
+
+func TestLargeMarkupMatchesFullParse(t *testing.T) {
+	const long = 9 << 10
+	defined := func(definitions string) string { return "## [hello][z]\n\n" + definitions + "[z]: /z\n===\n" }
+	for name, body := range map[string]string{
+		"destination on its own line": defined("[b]:\n/" + strings.Repeat("a", long) + "\n"),
+		"title over many lines":       defined("[b]: /b\n\"" + strings.Repeat("word\n", maxReferenceLines-10) + "\"\n"),
+		"unclosed titles":             "## [hello][z]\n\n" + strings.Repeat("[a]: /a\n(\n", maxReferenceLines/2-1) + "[z]: /z\n",
+		"title like a definition":     defined(strings.Repeat("[a]: /a\n", maxReferenceLines-10) + "[b]: /b\n\"Notes\n[breaking]: change\"\n"),
+		"long link in a heading":      "# [Title](/" + strings.Repeat("x", long) + ")\n",
+		"inline image in a heading":   "# ![logo](data:image/png;base64," + strings.Repeat("A", 150<<10) + ") Project\n",
+		"deep quotes":                 strings.Repeat("> ", maxOpenBlocks-1) + "# Title\n",
+		"deep lists":                  strings.Repeat("- ", maxOpenBlocks/2-1) + "# Title\n",
+	} {
+		if got, want := outline(body), fullParse(body); len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("%s: %d headings, want %d", name, len(got), len(want))
+		}
+	}
+}
+
+func TestSectionByLongLinkText(t *testing.T) {
+	body := "# [Title](/" + strings.Repeat("x", 9<<10) + ")\n\ntext\n"
+	if got, ok := Section(body, "title"); !ok || got != body {
+		t.Errorf("Section = %d bytes, %v; want the whole body", len(got), ok)
+	}
+}
+
+func TestHeadingsMatchFullParse(t *testing.T) {
+	tokens := []string{
+		"# ", "## ", "a", "b", " ", "  ", "\n", "\n", "\n\n", "\n\n\n", " \n", "===\n", "---\n", "- ", "> ", "1. ", "*", "**", "_", "`", "``",
+		"[a]", "[a]: b\n", "[a](b)", "[", "]", "(", ")", "![", "<b>", "<http://x.y>", "\\", "\\\n", "\t", "\f", "\v", "\r\n", "    ",
+		"```\n", "&amp;", "!", "é", "|", "<!--", "-->", " #\n", "\x00", "\"", ":",
+	}
+	rng := rand.New(rand.NewPCG(3, 4))
+	for range 20_000 {
+		var b strings.Builder
+		for range 3 + rng.IntN(28) {
+			b.WriteString(tokens[rng.IntN(len(tokens))])
+		}
+		body := b.String()
+		want := fullParse(body)
+		got := outline(body)
+		if !slices.Equal(got, want) {
+			t.Fatalf("headings = %+v\nwant %+v\nfor %q", got, want, body)
+		}
 	}
 }

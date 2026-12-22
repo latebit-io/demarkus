@@ -10,11 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 	"github.com/latebit-io/demarkus/server/internal/auth"
 	storagebackend "github.com/latebit-io/demarkus/server/internal/backend"
 	"github.com/latebit-io/demarkus/server/internal/fanout"
+	"github.com/latebit-io/demarkus/server/logthrottle"
 )
 
 // MaxDirectoryEntries is the maximum number of entries returned by LIST.
@@ -50,6 +53,10 @@ type Handler struct {
 	watches       *fanout.Fanout
 	restrictGov   bool
 	lookupPrior   func(path string) float64
+
+	unreadRequests *logthrottle.Throttle
+	unjudgedDrafts *logthrottle.Throttle
+	draftAnalyses  *semaphore.Weighted
 }
 
 // New refuses a config without a store or a logger, so neither can be missing
@@ -69,6 +76,10 @@ func New(config Config) (*Handler, error) {
 		watches:       config.Watches,
 		restrictGov:   config.RestrictGovernance,
 		lookupPrior:   config.LookupPrior,
+
+		unreadRequests: logthrottle.New(logthrottle.DefaultWindow),
+		unjudgedDrafts: logthrottle.New(logthrottle.DefaultWindow),
+		draftAnalyses:  semaphore.NewWeighted(draftSlots),
 	}, nil
 }
 
@@ -107,6 +118,13 @@ func (h *Handler) HandleStream(ctx context.Context, stream Stream) {
 	}
 	h.Serve(ctx, stream, req)
 }
+
+var (
+	// ErrBusy from a request read is answered rate-limited.
+	ErrBusy = errors.New("handler: busy")
+	// ErrUnread marks a request the client never finished sending.
+	ErrUnread = errors.New("handler: request not read")
+)
 
 // ReadRequest parses the request on stream and answers a malformed one
 // itself; ok is false when nothing further is to be served.
@@ -168,6 +186,7 @@ type readCall struct {
 	w    io.Writer
 	req  protocol.Request
 	view storagebackend.ReadView
+	spec lookupSpec
 }
 
 // serveRead answers a read verb from one snapshot, so a response never mixes
@@ -192,6 +211,14 @@ func (h *Handler) serveRead(ctx context.Context, w io.Writer, req protocol.Reque
 
 // answerRead writes the read's whole response to w under one view.
 func (h *Handler) answerRead(ctx context.Context, w io.Writer, req protocol.Request) {
+	var spec lookupSpec
+	if req.Verb == protocol.VerbLookup {
+		var err error
+		if spec, err = h.prepareLookup(ctx, req); err != nil {
+			h.writeError(w, protocol.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	view, err := h.store.OpenReadView(ctx)
 	if err != nil {
 		h.logger.Error("open read view failed", "verb", req.Verb, "path", sanitize(req.Path), "error", err)
@@ -203,7 +230,7 @@ func (h *Handler) answerRead(ctx context.Context, w io.Writer, req protocol.Requ
 			h.logger.Error("close read view failed", "verb", req.Verb, "path", sanitize(req.Path), "error", err)
 		}
 	}()
-	call := &readCall{w: w, req: req, view: view}
+	call := &readCall{w: w, req: req, view: view, spec: spec}
 	switch req.Verb {
 	case protocol.VerbFetch:
 		h.handleFetch(ctx, call)
@@ -280,13 +307,25 @@ func isWriteVerb(verb string) bool {
 // writeParseError follows SPEC 7: a grammar error is the client's; a read
 // failure or a size limit is not.
 func (h *Handler) writeParseError(w io.Writer, err error) {
+	if errors.Is(err, ErrBusy) {
+		h.writeError(w, protocol.StatusRateLimited, "too many uploads in progress")
+		return
+	}
 	if errors.Is(err, protocol.ErrMalformedRequest) {
 		h.logger.Warn("malformed request", "error", err)
 		h.writeError(w, protocol.StatusBadRequest, "bad request")
 		return
 	}
-	h.logger.Error("parse request failed", "error", err)
-	h.writeError(w, protocol.StatusServerError, "could not read request")
+	unread := errorResponse(protocol.StatusServerError, "could not read request")
+	if !errors.Is(err, ErrUnread) {
+		h.logger.Error("parse request failed", "error", err)
+		h.writeResponse(w, unread)
+		return
+	}
+	_, answerErr := unread.WriteTo(w)
+	if logIt, suppressed := h.unreadRequests.Allow(); logIt {
+		h.logger.Warn("client did not finish its request", "error", err, "answer_error", answerErr, "suppressed", suppressed)
+	}
 }
 
 func isReadVerb(verb string) bool {
@@ -304,12 +343,15 @@ func (h *Handler) handleHealth(w io.Writer) {
 }
 
 func (h *Handler) writeError(w io.Writer, status, message string) {
-	resp := protocol.Response{
+	h.writeResponse(w, errorResponse(status, message))
+}
+
+func errorResponse(status, message string) protocol.Response {
+	return protocol.Response{
 		Status:   status,
 		Metadata: map[string]string{},
 		Body:     protocol.ErrorBody(status, message),
 	}
-	h.writeResponse(w, resp)
 }
 
 func (h *Handler) writeResponse(w io.Writer, resp protocol.Response) {

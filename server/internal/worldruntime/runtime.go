@@ -93,6 +93,7 @@ type Runtime struct {
 	requestTimeout time.Duration
 	requireGate    bool
 	concurrent     chan struct{}
+	uploads        *uploadGate
 	limiter        *ratelimit.Limiter
 	logger         *slog.Logger
 	closeBackend   func() error
@@ -196,6 +197,7 @@ func New(config *Config) (*Runtime, error) {
 	}
 	if config.MaxConcurrent > 0 {
 		runtime.concurrent = make(chan struct{}, config.MaxConcurrent)
+		runtime.uploads = newUploadGate(config.MaxConcurrent)
 		runtime.concurrencyRefusals = logthrottle.New(logthrottle.DefaultWindow)
 	}
 	files := sourceConfig.Files()
@@ -269,21 +271,30 @@ func (r *Runtime) exchange(ctx context.Context, remote net.Addr, req protocol.Re
 	return resp, nil
 }
 
-// admit takes the rate-limit token, then the concurrency slot, for one
-// request, or refuses it with nothing held. The per-IP wait comes first and
-// holds nothing shared: an IP over its rate must not sit in the world's slots.
 func (r *Runtime) admit(ctx context.Context, remote net.Addr, logger *slog.Logger) (held slot, admitted bool) {
-	if r.limiter != nil {
-		waitCtx, cancel := context.WithTimeout(ctx, r.budget())
-		err := r.limiter.Wait(waitCtx, ratelimit.ExtractIP(remote))
-		cancel()
-		if err != nil {
-			if logIt, suppressed := r.rateRefusals.Allow(); logIt {
-				logger.Warn("rate limited", "ip", ratelimit.ExtractIP(remote), "error", err, "suppressed", suppressed)
-			}
-			return slot{}, false
-		}
+	if !r.withinRate(ctx, remote, logger) {
+		return slot{}, false
 	}
+	return r.takeSlot(ctx, remote, logger)
+}
+
+func (r *Runtime) withinRate(ctx context.Context, remote net.Addr, logger *slog.Logger) bool {
+	if r.limiter == nil {
+		return true
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, r.budget())
+	defer cancel()
+	err := r.limiter.Wait(waitCtx, ratelimit.ExtractIP(remote))
+	if err == nil {
+		return true
+	}
+	if logIt, suppressed := r.rateRefusals.Allow(); logIt {
+		logger.Warn("rate limited", "ip", ratelimit.ExtractIP(remote), "error", err, "suppressed", suppressed)
+	}
+	return false
+}
+
+func (r *Runtime) takeSlot(ctx context.Context, remote net.Addr, logger *slog.Logger) (held slot, admitted bool) {
 	if r.concurrent != nil && !r.acquire(ctx, remote, logger) {
 		return slot{}, false
 	}
@@ -338,10 +349,14 @@ func (r *Runtime) acquire(ctx context.Context, remote net.Addr, logger *slog.Log
 	case r.concurrent <- struct{}{}:
 		return true
 	case <-waitCtx.Done():
-		if logIt, suppressed := r.concurrencyRefusals.Allow(); logIt {
-			logger.Warn("concurrency limited", "ip", ratelimit.ExtractIP(remote), "error", waitCtx.Err(), "suppressed", suppressed)
-		}
+		r.logConcurrencyRefusal(remote, logger, waitCtx.Err())
 		return false
+	}
+}
+
+func (r *Runtime) logConcurrencyRefusal(remote net.Addr, logger *slog.Logger, err error) {
+	if logIt, suppressed := r.concurrencyRefusals.Allow(); logIt {
+		logger.Warn("concurrency limited", "ip", ratelimit.ExtractIP(remote), "error", err, "suppressed", suppressed)
 	}
 }
 
@@ -381,18 +396,33 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 		}
 	}()
 
-	held, admitted := r.admit(ctx, remote, logger)
-	if !admitted {
-		if err := r.writeRateLimited(stream); err != nil {
-			logger.Warn("writing rate-limited response", "ip", ratelimit.ExtractIP(remote), "error", err)
+	if !r.withinRate(ctx, remote, logger) {
+		r.refuse(stream, remote, logger)
+		return
+	}
+	h := r.handler.WithLogger(logger)
+	var req protocol.Request
+	uploaded := func() {}
+	if parsed != nil {
+		req = *parsed
+	} else {
+		request := r.incoming(ctx, remote, stream, logger)
+		uploaded = request.done
+		defer uploaded()
+		var ok bool
+		if req, ok = h.ReadRequest(request); !ok {
+			return
 		}
+	}
+	held, admitted := r.takeSlot(ctx, remote, logger)
+	uploaded()
+	if !admitted {
+		r.refuse(stream, remote, logger)
 		return
 	}
 	defer held.release()
 	requestCtx := ctx
 	if r.requestTimeout > 0 {
-		// The write bound keeps a client that stops reading from pinning the
-		// read view and a concurrency slot; store calls share the deadline.
 		deadline := time.Now().Add(r.requestTimeout)
 		var cancel context.CancelFunc
 		requestCtx, cancel = context.WithDeadline(ctx, deadline)
@@ -402,16 +432,6 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 		}
 		if err := stream.SetWriteDeadline(deadline); err != nil {
 			logger.Debug("setting stream write deadline", "error", err)
-		}
-	}
-	h := r.handler.WithLogger(logger)
-	var req protocol.Request
-	if parsed != nil {
-		req = *parsed
-	} else {
-		var ok bool
-		if req, ok = h.ReadRequest(stream); !ok {
-			return
 		}
 	}
 	if endpoint.gate != nil || (r.requireGate && !inProcess) {
@@ -439,6 +459,12 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 		return
 	}
 	h.Serve(requestCtx, stream, req)
+}
+
+func (r *Runtime) refuse(stream quicserve.Stream, remote net.Addr, logger *slog.Logger) {
+	if err := r.writeRateLimited(stream); err != nil {
+		logger.Warn("writing rate-limited response", "ip", ratelimit.ExtractIP(remote), "error", err)
+	}
 }
 
 func (endpoint *runtimeEndpoint) ServeStream(ctx context.Context, remote net.Addr, stream quicserve.Stream) {

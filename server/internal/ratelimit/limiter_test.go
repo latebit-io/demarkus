@@ -160,3 +160,34 @@ func TestExtractIP(t *testing.T) {
 		})
 	}
 }
+
+func TestClientKey(t *testing.T) {
+	tests := map[string]string{
+		"192.0.2.1":         "192.0.2.1",
+		"::ffff:192.0.2.1":  "::ffff:192.0.2.1",
+		"2001:db8:0:1::1":   "2001:db8:0:1::/64",
+		"2001:db8:0:1:2::9": "2001:db8:0:1::/64",
+		"fe80::1%en0":       "fe80::/64",
+		"64:ff9b::c000:201": "64:ff9b::c000:201",
+		"not an address":    "not an address",
+	}
+	for ip, want := range tests {
+		if got := ClientKey(ip); got != want {
+			t.Errorf("ClientKey(%q) = %q, want %q", ip, got, want)
+		}
+	}
+}
+
+func TestIPv6NetworkSharesOneRate(t *testing.T) {
+	l := New(0.001, 1)
+	defer l.Stop()
+	if !l.Allow("2001:db8::1") {
+		t.Fatal("first request refused")
+	}
+	if l.Allow("2001:db8::2") {
+		t.Error("a second address of the /64 had its own rate")
+	}
+	if !l.Allow("2001:db8:0:1::1") {
+		t.Error("another /64 was refused")
+	}
+}

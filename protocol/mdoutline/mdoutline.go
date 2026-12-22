@@ -14,6 +14,7 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 )
 
@@ -32,7 +33,8 @@ type Heading struct {
 // Each helper reparses; bodies are small enough that sharing state buys nothing.
 func Headings(body string) []Heading {
 	src := []byte(body)
-	doc := goldmark.DefaultParser().Parse(text.NewReader(src))
+	pc := parser.NewContext()
+	doc := blockParser.Parse(blankRunReader{text.NewReader(src)}, parser.WithContext(pc))
 
 	var hs []Heading
 	walk(doc, func(n ast.Node, entering bool) ast.WalkStatus {
@@ -54,20 +56,20 @@ func Headings(body string) []Heading {
 		}
 		hs = append(hs, Heading{
 			Level: h.Level,
-			Text:  headingText(h, src),
+			Text:  headingText(h, src, pc),
 			Start: start,
 		})
 		return ast.WalkContinue
 	})
 
-	// Generated suffixes count as taken, matching GitHub's slugger:
-	// "Notes", "Notes", "Notes-1" yields notes, notes-1, notes-1-1.
 	used := make(map[string]bool, len(hs))
+	suffix := make(map[string]int)
 	for i := range hs {
 		s := Slug(hs[i].Text)
 		a := s
-		for n := 1; used[a]; n++ {
-			a = s + "-" + strconv.Itoa(n)
+		for used[a] {
+			suffix[s]++
+			a = s + "-" + strconv.Itoa(suffix[s])
 		}
 		used[a] = true
 		hs[i].Anchor = a
@@ -85,22 +87,6 @@ func Headings(body string) []Heading {
 		hs[i].Lines = countLines(src[hs[i].Start:end])
 	}
 	return hs
-}
-
-// headingText collects the text of a heading node, descending into inline
-// children (code spans, emphasis) the way GitHub does when slugging.
-func headingText(h *ast.Heading, src []byte) string {
-	var b strings.Builder
-	walk(h, func(n ast.Node, entering bool) ast.WalkStatus {
-		if !entering {
-			return ast.WalkContinue
-		}
-		if t, ok := n.(*ast.Text); ok {
-			b.Write(t.Segment.Value(src))
-		}
-		return ast.WalkContinue
-	})
-	return b.String()
 }
 
 // walk is ast.Walk for a callback that cannot fail.

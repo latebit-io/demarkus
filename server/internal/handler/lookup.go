@@ -60,6 +60,22 @@ type lookupSpec struct {
 	limit        int
 	preds        []catalog.Predicate
 	pins         bool
+	draft        *neardup.Text
+	draftErr     error
+}
+
+func (h *Handler) prepareLookup(ctx context.Context, req protocol.Request) (lookupSpec, error) {
+	spec, err := parseLookup(req)
+	if err != nil || spec.mode != catalog.MatchSimilar {
+		return spec, err
+	}
+	spec.draft, spec.draftErr = analyzeDraft(ctx, h.draftAnalyses, req.Body)
+	if spec.draftErr != nil {
+		if logIt, suppressed := h.unjudgedDrafts.Allow(); logIt {
+			h.logger.Warn("lookup draft not judged", "path", sanitize(req.Path), "bytes", len(req.Body), "error", spec.draftErr, "suppressed", suppressed)
+		}
+	}
+	return spec, nil
 }
 
 // parseLookup validates the request's keys.
@@ -106,14 +122,8 @@ func parseLookup(req protocol.Request) (lookupSpec, error) {
 }
 
 func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
-	w, req, reader := call.w, call.req, call.view
+	w, req, reader, spec := call.w, call.req, call.view, &call.spec
 	lookup := storagebackend.CatalogReader(call.view)
-
-	spec, err := parseLookup(req)
-	if err != nil {
-		h.writeError(w, protocol.StatusBadRequest, err.Error())
-		return
-	}
 	mode := spec.mode
 
 	// Scope must be the whole-server root or an existing directory. A scope
@@ -136,12 +146,12 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 
 	// Unreadable documents are skipped before the cap, so they never displace
 	// authorized matches nor reveal their existence (no path, not counted).
-	opts := catalog.Options{Scope: req.Path, Filter: spec.preds, Max: spec.limit, Match: mode, Skip: h.unreadable(token), Prior: h.lookupPrior}
-	if mode == catalog.MatchSimilar {
-		draft := neardup.AnalyzeWhole(req.Body)
-		opts.Draft = &draft
+	opts := catalog.Options{Scope: req.Path, Filter: spec.preds, Max: spec.limit, Match: mode, Skip: h.unreadable(token), Prior: h.lookupPrior, Draft: spec.draft}
+	var matches catalog.Matches
+	err := spec.draftErr
+	if err == nil {
+		matches, err = lookup.Lookup(ctx, spec.query, opts)
 	}
-	matches, err := lookup.Lookup(ctx, spec.query, opts)
 	if errors.Is(err, storagebackend.ErrBodyMatchUnavailable) {
 		// The view's snapshot has no section index yet: answer from the
 		// catalog on the same snapshot and echo the mode answered (SPEC 6.7).
@@ -165,5 +175,5 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 		echo = string(mode)
 	}
 	answer := render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins, Total: matches.Total}
-	h.writeResponse(w, answer.Response(lookupRows(matches.Rows, &spec)))
+	h.writeResponse(w, answer.Response(lookupRows(matches.Rows, spec)))
 }
