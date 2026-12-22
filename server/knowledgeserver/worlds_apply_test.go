@@ -616,7 +616,14 @@ func TestFileWorldOpensOnlyAVacatedDirectory(t *testing.T) {
 }
 
 func TestStagedWorldGoesLiveWithItsCurrentTokens(t *testing.T) {
-	for name, takeover := range map[string]bool{"a later reload": false, "a directory takeover": true} {
+	for name, tt := range map[string]struct {
+		next       string
+		unreadable bool
+	}{
+		"a later reload":            {next: "leaving"},
+		"a directory takeover":      {next: "renamed"},
+		"an unreadable tokens file": {next: "leaving", unreadable: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			dir, content := t.TempDir(), t.TempDir()
 			world := func(name, dir string) string {
@@ -632,7 +639,7 @@ func TestStagedWorldGoesLiveWithItsCurrentTokens(t *testing.T) {
 			for name, secret := range map[string]string{"live": "revoked", "staged": "revoked", "leaving": "leaving", "renamed": "renamed"} {
 				grant(name, secret)
 			}
-			live, leaving := world("live", "live"), world("leaving", "shared")
+			live, staged := world("live", "live"), world("staged", "staged")
 			h := newHarness(dir)
 			reload := func(worlds string) {
 				t.Helper()
@@ -641,11 +648,11 @@ func TestStagedWorldGoesLiveWithItsCurrentTokens(t *testing.T) {
 					t.Fatalf("reload: %v", err)
 				}
 			}
-			h.writeFragment(t, "worlds:\n"+live+leaving)
+			h.writeFragment(t, "worlds:\n"+live+world("leaving", "shared"))
 			if err := h.open(t, "worldsFile: worlds.yaml\n", worldStores(bucketworlds.ForWorlds(noBuckets))); err != nil {
 				t.Fatal(err)
 			}
-			reload(live + leaving + world("staged", "staged"))
+			reload(live + world("leaving", "shared") + staged)
 			if h.routes("staged.example.com") {
 				t.Fatal("a world sharing a live token went live")
 			}
@@ -655,12 +662,29 @@ func TestStagedWorldGoesLiveWithItsCurrentTokens(t *testing.T) {
 			if err := h.manager.Tokens().Reload(); err != nil {
 				t.Fatalf("token reload: %v", err)
 			}
-			if takeover {
-				leaving = world("renamed", "shared")
+			if tt.unreadable {
+				if err := os.WriteFile(filepath.Join(content, "staged.toml"), []byte("not [valid toml"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			reload(live + leaving + world("staged", "staged"))
-			if hashes := h.tokens(t, "staged").Hashes(); !h.routes("staged.example.com") || !slices.Equal(hashes, []string{protocol.HashToken("staged")}) {
-				t.Errorf("staged world routed = %v with tokens %q, want only its current one", h.routes("staged.example.com"), hashes)
+			var retired []string
+			h.manager.beforeRetire = func(name string) { retired = append(retired, name) }
+			reload(live + world(tt.next, "shared") + staged)
+			h.manager.beforeRetire = nil
+			if got := h.routes("staged.example.com"); got == tt.unreadable {
+				t.Errorf("staged world routed = %v, want %v", got, !tt.unreadable)
+			}
+			if !h.routes("live.example.com") {
+				t.Error("live world lost its route")
+			}
+			if tt.unreadable {
+				if len(retired) != 0 {
+					t.Errorf("retired = %q, want none", retired)
+				}
+				return
+			}
+			if hashes := h.tokens(t, "staged").Hashes(); !slices.Equal(hashes, []string{protocol.HashToken("staged")}) {
+				t.Errorf("staged world went live with tokens %q, want only its current one", hashes)
 			}
 		})
 	}
