@@ -119,7 +119,7 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 	}
 	out := mcpfmt.Format(result, args.Render) + mcpfmt.CatalogFallback(lookup, result) + mcpfmt.PinsMissing(lookup, result)
 	if args.Budget > 0 && result.Response.Status == protocol.StatusOK {
-		full, err := fetch.AllTerms(result.Response, 0)
+		full, err := fetch.AllTerms(result.Response, math.MaxInt)
 		if err != nil {
 			return t.failed(SiteLookup, target.Host, err)
 		}

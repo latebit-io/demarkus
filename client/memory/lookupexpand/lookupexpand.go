@@ -165,17 +165,19 @@ func Expand(ctx context.Context, in Input) string {
 		e.note("the table alone used %d of %d result tokens; raise budget or fetch a row", in.Spent/BytesPerToken, in.Budget/BytesPerToken)
 		return "\n" + e.b.String()
 	}
-	full := len(rows)
-	if in.Full > 0 {
-		full = min(in.Full, full)
-	}
-	inTable := make(map[string]bool, full)
-	for _, r := range rows[:full] {
+	split := min(in.Full, len(rows))
+	full, partial := rows[:split], rows[split:]
+	inTable := make(map[string]bool, len(full))
+	for _, r := range full {
 		inTable[r.path] = true
 	}
-	top, candidates := e.expandRows(ctx, rows[:full])
+	top, candidates := e.expandRows(ctx, full)
+	if top == "" {
+		top, candidates = e.expandRows(ctx, partial)
+		partial = nil
+	}
 	e.expandRelated(ctx, top, preferFirst(candidates), inTable)
-	e.expandRows(ctx, rows[full:])
+	e.expandRows(ctx, partial)
 	e.unfitNote()
 	if e.related > 0 {
 		e.note("expanded %d of %d rows and %d related documents within the budget", e.expanded, len(rows), e.related)

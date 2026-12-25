@@ -213,6 +213,26 @@ func TestLookupExpandsWithinTheBudget(t *testing.T) {
 	}
 }
 
+func TestLookupExpandsCatalogRowsAsFullMatches(t *testing.T) {
+	backend := &fetchtest.Client{
+		LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+			return fetchtest.Lookup(r.Query, r.Scope, "", render.LookupRow{Path: "/a.md", Title: "A"}, render.LookupRow{Path: "/b.md", Title: "B"}), nil
+		},
+		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+			meta := map[string]string{"version": "1"}
+			if r.Path == "/a.md" {
+				meta["rel-supersedes"] = "/b.md#t"
+			}
+			return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# T\n\n" + r.Path + "\n", Metadata: meta}}, nil
+		},
+	}
+	tools := newTools(t, backend, directHooks())
+	got := tools.Lookup(t.Context(), marktools.LookupArgs{URL: "/", Query: "alpha", Budget: 1500, Render: mcpfmt.Options{Envelope: &mcpfmt.Lookup}})
+	if got.IsError || !strings.Contains(got.Text, ">>> note: expanded 2 of 2 rows within the budget") || strings.Contains(got.Text, "is within") {
+		t.Errorf("want both rows once and no relation to a listed document:\n%s", got.Text)
+	}
+}
+
 func TestLookupExpandsPartialRowsLast(t *testing.T) {
 	allTerms := "1"
 	backend := &fetchtest.Client{

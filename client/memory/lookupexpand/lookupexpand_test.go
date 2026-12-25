@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func fakeFetch(calls *[]string) Fetch {
 
 // expand runs Expand with nothing spent ahead of it.
 func expand(ctx context.Context, table, query string, budget int, fetch Fetch) string {
-	return Expand(ctx, Input{Table: table, Query: query, Budget: budget, Fetch: fetch})
+	return Expand(ctx, Input{Table: table, Query: query, Full: math.MaxInt, Budget: budget, Fetch: fetch})
 }
 
 // rowTable is the server's catalog table for the given locations.
@@ -93,12 +94,12 @@ func TestExpandSkipsSectionsThatDoNotFitAndNamesThem(t *testing.T) {
 func TestExpandCountsTheTableAgainstTheBudget(t *testing.T) {
 	var calls []string
 	two := ">>> /a.md#two\n\n## Two\n\ntwo text\n\n"
-	out := Expand(context.Background(), Input{Table: table, Query: "text", Budget: 400 + len(two) + 20, Spent: 400, Fetch: fakeFetch(&calls)})
+	out := Expand(context.Background(), Input{Table: table, Query: "text", Full: math.MaxInt, Budget: 400 + len(two) + 20, Spent: 400, Fetch: fakeFetch(&calls)})
 	if !strings.Contains(out, two) || strings.Contains(out, ">>> /b.md#b\n") {
 		t.Errorf("want only what the remainder holds:\n%s", out)
 	}
 	calls = nil
-	out = Expand(context.Background(), Input{Table: table, Query: "text", Budget: 4000, Spent: 4000, Fetch: fakeFetch(&calls)})
+	out = Expand(context.Background(), Input{Table: table, Query: "text", Full: math.MaxInt, Budget: 4000, Spent: 4000, Fetch: fakeFetch(&calls)})
 	if len(calls) != 0 || !strings.Contains(out, ">>> note: the table alone used 1000 of 1000 result tokens; raise budget or fetch a row") {
 		t.Errorf("want no fetches and the overspend note, got %d fetches:\n%s", len(calls), out)
 	}
@@ -454,5 +455,33 @@ func TestExpandFollowsAFullMatchBeforePartialRows(t *testing.T) {
 			t.Errorf("%q at %d, want it present and after %d in:\n%s", want, at, last, out)
 		}
 		last = at
+	}
+}
+
+func TestExpandSeedsRelationsFromPartialRowsWithoutAFullMatch(t *testing.T) {
+	fetch := func(_ context.Context, path string) (Document, error) {
+		if path == "/gone.md" {
+			return Document{}, errors.New("not-found")
+		}
+		doc := Document{Body: "# T\n\n" + path + "\n\n## Lead\n\nlead in " + path + "\n\n## Cited\n\ncited in " + path + "\n"}
+		if path == "/p0.md" {
+			doc.Metadata = map[string]string{"rel-depends-on": "/p1.md#cited"}
+		}
+		return doc, nil
+	}
+	for name, in := range map[string]Input{
+		"no full row":         {Table: rowTable("/p0.md#lead", "/p1.md#lead")},
+		"full row unreadable": {Table: rowTable("/gone.md#lead", "/p0.md#lead", "/p1.md#lead"), Full: 1},
+	} {
+		in.Query, in.Budget, in.Fetch = "text", 64*1024, fetch
+		out := Expand(t.Context(), in)
+		for _, want := range []string{">>> /p0.md#lead", ">>> /p1.md#lead", ">>> /p1.md#cited"} {
+			if strings.Count(out, want+"\n") != 1 {
+				t.Errorf("%s: want %q once in:\n%s", name, want, out)
+			}
+		}
+		if strings.Contains(out, "is within") {
+			t.Errorf("%s: a row was expanded twice:\n%s", name, out)
+		}
 	}
 }
