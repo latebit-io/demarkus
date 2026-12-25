@@ -78,6 +78,10 @@ spec:
             # override to "text" on a debug pod.
             - name: DEMARKUS_LOG_FORMAT
               value: {{ .Values.server.logFormat | default "json" | quote }}
+            {{- with include "demarkus-server.goMemoryLimit" . }}
+            - name: GOMEMLIMIT
+              value: {{ . | quote }}
+            {{- end }}
             {{- with include "demarkus-server.backendEnv" . }}
             {{- . | nindent 12 }}
             {{- end }}

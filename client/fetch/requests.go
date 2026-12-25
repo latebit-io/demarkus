@@ -268,6 +268,19 @@ func AnsweredFromCatalog(req LookupRequest, r Result) bool {
 	return r.Response.Status == protocol.StatusOK && protocol.Downgraded(req.Match, r.Response.Metadata["match"])
 }
 
+// AllTermRows counts the leading rows matching every query term.
+func AllTermRows(resp protocol.Response, rows int) (int, error) {
+	value, sent := resp.Metadata["all-terms"]
+	if !sent || resp.Metadata["match"] != protocol.MatchBody {
+		return rows, nil
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("malformed LOOKUP response: all-terms %q", value)
+	}
+	return min(n, rows), nil
+}
+
 // TokenResolver answers the capability token to send to host (host:port), or
 // "" for none. A crawl reaches hosts the user never named, so the token is
 // asked for per host and never assumed.

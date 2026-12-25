@@ -28,8 +28,11 @@ func TestIndexSections(t *testing.T) {
 	if s[1].anchor != "setext-title" || s[1].text != "under setext" {
 		t.Errorf("setext section = anchor %q text %q, want underline dropped", s[1].anchor, s[1].text)
 	}
-	if !hasWord(doc, s[3].trail, "child") || !hasWord(doc, s[3].trail, "setext") || !hasWord(doc, s[3].trail, "grandchild") {
-		t.Errorf("grandchild trail lacks ancestors: %v", s[3].trail)
+	for word, inHeading := range map[string]bool{"child": false, "setext": false, "grandchild": true} {
+		id := doc.vocab.id(word)
+		if !s[3].trailHas(id) || s[3].headingHas(id) != inHeading {
+			t.Errorf("%q: in trail %v, in heading %v; want true, %v", word, s[3].trailHas(id), s[3].headingHas(id), inHeading)
+		}
 	}
 	if hasWord(doc, s[3].tokens, "child") || !hasWord(doc, s[3].tokens, "deep") {
 		t.Errorf("grandchild tokens should be its own text only")

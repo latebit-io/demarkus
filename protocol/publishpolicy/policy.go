@@ -298,6 +298,7 @@ func validateNames(what string, names []string, forbidden string) error {
 }
 
 var unavailableFields = map[string]bool{
+	"all-terms":         true,
 	"archived":          true,
 	"auth":              true,
 	"chain-error":       true,

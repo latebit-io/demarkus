@@ -596,3 +596,17 @@ as such instead of a CrashLoopBackOff.
 {{- printf "%s-ingress-tls" (include "demarkus-knowledge-server.fullname" . | trunc 51 | trimSuffix "-") -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "demarkus-knowledge-server.goMemoryLimit" -}}
+{{- $units := dict "" 1 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- $quantity := "^([0-9.]+(?:[eE][+-]?[0-9]+)?)([A-Za-z]*)$" -}}
+{{- $limit := toString (default "" ((.Values.resources).limits).memory) -}}
+{{- $unit := regexReplaceAll $quantity $limit "${2}" -}}
+{{- if and (regexMatch $quantity $limit) (hasKey $units $unit) -}}
+{{- $bytes := mulf (regexReplaceAll $quantity $limit "${1}") (get $units $unit) -}}
+{{- $mebibytes := round (divf (mulf $bytes 0.8) 1048576) 0 | int64 -}}
+{{- if gt $mebibytes 0 -}}
+{{- printf "%dMiB" $mebibytes -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

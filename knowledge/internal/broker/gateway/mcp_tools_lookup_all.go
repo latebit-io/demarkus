@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/latebit-io/demarkus/client/memory/lookupexpand"
 	"github.com/latebit-io/demarkus/knowledge/internal/broker/core"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/mdtext"
 	"github.com/latebit-io/demarkus/protocol/render"
 	"github.com/mark3labs/mcp-go/mcp"
 )
@@ -39,6 +41,7 @@ type lookupAllMatch struct {
 	snippet    string // body mode only
 	pins       string // pins requested: the wire's comma-separated cell
 	rank       int
+	partial    bool
 }
 
 type lookupAllFailure struct {
@@ -54,9 +57,7 @@ type lookupAllWorldResult struct {
 	err     error
 }
 
-// handleMarkLookupAll fans LOOKUP out across readable worlds. A rank-first
-// merge preserves each server's relevance ordering without inventing a
-// cross-world score the protocol does not expose.
+// handleMarkLookupAll merges every readable world's LOOKUP by rank.
 func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
 	if _, ok := core.ClaimsFromCtx(ctx); !ok {
 		return mcp.NewToolResultError("internal: missing identity on tool-call context"), nil
@@ -103,6 +104,9 @@ func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolReque
 
 	matches := report.matches
 	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].partial != matches[j].partial {
+			return matches[j].partial
+		}
 		if matches[i].rank != matches[j].rank {
 			return matches[i].rank < matches[j].rank
 		}
@@ -138,6 +142,7 @@ type lookupAllReport struct {
 	query         string
 	worlds        int
 	matches       []lookupAllMatch
+	allTerms      int // full matches before the limit
 	failures      []lookupAllFailure
 	columns       render.Columns // Snippet: body match requested; Pins: pins requested
 	catalogWorlds []string       // worlds that answered a body request from the catalog
@@ -240,11 +245,19 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 		}
 		if result.catalog {
 			r.catalogWorlds = append(r.catalogWorlds, result.world)
+			for i := range result.matches {
+				result.matches[i].partial = !result.matches[i].holdsEvery(r.query)
+			}
 		}
 		if r.columns.Pins && !result.pins {
 			r.pinlessWorlds = append(r.pinlessWorlds, result.world)
 		}
 		r.matches = append(r.matches, result.matches...)
+	}
+	for i := range r.matches {
+		if !r.matches[i].partial {
+			r.allTerms++
+		}
 	}
 	sort.Slice(r.failures, func(i, j int) bool { return r.failures[i].world < r.failures[j].world })
 	sort.Strings(r.catalogWorlds)
@@ -254,6 +267,10 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 // parseLookupAllMatches reads one world's table; pins reports its Pins column.
 func parseLookupAllMatches(world string, result fetch.Result) (matches []lookupAllMatch, pins bool, err error) {
 	table, err := lookuptable.ParseTable(result.Response.Body)
+	if err != nil {
+		return nil, false, err
+	}
+	full, err := fetch.AllTermRows(result.Response, len(table.Rows))
 	if err != nil {
 		return nil, false, err
 	}
@@ -270,6 +287,7 @@ func parseLookupAllMatches(world string, result fetch.Result) (matches []lookupA
 			snippet:    row.Snippet,
 			pins:       row.Pins,
 			rank:       i,
+			partial:    i >= full,
 		})
 	}
 
@@ -278,6 +296,17 @@ func parseLookupAllMatches(world string, result fetch.Result) (matches []lookupA
 		return nil, false, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
 	}
 	return matches, table.Pins, nil
+}
+
+func (m *lookupAllMatch) holdsEvery(query string) bool {
+	title, tags := strings.ToLower(m.title), protocol.SplitTags(strings.ToLower(m.tags))
+	lacks := func(term string) bool { return !strings.Contains(title, term) && !slices.Contains(tags, term) }
+	for field := range strings.FieldsSeq(strings.ToLower(query)) {
+		if lacks(field) && slices.ContainsFunc(mdtext.QueryTerms(field), lacks) {
+			return false
+		}
+	}
+	return true
 }
 
 // result shapes the merged report as a wire-style response so the shared
@@ -295,6 +324,7 @@ func (r *lookupAllReport) result() fetch.Result {
 	}
 	if r.columns.Snippet {
 		meta["match"] = fetch.MatchBody
+		meta["all-terms"] = strconv.Itoa(r.allTerms)
 	}
 	return fetch.Result{Response: protocol.Response{Status: status, Metadata: meta, Body: r.table()}}
 }
@@ -320,6 +350,9 @@ func (r *lookupAllReport) table() string {
 			fmt.Fprintf(&b, " %s |", lookuptable.Escape(match.pins))
 		}
 		b.WriteString("\n")
+	}
+	if r.columns.Snippet {
+		b.WriteString(render.PartialNote(r.allTerms, len(r.matches)))
 	}
 	if len(r.catalogWorlds) > 0 {
 		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ")))

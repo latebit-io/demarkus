@@ -1,4 +1,5 @@
 ---
+all-terms: "1"
 match: body
 matches: "1"
 status: ok

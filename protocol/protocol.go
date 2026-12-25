@@ -57,6 +57,7 @@ var reservedMetadataKeys = map[string]bool{
 	"archived":        true,
 	"entries":         true,
 	"matches":         true,
+	"all-terms":       true,
 	"match":           true,
 	"status":          true,
 	"warning":         true, // what a landed write's gate let through

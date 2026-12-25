@@ -69,7 +69,7 @@ The plugin reads the repository's own `.git` files and never runs git for this; 
 
 ## Recall
 
-- `mark_lookup` finds by tag and title, or section text with `match=body`. With a `budget` it returns the matching passages plus related documents.
+- `mark_lookup` finds by tag and title, or section text with `match=body`; sections holding at least half the words, and at least two, may follow full matches, with a note; English words like "the" and "where" do not count. With a `budget` it returns the matching passages plus related documents.
 - `mark_fetch` returns short documents whole and long ones as an outline; fetch `path.md#anchor` for one section.
 - `mark_explore` orients around a document: outline, links, backlinks, siblings.
 - `/<project>/.context` is a session primer: hub, newest journal entries, active work.

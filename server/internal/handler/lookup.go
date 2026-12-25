@@ -174,6 +174,6 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 	if spec.matchCarried {
 		echo = string(mode)
 	}
-	answer := render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins, Total: matches.Total}
+	answer := render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins, Total: matches.Total, AllTerms: matches.AllTerms}
 	h.writeResponse(w, answer.Response(lookupRows(matches.Rows, spec)))
 }

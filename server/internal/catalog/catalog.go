@@ -59,10 +59,11 @@ type Result struct {
 	Hit     neardup.Hit // similar mode: the verdict, worded by the renderer
 }
 
-// Matches holds a lookup's rows and its count before Max.
+// Matches is a lookup's rows and its counts before Max.
 type Matches struct {
-	Rows  []Result
-	Total int
+	Rows     []Result
+	Total    int
+	AllTerms int
 }
 
 // Location is the row's path, with #anchor when the row is a section.
@@ -83,6 +84,9 @@ func (r *Result) DisplayTitle() string {
 
 // SnippetBytes caps a body-mode snippet, per the spec.
 const SnippetBytes = 240
+
+// partialFill caps an answer holding partial rows, per the spec.
+const partialFill = 10
 
 // Mode selects what a Lookup matches against.
 type Mode string

@@ -133,3 +133,20 @@ func TestVersionsResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestPartialNote(t *testing.T) {
+	for _, tt := range []struct {
+		allTerms, rows int
+		want           string
+	}{
+		{0, 0, ""},
+		{3, 3, ""},
+		{5, 3, ""},
+		{0, 2, "\nnote: no section matches every term; all rows match only some terms\n"},
+		{2, 3, "\nnote: rows after the first 2 match only some terms\n"},
+	} {
+		if got := PartialNote(tt.allTerms, tt.rows); got != tt.want {
+			t.Errorf("PartialNote(%d, %d) = %q, want %q", tt.allTerms, tt.rows, got, tt.want)
+		}
+	}
+}

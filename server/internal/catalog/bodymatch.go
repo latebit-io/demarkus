@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/latebit-io/demarkus/protocol/mdtext"
 )
 
 // BM25 parameters plus the weights added for a term found in the heading
@@ -21,9 +23,18 @@ const (
 // token-efficient retrieval, workstream 3): the importance prior's floor
 // and the boost for a tags-or-title match.
 const (
-	priorFloor   = 0.3
-	catalogBoost = 2.0
+	priorFloor         = 0.3
+	catalogBoost       = 2.0
+	partialPerDocument = 3
 )
+
+var functionWords = mdtext.TokenSet([]string{`
+	about all am an and any are as at be been being but by can could did do
+	does for from had has have he her his how if in into is it its me my no
+	not of on or our shall she should so than that the their them then there
+	these they this those to us was we were what when where which who whom
+	whose why will with would you your don't doesn't how's isn't it's that's
+	what's where's who's`})
 
 type bodyCandidate struct {
 	entry   *Entry
@@ -36,45 +47,88 @@ type bodyCandidate struct {
 // bareSection is the row for a document matched by tags or title alone.
 var bareSection = section{}
 
-// bodyScan is one pass over the sections in scope: the candidates in which
-// every term appears, plus the corpus statistics BM25 needs.
-type bodyScan struct {
-	found     []bodyCandidate
-	df        []int // sections holding each term in text or trail
-	sections  int
-	avgLength float64
+type partialRow struct {
+	sec   *section
+	share float64
 }
 
-// lookupBody keeps every section under the scope and filter in which all
-// terms appear (text, heading trail, tags, title), ordered by BM25 scaled by
-// the importance prior.
+type partialDocument struct {
+	entry *Entry
+	ids   []termID
+	rows  int
+}
+
+type bodyScan struct {
+	terms       []string
+	subject     []bool
+	subjects    []string
+	layoutPrior func(path string) float64
+	found       []bodyCandidate
+	partial     []partialDocument
+	partialRows []partialRow // each partial document's rows, in turn
+	df          []int        // sections holding each term in text or trail
+	sections    int
+	avgLength   float64
+}
+
 func lookupBody(index Index, words []string, scope string, opts Options) Matches {
 	if len(words) == 0 {
 		return Matches{}
 	}
 	scan := scanBody(index, words, scope, &opts)
-	if len(scan.found) == 0 {
-		return Matches{}
+	idf := idfs(scan, len(words))
+	scan.rankFull(idf)
+	found, allTerms := scan.found, len(scan.found)
+	if allTerms < partialFill {
+		found = append(found, scan.bestPartial(idf, partialFill-allTerms)...)
 	}
-	rankBody(scan, words, opts.Prior)
-	found := scan.found
+	total := len(found)
 	if opts.Max > 0 && len(found) > opts.Max {
 		found = found[:opts.Max]
 	}
 	results := make([]Result, len(found))
 	for i, f := range found {
+		shown := words
+		if i >= allTerms {
+			shown = scan.subjects
+		}
 		results[i] = Result{
 			Entry:   *f.entry,
 			Anchor:  f.sec.anchor,
 			Heading: f.sec.heading,
-			Snippet: snippet(f.sec.text, words),
+			Snippet: snippet(f.sec.text, shown),
 		}
 	}
-	return Matches{Rows: results, Total: len(scan.found)}
+	return Matches{Rows: results, Total: total, AllTerms: allTerms}
+}
+
+func newBodyScan(terms []string, layoutPrior func(path string) float64) *bodyScan {
+	scan := &bodyScan{terms: terms, layoutPrior: layoutPrior, df: make([]int, len(terms)), subject: make([]bool, len(terms))}
+	for i, t := range terms {
+		if _, ok := functionWords[strings.ReplaceAll(t, "’", "'")]; !ok {
+			scan.subject[i] = true
+			scan.subjects = append(scan.subjects, t)
+		}
+	}
+	return scan
+}
+
+func (s *bodyScan) markDocument(e *Entry, docHas []bool) (present, subjects int) {
+	for i, t := range s.terms {
+		docHas[i] = e.terms.has(t)
+		if docHas[i] {
+			present++
+			if s.subject[i] {
+				subjects++
+			}
+		}
+	}
+	return present, subjects
 }
 
 func scanBody(index Index, terms []string, scope string, opts *Options) *bodyScan {
-	scan := &bodyScan{df: make([]int, len(terms))}
+	scan := newBodyScan(terms, opts.Prior)
+	needed := max(min(2, len(scan.subjects)), (len(scan.subjects)+1)/2)
 	totalLength := 0
 	docHas := make([]bool, len(terms))
 	for e, doc := range index.Entries(scope) {
@@ -85,35 +139,47 @@ func scanBody(index Index, terms []string, scope string, opts *Options) *bodySca
 			continue
 		}
 		ids := doc.ids(terms)
-		docMatches := true
-		for i, t := range terms {
-			docHas[i] = e.terms.has(t)
-			docMatches = docMatches && docHas[i]
-		}
+		docPresent, docSubjects := scan.markDocument(e, docHas)
+		docMatches := docPresent == len(terms)
 		if docMatches {
 			// The catalog answer: tags or title carry every term, so the
 			// document is the row, as in catalog mode.
 			scan.found = append(scan.found, bodyCandidate{entry: e, sec: &bareSection, catalog: true, ids: ids})
 		}
+		firstRow := len(scan.partialRows)
 		for i := range doc.sections {
 			sec := &doc.sections[i]
 			scan.sections++
 			totalLength += int(sec.length)
-			matched, hits := true, 0
+			present, hits, subjects, own := docPresent, 0, docSubjects, false
 			for j, id := range ids {
-				inText := hasTerm(sec.tokens, id)
-				inTrail := hasTerm(sec.trail, id)
-				if inText || inTrail {
-					scan.df[j]++
-					hits++
+				if id == absentTerm {
+					continue
 				}
-				if !inText && !inTrail && !docHas[j] {
-					matched = false
+				inSection := hasTerm(sec.tokens, id) || sec.headingHas(id)
+				if !inSection && !sec.ancestorHas(id) {
+					continue
+				}
+				scan.df[j]++
+				hits++
+				own = own || inSection && scan.subject[j]
+				if !docHas[j] {
+					present++
+					if scan.subject[j] {
+						subjects++
+					}
 				}
 			}
-			if !docMatches && matched && hits > 0 {
+			switch {
+			case docMatches || hits == 0:
+			case present == len(terms):
 				scan.found = append(scan.found, bodyCandidate{entry: e, sec: sec, ids: ids})
+			case own && subjects >= needed && len(scan.found) < partialFill:
+				scan.partialRows = append(scan.partialRows, partialRow{sec: sec, share: float64(subjects) / float64(len(scan.subjects))})
 			}
+		}
+		if rows := len(scan.partialRows) - firstRow; rows > 0 {
+			scan.partial = append(scan.partial, partialDocument{entry: e, ids: ids, rows: rows})
 		}
 	}
 	if scan.sections > 0 {
@@ -122,38 +188,81 @@ func scanBody(index Index, terms []string, scope string, opts *Options) *bodySca
 	return scan
 }
 
-// rankBody scores (catalog rows boosted), normalizes by the best, applies
-// the prior, and sorts by score, then the spec's path-then-anchor tiebreak.
-func rankBody(scan *bodyScan, terms []string, layoutPrior func(path string) float64) {
-	found := scan.found
-	idf := idfs(scan, len(terms))
+func (s *bodyScan) rankFull(idf []float64) {
 	maxScore := 0.0
-	for i := range found {
-		found[i].score = bm25(&found[i], terms, idf, scan.avgLength)
-		if found[i].catalog {
-			found[i].score *= catalogBoost
+	for i := range s.found {
+		cand := &s.found[i]
+		cand.score = bm25(cand, s.terms, idf, s.avgLength)
+		if cand.catalog {
+			cand.score *= catalogBoost
 		}
-		maxScore = max(maxScore, found[i].score)
+		maxScore = max(maxScore, cand.score)
 	}
-	for i := range found {
+	for i := range s.found {
 		norm := 1.0
 		if maxScore > 0 {
-			norm = found[i].score / maxScore
+			norm = s.found[i].score / maxScore
 		}
-		found[i].score = norm * prior(found[i].entry)
-		if layoutPrior != nil {
-			found[i].score *= layoutPrior(found[i].entry.Path)
+		s.found[i].score = norm * s.priorOf(s.found[i].entry)
+	}
+	slices.SortStableFunc(s.found, compareBody)
+}
+
+func (s *bodyScan) priorOf(e *Entry) float64 {
+	if s.layoutPrior == nil {
+		return prior(e)
+	}
+	return prior(e) * s.layoutPrior(e.Path)
+}
+
+func (s *bodyScan) bestPartial(idf []float64, limit int) []bodyCandidate {
+	subjectIDF := slices.Clone(idf)
+	for j := range subjectIDF {
+		if !s.subject[j] {
+			subjectIDF[j] = 0
 		}
 	}
-	slices.SortStableFunc(found, func(a, b bodyCandidate) int {
-		if a.score != b.score {
-			return cmp.Compare(b.score, a.score)
+	var best, spare, document []bodyCandidate
+	rows := s.partialRows
+	for _, doc := range s.partial {
+		documentPrior := s.priorOf(doc.entry)
+		document = document[:0]
+		for _, row := range rows[:doc.rows] {
+			cand := bodyCandidate{entry: doc.entry, sec: row.sec, ids: doc.ids}
+			cand.score = bm25(&cand, s.terms, subjectIDF, s.avgLength) * row.share * documentPrior
+			document = keepBest(document, &cand, limit)
 		}
-		if c := cmp.Compare(a.entry.Path, b.entry.Path); c != 0 {
-			return c
+		rows = rows[doc.rows:]
+		for i := range document {
+			if i < partialPerDocument {
+				best = keepBest(best, &document[i], limit)
+			} else {
+				spare = keepBest(spare, &document[i], limit)
+			}
 		}
-		return cmp.Compare(a.sec.anchor, b.sec.anchor)
-	})
+	}
+	best = append(best, spare[:min(len(spare), limit-len(best))]...)
+	slices.SortStableFunc(best, compareBody)
+	return best
+}
+
+func keepBest(best []bodyCandidate, cand *bodyCandidate, limit int) []bodyCandidate {
+	i, _ := slices.BinarySearchFunc(best, *cand, compareBody)
+	if i >= limit {
+		return best
+	}
+	best = slices.Insert(best, i, *cand)
+	return best[:min(len(best), limit)]
+}
+
+func compareBody(a, b bodyCandidate) int {
+	if a.score != b.score {
+		return cmp.Compare(b.score, a.score)
+	}
+	if c := cmp.Compare(a.entry.Path, b.entry.Path); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.sec.anchor, b.sec.anchor)
 }
 
 // prior scales a normalized score by declared importance, then by the
@@ -184,7 +293,7 @@ func bm25(cand *bodyCandidate, terms []string, idf []float64, avgLength float64)
 			tf := float64(cand.sec.tf[i])
 			score += idf[j] * tf * (bm25K1 + 1) / (tf + bm25K1*lengthNorm)
 		}
-		if hasTerm(cand.sec.trail, cand.ids[j]) {
+		if cand.sec.trailHas(cand.ids[j]) {
 			score += idf[j] * trailWeight
 		}
 		if cand.entry.terms.has(t) {

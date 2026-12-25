@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -531,7 +532,7 @@ func TestHandleMarkLookupAllBudgetExpandsWithinTheWorld(t *testing.T) {
 }
 
 func TestLookupAllReportBodyAndPinsColumns(t *testing.T) {
-	r := lookupAllReport{query: "q", worlds: 1, columns: render.Columns{Snippet: true, Pins: true}, matches: []lookupAllMatch{
+	r := lookupAllReport{query: "q", worlds: 1, allTerms: 1, columns: render.Columns{Snippet: true, Pins: true}, matches: []lookupAllMatch{
 		{world: "team-a", path: "/a.md", anchor: "intro", importance: 0.5, title: "A › Intro", tags: "x", snippet: "hit", pins: "https://github.com/o/r/commit/abc1234"},
 	}}
 	table := r.table()
@@ -541,6 +542,77 @@ func TestLookupAllReportBodyAndPinsColumns(t *testing.T) {
 	} {
 		if !strings.Contains(table, want) {
 			t.Errorf("table missing %q:\n%s", want, table)
+		}
+	}
+}
+
+func TestHandleMarkLookupAllRanksFullMatchesFirst(t *testing.T) {
+	cfg := mcpTestConfig()
+	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
+	partial := make([]render.LookupRow, 0, 9)
+	for i := range 9 {
+		partial = append(partial, render.LookupRow{Path: fmt.Sprintf("/p%d.md", i), Importance: 1, Title: "P"})
+	}
+	full := []render.LookupRow{{Path: "/first.md", Title: "F"}, {Path: "/second.md", Title: "S"}}
+	fullRows, limit := 0, 50
+	d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+		if r.Host == "team-b" && fullRows > 0 {
+			return fetchtest.PartialLookup(r.Query, r.Scope, fullRows, full...), nil
+		}
+		return fetchtest.PartialLookup(r.Query, r.Scope, 0, partial...), nil
+	}}
+	g := newGatewayWithDispatcher(t, cfg, d)
+	ask := func() string {
+		t.Helper()
+		res, err := g.handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "wire transfer approval", "match": "body", "limit": float64(limit), "verbose": true}))
+		if err != nil || res.IsError {
+			t.Fatalf("err %v res %+v", err, res)
+		}
+		return toolResultText(t, res)
+	}
+	if text := ask(); !strings.Contains(text, "matches: 18\n") || !strings.Contains(text, "note: no section matches every term") {
+		t.Errorf("want every partial row and the note:\n%s", text)
+	}
+	fullRows = 2
+	text := ask()
+	first, second, other := strings.Index(text, "/first.md"), strings.Index(text, "/second.md"), strings.Index(text, "/p0.md")
+	if first < 0 || first > second || second > other || !strings.Contains(text, "matches: 11\n") || !strings.Contains(text, "note: rows after the first 2 match only some terms") {
+		t.Errorf("want both full matches first and the note:\n%s", text)
+	}
+	limit = 1
+	if text = ask(); !strings.Contains(text, "matches: 1\n") || !strings.Contains(text, "all-terms: 2\n") || strings.Contains(text, "note: ") {
+		t.Errorf("want the full matches counted before the limit:\n%s", text)
+	}
+}
+
+func TestHandleMarkLookupAllJudgesCatalogFallbackRows(t *testing.T) {
+	cfg := mcpTestConfig()
+	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
+	d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+		if r.Host == "team-b" {
+			return fetchtest.Lookup(r.Query, r.Scope, protocol.MatchCatalog,
+				render.LookupRow{Path: "/garden.md", Importance: 1, Title: "Garden wire"},
+				render.LookupRow{Path: "/tagged.md", Importance: 0.1, Title: "Wire limits", Tags: []string{"transfer", "approval"}}), nil
+		}
+		return fetchtest.PartialLookup(r.Query, r.Scope, 0, render.LookupRow{Path: "/bank.md", Anchor: "files", Importance: 0.5, Title: "Bank"}), nil
+	}}
+	g := newGatewayWithDispatcher(t, cfg, d)
+	res, err := g.handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "wire transfer approval limits", "match": "body"}))
+	if err != nil || res.IsError {
+		t.Fatalf("err %v res %+v", err, res)
+	}
+	text := toolResultText(t, res)
+	tagged := strings.Index(text, "/tagged.md")
+	if tagged < 0 || tagged > strings.Index(text, "/garden.md") || tagged > strings.Index(text, "/bank.md") || !strings.Contains(text, "note: rows after the first 1 match only some terms") {
+		t.Errorf("want the one full catalog match first and the note:\n%s", text)
+	}
+}
+
+func TestHoldsEveryFollowsCatalogMatching(t *testing.T) {
+	match := lookupAllMatch{title: "Authentication design", tags: "Token, broker, .net, #incident"}
+	for query, want := range map[string]bool{"auth": true, "auth token": true, "design tok": false, "auth quota": false, ".net": true, "#incident auth?": true, "a design": true, ".org": false} {
+		if got := match.holdsEvery(query); got != want {
+			t.Errorf("holdsEvery(%q) = %v, want %v", query, got, want)
 		}
 	}
 }

@@ -516,6 +516,12 @@ helm template knowledge ./deploy/helm/demarkus-knowledge-server \
   --namespace demarkus-knowledge --values production.yaml
 ```
 
+## Memory
+
+The chart sets `GOMEMLIMIT` to 80% of `resources.limits.memory` (2Gi by
+default), so Go frees memory before the container reaches its limit. Without a
+memory limit it is not set; a `GOMEMLIMIT` in `extraEnv` replaces it.
+
 ## Resource names
 
 Resources are named after the release (`fullnameOverride` still wins). A

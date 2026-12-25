@@ -70,9 +70,16 @@ type section struct {
 	tokens  []termID // distinct own-text tokens, sorted
 	tf      []uint8  // occurrences (capped), parallel to tokens
 	length  int32    // own-text token count
-	trail   []termID // distinct heading-trail tokens, sorted
+	heads   int32    // length of the trail part the heading holds
+	trail   []termID // heading ids, then other ancestor ids, each sorted
 	sig     uint64   // near-duplicate signature of the own text; 0 under neardup.MinTokens
 }
+
+func (s *section) headingHas(id termID) bool { return hasTerm(s.trail[:s.heads], id) }
+
+func (s *section) ancestorHas(id termID) bool { return hasTerm(s.trail[s.heads:], id) }
+
+func (s *section) trailHas(id termID) bool { return s.headingHas(id) || s.ancestorHas(id) }
 
 // DocSections is the section index of one body. It depends on the body
 // alone, so a store may carry it across snapshots keyed by body hash.
@@ -137,9 +144,10 @@ func (d *DocSections) heading(anchor string) string {
 
 // rawSection is a section with its tokens still as strings.
 type rawSection struct {
-	sec    section
-	counts map[string]int
-	trail  map[string]struct{}
+	sec       section
+	counts    map[string]int
+	heading   map[string]struct{}
+	ancestors map[string]struct{}
 }
 
 // IndexSections splits body by the shared mdoutline rule and tokenizes each
@@ -168,7 +176,10 @@ func assignIDs(raws []rawSection) *DocSections {
 		for tok := range raws[i].counts {
 			ids[tok] = 0
 		}
-		for tok := range raws[i].trail {
+		for tok := range raws[i].heading {
+			ids[tok] = 0
+		}
+		for tok := range raws[i].ancestors {
 			ids[tok] = 0
 		}
 	}
@@ -188,10 +199,10 @@ func assignIDs(raws []rawSection) *DocSections {
 			s.tokens = append(s.tokens, ids[tok])
 			s.tf = append(s.tf, uint8(min(raw.counts[tok], 255)))
 		}
-		s.trail = make([]termID, 0, len(raw.trail))
-		for _, tok := range slices.Sorted(maps.Keys(raw.trail)) {
-			s.trail = append(s.trail, ids[tok])
-		}
+		s.trail = make([]termID, 0, len(raw.heading)+len(raw.ancestors))
+		s.trail = appendIDs(s.trail, raw.heading, ids)
+		s.heads = int32(len(s.trail)) //nolint:gosec // bodies are capped at protocol.MaxBodyLength
+		s.trail = appendIDs(s.trail, raw.ancestors, ids)
 		var signer neardup.Signer
 		for tok, c := range raw.counts {
 			if len(tok) >= neardup.MinTokenBytes {
@@ -206,6 +217,15 @@ func assignIDs(raws []rawSection) *DocSections {
 	return doc
 }
 
+func appendIDs(dst []termID, tokens map[string]struct{}, ids map[string]termID) []termID {
+	start := len(dst)
+	for tok := range tokens {
+		dst = append(dst, ids[tok])
+	}
+	slices.Sort(dst[start:])
+	return dst
+}
+
 // newSection strips markup and tokenizes own text. A heading with no text of
 // its own is still a section: its trail alone can match.
 func newSection(anchor, heading, raw string, trail []string) (rawSection, bool) {
@@ -217,7 +237,9 @@ func newSection(anchor, heading, raw string, trail []string) (rawSection, bool) 
 	// Single-line text can be a substring of the body; the clone keeps the
 	// index from pinning the whole body.
 	s := section{anchor: anchor, heading: heading, text: strings.Clone(text), length: int32(min(total, 1<<30))}
-	return rawSection{sec: s, counts: counts, trail: mdtext.TokenSet(trail)}, true
+	own, ancestors := mdtext.TokenSet([]string{heading}), mdtext.TokenSet(trail)
+	maps.DeleteFunc(ancestors, func(tok string, _ struct{}) bool { _, ok := own[tok]; return ok })
+	return rawSection{sec: s, counts: counts, heading: own, ancestors: ancestors}, true
 }
 
 // hasTerm reports whether the sorted id set contains id.
