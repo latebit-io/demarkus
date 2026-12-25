@@ -432,3 +432,27 @@ func TestExpandNotesTheClassifierVerdict(t *testing.T) {
 		t.Errorf("no verdict note:\n%s", out)
 	}
 }
+
+func TestExpandFollowsAFullMatchBeforePartialRows(t *testing.T) {
+	fetch := func(_ context.Context, path string) (Document, error) {
+		doc := Document{Body: "# T\n\n" + path + "\n\n## Lead\n\nlead in " + path + "\n\n## Cited\n\ncited in " + path + "\n"}
+		if path == "/full.md" {
+			doc.Metadata = map[string]string{"rel-depends-on": "/other.md, /p1.md#cited"}
+		}
+		return doc, nil
+	}
+	rows := make([]string, 1, 10)
+	rows[0] = "/full.md#lead"
+	for i := range 9 {
+		rows = append(rows, fmt.Sprintf("/p%d.md#lead", i))
+	}
+	out := Expand(t.Context(), Input{Table: rowTable(rows...), Query: "text", Full: 1, Budget: 64 * 1024, Fetch: fetch})
+	last := -1
+	for _, want := range []string{">>> /full.md#lead", ">>> /other.md#t", ">>> /p1.md#cited", ">>> /p0.md#lead", ">>> /p1.md#lead"} {
+		at := strings.Index(out, want)
+		if at <= last {
+			t.Errorf("%q at %d, want it present and after %d in:\n%s", want, at, last, out)
+		}
+		last = at
+	}
+}

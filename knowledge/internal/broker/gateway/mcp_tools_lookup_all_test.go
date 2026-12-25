@@ -531,6 +531,28 @@ func TestHandleMarkLookupAllBudgetExpandsWithinTheWorld(t *testing.T) {
 	}
 }
 
+func TestHandleMarkLookupAllExpandsPartialRowsLast(t *testing.T) {
+	var fetched []string
+	d := &fakeDispatcher{
+		LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+			return fetchtest.PartialLookup(r.Query, r.Scope, 1, render.LookupRow{Path: "/full.md", Title: "F"}, render.LookupRow{Path: "/lead.md", Title: "L"}), nil
+		},
+		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+			fetched = append(fetched, r.Path)
+			meta := map[string]string{"version": "1"}
+			if r.Path == "/full.md" {
+				meta["rel-supersedes"] = "/old.md"
+			}
+			return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# T\n\n" + r.Path + "\n", Metadata: meta}}, nil
+		},
+	}
+	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
+	res, err := g.handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "alpha beta gamma", "match": "body", "budget": float64(1500)}))
+	if err != nil || res.IsError || strings.Join(fetched, " ") != "/full.md /old.md /lead.md" {
+		t.Errorf("err %v, fetches %v; want the full match, its relation, then the partial row", err, fetched)
+	}
+}
+
 func TestLookupAllReportBodyAndPinsColumns(t *testing.T) {
 	r := lookupAllReport{query: "q", worlds: 1, allTerms: 1, columns: render.Columns{Snippet: true, Pins: true}, matches: []lookupAllMatch{
 		{world: "team-a", path: "/a.md", anchor: "intro", importance: 0.5, title: "A › Intro", tags: "x", snippet: "hit", pins: "https://github.com/o/r/commit/abc1234"},

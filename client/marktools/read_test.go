@@ -213,6 +213,34 @@ func TestLookupExpandsWithinTheBudget(t *testing.T) {
 	}
 }
 
+func TestLookupExpandsPartialRowsLast(t *testing.T) {
+	allTerms := "1"
+	backend := &fetchtest.Client{
+		LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+			res := fetchtest.PartialLookup(r.Query, r.Scope, 1, render.LookupRow{Path: "/full.md", Title: "F"}, render.LookupRow{Path: "/lead.md", Title: "L"})
+			res.Response.Metadata["all-terms"] = allTerms
+			return res, nil
+		},
+		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+			meta := map[string]string{"version": "1"}
+			if r.Path == "/full.md" {
+				meta["rel-supersedes"] = "/old.md"
+			}
+			return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# T\n\n" + r.Path + "\n", Metadata: meta}}, nil
+		},
+	}
+	tools := newTools(t, backend, directHooks())
+	args := marktools.LookupArgs{URL: "/", Query: "alpha beta gamma", Match: fetch.MatchBody, Budget: 1500, Render: mcpfmt.Options{Envelope: &mcpfmt.Lookup}}
+	got := tools.Lookup(t.Context(), args)
+	if calls := backend.FetchCalls; got.IsError || len(calls) != 3 || calls[0].Path != "/full.md" || calls[1].Path != "/old.md" || calls[2].Path != "/lead.md" {
+		t.Errorf("fetches = %+v, want the full match, its relation, then the partial row", calls)
+	}
+	allTerms = "x"
+	if got = tools.Lookup(t.Context(), args); !got.IsError {
+		t.Errorf("malformed all-terms answered %q, want an error", got.Text)
+	}
+}
+
 func TestArchive(t *testing.T) {
 	backend := &fetchtest.Client{}
 	hooks := directHooks()

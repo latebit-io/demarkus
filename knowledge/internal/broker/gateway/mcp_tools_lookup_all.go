@@ -124,7 +124,7 @@ func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolReque
 	text := mcpfmt.Format(merged, mcpfmt.LookupAll.Options(&req))
 	if budget := mcpfmt.Budget(&req); budget > 0 {
 		text += lookupexpand.Expand(ctx, lookupexpand.Input{
-			Table: merged.Response.Body, Query: query, Budget: budget, Spent: len(text),
+			Table: merged.Response.Body, Query: query, Full: report.shownFull(), Budget: budget, Spent: len(text),
 			Fetch: func(ctx context.Context, loc string) (lookupexpand.Document, error) {
 				worldName, path, err := parseToolURL(loc)
 				if err != nil {
@@ -327,6 +327,13 @@ func (r *lookupAllReport) result() fetch.Result {
 	return fetch.Result{Response: protocol.Response{Status: status, Metadata: meta, Body: r.table()}}
 }
 
+func (r *lookupAllReport) shownFull() int {
+	if i := slices.IndexFunc(r.matches, func(m lookupAllMatch) bool { return m.partial }); i >= 0 {
+		return i
+	}
+	return len(r.matches)
+}
+
 func (r *lookupAllReport) table() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Lookup matches for \"%s\" across readable worlds\n\n", lookuptable.Escape(r.query))
@@ -350,10 +357,7 @@ func (r *lookupAllReport) table() string {
 		b.WriteString("\n")
 	}
 	if r.columns.Snippet {
-		full := slices.IndexFunc(r.matches, func(m lookupAllMatch) bool { return m.partial })
-		if full >= 0 {
-			b.WriteString(render.PartialNote(full, len(r.matches)))
-		}
+		b.WriteString(render.PartialNote(r.shownFull(), len(r.matches)))
 	}
 	if len(r.catalogWorlds) > 0 {
 		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ")))

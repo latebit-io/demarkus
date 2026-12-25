@@ -61,6 +61,7 @@ type Fetch func(ctx context.Context, location string) (Document, error)
 type Input struct {
 	Table  string
 	Query  string
+	Full   int
 	Budget int
 	Spent  int
 	Fetch  Fetch
@@ -149,9 +150,7 @@ func (e *expansion) note(format string, args ...any) {
 // row is one table row's location, split once.
 type row struct{ path, anchor string }
 
-// Expand renders the rows' sections in rank order, whole sections only, then
-// the strongest match's related documents, until the budget or MaxFetches is
-// spent or ctx ends; a large document's bare row expands to the term-matching sections, else its outline.
+// Expand renders full rows, their relations, then partial rows.
 func Expand(ctx context.Context, in Input) string {
 	rows := locations(in.Table)
 	if len(rows) == 0 || in.Budget <= 0 {
@@ -166,13 +165,27 @@ func Expand(ctx context.Context, in Input) string {
 		e.note("the table alone used %d of %d result tokens; raise budget or fetch a row", in.Spent/BytesPerToken, in.Budget/BytesPerToken)
 		return "\n" + e.b.String()
 	}
-	inTable := make(map[string]bool, len(rows))
-	for _, r := range rows {
+	full := len(rows)
+	if in.Full > 0 {
+		full = min(in.Full, full)
+	}
+	inTable := make(map[string]bool, full)
+	for _, r := range rows[:full] {
 		inTable[r.path] = true
 	}
-	// Only the first document printed, the strongest match, seeds the hop.
-	var top string
-	var candidates []graph.RelRef
+	top, candidates := e.expandRows(ctx, rows[:full])
+	e.expandRelated(ctx, top, preferFirst(candidates), inTable)
+	e.expandRows(ctx, rows[full:])
+	e.unfitNote()
+	if e.related > 0 {
+		e.note("expanded %d of %d rows and %d related documents within the budget", e.expanded, len(rows), e.related)
+	} else {
+		e.note("expanded %d of %d rows within the budget", e.expanded, len(rows))
+	}
+	return "\n" + e.b.String()
+}
+
+func (e *expansion) expandRows(ctx context.Context, rows []row) (top string, candidates []graph.RelRef) {
 	for _, r := range rows {
 		if e.remaining <= 0 || e.stopped(ctx) {
 			break
@@ -187,14 +200,7 @@ func Expand(ctx context.Context, in Input) string {
 			top, candidates = r.path, refs
 		}
 	}
-	e.expandRelated(ctx, top, preferFirst(candidates), inTable)
-	e.unfitNote()
-	if e.related > 0 {
-		e.note("expanded %d of %d rows and %d related documents within the budget", e.expanded, len(rows), e.related)
-	} else {
-		e.note("expanded %d of %d rows within the budget", e.expanded, len(rows))
-	}
-	return "\n" + e.b.String()
+	return top, candidates
 }
 
 // stopped reports a finished context, once, as a note.
