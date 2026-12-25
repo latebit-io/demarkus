@@ -65,8 +65,8 @@ type bodyScan struct {
 	layoutPrior func(path string) float64
 	found       []bodyCandidate
 	partial     []partialDocument
-	partialRows []partialRow // each partial document's rows, in turn
-	df          []int        // sections holding each term in text or trail
+	partialRows []partialRow
+	df          []int
 	sections    int
 	avgLength   float64
 }

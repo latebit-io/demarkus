@@ -85,7 +85,6 @@ func (r *Result) DisplayTitle() string {
 // SnippetBytes caps a body-mode snippet, per the spec.
 const SnippetBytes = 240
 
-// partialFill caps an answer holding partial rows, per the spec.
 const partialFill = 10
 
 // Mode selects what a Lookup matches against.

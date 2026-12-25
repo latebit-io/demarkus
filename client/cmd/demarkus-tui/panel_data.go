@@ -111,7 +111,7 @@ func (r terminalReader) files(ctx context.Context, req panelRequest) (panel, err
 }
 
 func (r terminalReader) matches(ctx context.Context, query string) (panel, error) {
-	res, err := r.Page(ctx, knowledge.Request{Action: "search", Target: query, Match: protocol.MatchBody, Limit: 10, LoginID: r.loginID})
+	res, err := r.Page(ctx, knowledge.Request{Action: "search", Target: query, Match: protocol.MatchBody, Limit: 10, Verbose: true, LoginID: r.loginID})
 	if err != nil {
 		return panel{}, err
 	}
@@ -126,7 +126,7 @@ func (r terminalReader) matches(ctx context.Context, query string) (panel, error
 	if err != nil {
 		return panel{}, err
 	}
-	full, err := fetch.AllTermRows(resp, len(matches))
+	full, err := fetch.AllTerms(resp, len(matches))
 	if err != nil {
 		return panel{}, err
 	}
@@ -138,7 +138,7 @@ func (r terminalReader) matches(ctx context.Context, query string) (panel, error
 		notes = append(notes, "Catalog only in some worlds")
 	}
 	switch {
-	case full == len(matches):
+	case full >= len(matches):
 	case full == 0:
 		notes = append(notes, "No row matches every word")
 	default:

@@ -306,7 +306,7 @@ func TestHandleMarkLookupAllTiebreaksOnStandingWeightedImportance(t *testing.T) 
 func TestParseLookupAllMatchesRejectsMetadataDrift(t *testing.T) {
 	result := lookupResult(authRow)
 	result.Response.Metadata["matches"] = "2"
-	if _, _, err := parseLookupAllMatches("team-a", result); err == nil {
+	if _, err := parseLookupAllMatches("team-a", result); err == nil {
 		t.Fatal("expected malformed response error")
 	}
 }
@@ -314,7 +314,7 @@ func TestParseLookupAllMatchesRejectsMetadataDrift(t *testing.T) {
 func TestParseLookupAllMatchesRejectsOutOfRangeImportance(t *testing.T) {
 	result := lookupResult(authRow)
 	result.Response.Body = strings.Replace(result.Response.Body, "| 0.90 |", "| 1.10 |", 1)
-	if _, _, err := parseLookupAllMatches("team-a", result); err == nil {
+	if _, err := parseLookupAllMatches("team-a", result); err == nil {
 		t.Fatal("expected malformed response error")
 	}
 }
@@ -557,7 +557,7 @@ func TestHandleMarkLookupAllRanksFullMatchesFirst(t *testing.T) {
 	fullRows, limit := 0, 50
 	d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
 		if r.Host == "team-b" && fullRows > 0 {
-			return fetchtest.PartialLookup(r.Query, r.Scope, fullRows, full...), nil
+			return fetchtest.PartialLookup(r.Query, r.Scope, fullRows, full[:min(r.Limit, len(full))]...), nil
 		}
 		return fetchtest.PartialLookup(r.Query, r.Scope, 0, partial...), nil
 	}}
@@ -579,9 +579,14 @@ func TestHandleMarkLookupAllRanksFullMatchesFirst(t *testing.T) {
 	if first < 0 || first > second || second > other || !strings.Contains(text, "matches: 11\n") || !strings.Contains(text, "note: rows after the first 2 match only some terms") {
 		t.Errorf("want both full matches first and the note:\n%s", text)
 	}
+	fullRows = 5
+	if text = ask(); !strings.Contains(text, "all-terms: 5\n") || !strings.Contains(text, "note: rows after the first 2 match only some terms") {
+		t.Errorf("want every full match counted and the note on the rows shown:\n%s", text)
+	}
+	fullRows = 2
 	limit = 1
 	if text = ask(); !strings.Contains(text, "matches: 1\n") || !strings.Contains(text, "all-terms: 2\n") || strings.Contains(text, "note: ") {
-		t.Errorf("want the full matches counted before the limit:\n%s", text)
+		t.Errorf("want the full matches a world cut counted:\n%s", text)
 	}
 }
 

@@ -268,8 +268,8 @@ func AnsweredFromCatalog(req LookupRequest, r Result) bool {
 	return r.Response.Status == protocol.StatusOK && protocol.Downgraded(req.Match, r.Response.Metadata["match"])
 }
 
-// AllTermRows counts the leading rows matching every query term.
-func AllTermRows(resp protocol.Response, rows int) (int, error) {
+// AllTerms counts full matches before limit; rows when unsent.
+func AllTerms(resp protocol.Response, rows int) (int, error) {
 	value, sent := resp.Metadata["all-terms"]
 	if !sent || resp.Metadata["match"] != protocol.MatchBody {
 		return rows, nil
@@ -278,7 +278,7 @@ func AllTermRows(resp protocol.Response, rows int) (int, error) {
 	if err != nil || n < 0 {
 		return 0, fmt.Errorf("malformed LOOKUP response: all-terms %q", value)
 	}
-	return min(n, rows), nil
+	return n, nil
 }
 
 // TokenResolver answers the capability token to send to host (host:port), or

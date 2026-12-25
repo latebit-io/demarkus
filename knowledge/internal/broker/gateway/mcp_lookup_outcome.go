@@ -30,7 +30,7 @@ func (g *Gateway) lookedUp(req fetch.LookupRequest, r fetch.Result) {
 		g.deps.Log.Warn("lookup outcome: answer without a matches count", "world", req.Host)
 		return
 	}
-	full, err := fetch.AllTermRows(r.Response, matches)
+	full, err := fetch.AllTerms(r.Response, matches)
 	if err != nil {
 		g.deps.Log.Warn("lookup outcome: unreadable answer", "world", req.Host, "error", err)
 		return

@@ -52,12 +52,12 @@ type lookupAllFailure struct {
 type lookupAllWorldResult struct {
 	world   string
 	matches []lookupAllMatch
+	full    int
 	catalog bool // body match requested, world answered from its catalog
 	pins    bool // the world's table had a Pins column
 	err     error
 }
 
-// handleMarkLookupAll merges every readable world's LOOKUP by rank.
 func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
 	if _, ok := core.ClaimsFromCtx(ctx); !ok {
 		return mcp.NewToolResultError("internal: missing identity on tool-call context"), nil
@@ -142,7 +142,7 @@ type lookupAllReport struct {
 	query         string
 	worlds        int
 	matches       []lookupAllMatch
-	allTerms      int // full matches before the limit
+	allTerms      int
 	failures      []lookupAllFailure
 	columns       render.Columns // Snippet: body match requested; Pins: pins requested
 	catalogWorlds []string       // worlds that answered a body request from the catalog
@@ -171,15 +171,13 @@ func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig
 				if err == nil && result.Response.Status != protocol.StatusOK {
 					err = fmt.Errorf("status %s%s", result.Response.Status, lookupFailureDetail(result.Response.Body))
 				}
-				var matches []lookupAllMatch
-				gotPins := false
+				var answer lookupAllWorldResult
 				if err == nil {
-					matches, gotPins, err = parseLookupAllMatches(world.Name, result)
+					answer, err = parseLookupAllMatches(world.Name, result)
 				}
-				results <- lookupAllWorldResult{
-					world: world.Name, matches: matches, err: err,
-					catalog: fetch.AnsweredFromCatalog(lookup, result), pins: gotPins,
-				}
+				answer.world, answer.err = world.Name, err
+				answer.catalog = fetch.AnsweredFromCatalog(lookup, result)
+				results <- answer
 			}
 		})
 	}
@@ -245,36 +243,36 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 		}
 		if result.catalog {
 			r.catalogWorlds = append(r.catalogWorlds, result.world)
+			result.full = 0
 			for i := range result.matches {
-				result.matches[i].partial = !result.matches[i].holdsEvery(r.query)
+				match := &result.matches[i]
+				match.partial = !match.holdsEvery(r.query)
+				if !match.partial {
+					result.full++
+				}
 			}
 		}
 		if r.columns.Pins && !result.pins {
 			r.pinlessWorlds = append(r.pinlessWorlds, result.world)
 		}
 		r.matches = append(r.matches, result.matches...)
-	}
-	for i := range r.matches {
-		if !r.matches[i].partial {
-			r.allTerms++
-		}
+		r.allTerms += result.full
 	}
 	sort.Slice(r.failures, func(i, j int) bool { return r.failures[i].world < r.failures[j].world })
 	sort.Strings(r.catalogWorlds)
 	sort.Strings(r.pinlessWorlds)
 }
 
-// parseLookupAllMatches reads one world's table; pins reports its Pins column.
-func parseLookupAllMatches(world string, result fetch.Result) (matches []lookupAllMatch, pins bool, err error) {
+func parseLookupAllMatches(world string, result fetch.Result) (lookupAllWorldResult, error) {
 	table, err := lookuptable.ParseTable(result.Response.Body)
 	if err != nil {
-		return nil, false, err
+		return lookupAllWorldResult{}, err
 	}
-	full, err := fetch.AllTermRows(result.Response, len(table.Rows))
+	full, err := fetch.AllTerms(result.Response, len(table.Rows))
 	if err != nil {
-		return nil, false, err
+		return lookupAllWorldResult{}, err
 	}
-	matches = make([]lookupAllMatch, 0, len(table.Rows))
+	matches := make([]lookupAllMatch, 0, len(table.Rows))
 	for i, row := range table.Rows {
 		matches = append(matches, lookupAllMatch{
 			world:      world,
@@ -293,9 +291,9 @@ func parseLookupAllMatches(world string, result fetch.Result) (matches []lookupA
 
 	want, err := strconv.Atoi(result.Response.Metadata["matches"])
 	if err != nil || want != len(matches) {
-		return nil, false, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
+		return lookupAllWorldResult{}, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
 	}
-	return matches, table.Pins, nil
+	return lookupAllWorldResult{matches: matches, full: full, pins: table.Pins}, nil
 }
 
 func (m *lookupAllMatch) holdsEvery(query string) bool {
@@ -352,7 +350,10 @@ func (r *lookupAllReport) table() string {
 		b.WriteString("\n")
 	}
 	if r.columns.Snippet {
-		b.WriteString(render.PartialNote(r.allTerms, len(r.matches)))
+		full := slices.IndexFunc(r.matches, func(m lookupAllMatch) bool { return m.partial })
+		if full >= 0 {
+			b.WriteString(render.PartialNote(full, len(r.matches)))
+		}
 	}
 	if len(r.catalogWorlds) > 0 {
 		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ")))

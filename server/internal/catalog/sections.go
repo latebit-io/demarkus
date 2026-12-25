@@ -70,9 +70,9 @@ type section struct {
 	tokens  []termID // distinct own-text tokens, sorted
 	tf      []uint8  // occurrences (capped), parallel to tokens
 	length  int32    // own-text token count
-	heads   int32    // length of the trail part the heading holds
-	trail   []termID // heading ids, then other ancestor ids, each sorted
-	sig     uint64   // near-duplicate signature of the own text; 0 under neardup.MinTokens
+	heads   int32
+	trail   []termID
+	sig     uint64
 }
 
 func (s *section) headingHas(id termID) bool { return hasTerm(s.trail[:s.heads], id) }
