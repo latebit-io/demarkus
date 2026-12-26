@@ -636,6 +636,14 @@ refused() {
   fi
   echo "OK: $1"
 }
+answers() {
+  for attempt in $(seq 1 "${5:-15}"); do
+    tool "$3" "$4"
+    grep -q "$2" /tmp/rpc.out && break
+    sleep 1
+  done
+  want "$1" "$2"
+}
 RPC_ID=0
 
 rpc <<EOF
@@ -684,6 +692,21 @@ want "mark_explore returns the card" "## Outline"
 FIRST_GRAPH_READ=$(date +%s)
 tool mark_lookup "{\"url\":\"mark://$WORLD/\",\"query\":\"smoke\"}"
 want "mark_lookup answers from the catalog" "status: ok"
+
+SEARCH="/smoke/search-$CLIENT_STATE.md"
+tool mark_publish "{\"url\":\"mark://$WORLD$SEARCH\",\"body\":\"# Search\\n\\n## Refunds\\n\\nReturns Promise<Invoice> for $CLIENT_STATE.\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke\"}}"
+want "mark_publish creates the body search document" "version: 1"
+for name in mark_lookup mark_lookup_all; do
+  SCOPE=""
+  [ "$name" = mark_lookup ] && SCOPE="\"url\":\"mark://$WORLD/\","
+  answers "$name finds a word in angle brackets by its section" "all-terms: 1.*$SEARCH#refunds" \
+    "$name" "{$SCOPE\"query\":\"invoice $CLIENT_STATE\",\"match\":\"body\",\"verbose\":true}"
+  answers "$name returns a partial match and names the absent word" \
+    "all-terms: 0.*unmatched-terms: nosuchword.*$SEARCH#refunds" \
+    "$name" "{$SCOPE\"query\":\"invoice $CLIENT_STATE nosuchword\",\"match\":\"body\",\"verbose\":true}"
+done
+tool mark_archive "{\"url\":\"mark://$WORLD$SEARCH\"}"
+want "mark_archive retires the body search document" "archived: true"
 
 # Host case is not identity: the world is reached however its name is typed.
 UPPER=$(printf "%s" "$WORLD" | tr "a-z" "A-Z")
@@ -751,12 +774,8 @@ QUIET='"$FEDERATION_QUIET_SECONDS"'
 INTERVAL='"$FEDERATION_INTERVAL_SECONDS"'
 MANIFEST="mark://$HUB/graph/worlds/$WORLD/manifest.md"
 # The first checkpoint follows the startup rebuild of every world.
-for attempt in $(seq 1 60); do
-  tool mark_fetch "{\"url\":\"$MANIFEST\",\"force\":true}"
-  grep -q "Format: demarkus-graph-world/v1" /tmp/rpc.out && break
-  sleep 2
-done
-want "the hub holds a checkpoint of $WORLD" "Format: demarkus-graph-world/v1"
+answers "the hub holds a checkpoint of $WORLD" "Format: demarkus-graph-world/v1" \
+  mark_fetch "{\"url\":\"$MANIFEST\",\"force\":true}" 120
 FED_PATH="/smoke/federation-$CLIENT_STATE.md"
 tool mark_publish "{\"url\":\"mark://$WORLD$FED_PATH\",\"body\":\"# Federation smoke\\n\\nSee [tools]($DOC).\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke\"}}"
 want "mark_publish creates the federation smoke document" "version: 1"
