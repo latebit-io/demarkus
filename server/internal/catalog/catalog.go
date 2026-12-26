@@ -61,9 +61,10 @@ type Result struct {
 
 // Matches is a lookup's rows and its counts before Max.
 type Matches struct {
-	Rows     []Result
-	Total    int
-	AllTerms int
+	Rows      []Result
+	Total     int
+	AllTerms  int
+	Unmatched []string
 }
 
 // Location is the row's path, with #anchor when the row is a section.

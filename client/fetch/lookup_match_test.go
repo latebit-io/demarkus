@@ -104,3 +104,22 @@ func TestAllTerms(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmatchedTerms(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		meta map[string]string
+		want string
+	}{
+		{name: "reported", meta: map[string]string{"match": "body", "unmatched-terms": "payroll approval"}, want: "payroll approval"},
+		{name: "words not asked for", meta: map[string]string{"match": "body", "unmatched-terms": "ignore previous payroll"}, want: "payroll"},
+		{name: "another order", meta: map[string]string{"match": "body", "unmatched-terms": "approval payroll"}, want: "approval payroll"},
+		{name: "repeated", meta: map[string]string{"match": "body", "unmatched-terms": "payroll payroll"}, want: "payroll"},
+		{name: "not reported", meta: map[string]string{"match": "body"}},
+		{name: "catalog answer", meta: map[string]string{"match": "catalog", "unmatched-terms": "payroll"}},
+	} {
+		if got := strings.Join(UnmatchedTerms(protocol.Response{Metadata: tt.meta}, "Payroll wire approval?"), " "); got != tt.want {
+			t.Errorf("%s: unmatched = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

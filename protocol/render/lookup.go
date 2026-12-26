@@ -13,6 +13,7 @@ type Lookup struct {
 	Pins                bool
 	Total               int
 	AllTerms            int
+	Unmatched           []string
 }
 
 // PartialNote trails a table that holds partial rows.
@@ -25,6 +26,14 @@ func PartialNote(allTerms, rows int) string {
 	default:
 		return "\nnote: rows after the first " + strconv.Itoa(allTerms) + " match only some terms\n"
 	}
+}
+
+// UnmatchedNote names query terms that matched no searched document.
+func UnmatchedNote(terms []string) string {
+	if len(terms) == 0 {
+		return ""
+	}
+	return "\nnote: matched nothing in the documents searched, reword or drop: " + Escape(strings.Join(terms, ", ")) + "\n"
 }
 
 // LookupResponse is the LOOKUP response for rows, without the Pins column.
@@ -48,6 +57,10 @@ func (l Lookup) Response(rows []LookupRow) protocol.Response {
 	if l.Match == protocol.MatchBody {
 		meta["all-terms"] = strconv.Itoa(l.AllTerms)
 		sb.WriteString(PartialNote(l.AllTerms, len(rows)))
+		if len(l.Unmatched) > 0 {
+			meta["unmatched-terms"] = strings.Join(l.Unmatched, " ")
+			sb.WriteString(UnmatchedNote(l.Unmatched))
+		}
 	}
 	return protocol.Response{Status: protocol.StatusOK, Metadata: meta, Body: sb.String()}
 }

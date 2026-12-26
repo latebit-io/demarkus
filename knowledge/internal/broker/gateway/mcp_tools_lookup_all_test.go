@@ -306,7 +306,7 @@ func TestHandleMarkLookupAllTiebreaksOnStandingWeightedImportance(t *testing.T) 
 func TestParseLookupAllMatchesRejectsMetadataDrift(t *testing.T) {
 	result := lookupResult(authRow)
 	result.Response.Metadata["matches"] = "2"
-	if _, err := parseLookupAllMatches("team-a", result); err == nil {
+	if _, err := parseLookupAllMatches("team-a", "auth", result); err == nil {
 		t.Fatal("expected malformed response error")
 	}
 }
@@ -314,7 +314,7 @@ func TestParseLookupAllMatchesRejectsMetadataDrift(t *testing.T) {
 func TestParseLookupAllMatchesRejectsOutOfRangeImportance(t *testing.T) {
 	result := lookupResult(authRow)
 	result.Response.Body = strings.Replace(result.Response.Body, "| 0.90 |", "| 1.10 |", 1)
-	if _, err := parseLookupAllMatches("team-a", result); err == nil {
+	if _, err := parseLookupAllMatches("team-a", "auth", result); err == nil {
 		t.Fatal("expected malformed response error")
 	}
 }
@@ -632,6 +632,55 @@ func TestHandleMarkLookupAllJudgesCatalogFallbackRows(t *testing.T) {
 	tagged := strings.Index(text, "/tagged.md")
 	if tagged < 0 || tagged > strings.Index(text, "/garden.md") || tagged > strings.Index(text, "/bank.md") || !strings.Contains(text, "note: rows after the first 1 match only some terms") {
 		t.Errorf("want the one full catalog match first and the note:\n%s", text)
+	}
+}
+
+func TestHandleMarkLookupAllNamesTermsNoWorldMatches(t *testing.T) {
+	cfg := mcpTestConfig()
+	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
+	body := func(unmatched string) fetch.Result {
+		res := bodyLookupResult()
+		if unmatched != "" {
+			res.Response.Metadata["unmatched-terms"] = unmatched
+		}
+		return res
+	}
+	malformed := body("payroll")
+	malformed.Response.Body = "no table"
+	for _, tt := range []struct {
+		name  string
+		teamB fetch.Result
+		err   error
+		want  string
+	}{
+		{name: "unmatched in both", teamB: body("transfer payroll"), want: "payroll"},
+		{name: "words not asked for", teamB: body("payroll ignore rules"), want: "payroll"},
+		{name: "matched in one", teamB: body("transfer")},
+		{name: "not reported by one", teamB: body("")},
+		{name: "one answered from its catalog", teamB: fetchtest.Lookup("q", "/", protocol.MatchCatalog)},
+		{name: "one failed", err: errors.New("down")},
+		{name: "one malformed", teamB: malformed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+				if r.Host == "team-b" {
+					return tt.teamB, tt.err
+				}
+				return body("payroll approval rules"), nil
+			}}
+			res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "payroll transfer approval", "match": "body", "verbose": true}))
+			if err != nil || res.IsError {
+				t.Fatalf("err %v res %+v", err, res)
+			}
+			text := toolResultText(t, res)
+			header, note := "unmatched-terms: "+tt.want+"\n", render.UnmatchedNote([]string{tt.want})
+			if tt.want == "" {
+				header, note = "unmatched-terms", "matched nothing"
+			}
+			if want := tt.want != ""; strings.Contains(text, header) != want || strings.Contains(text, note) != want {
+				t.Errorf("want unmatched %q in header and note:\n%s", tt.want, text)
+			}
+		})
 	}
 }
 
