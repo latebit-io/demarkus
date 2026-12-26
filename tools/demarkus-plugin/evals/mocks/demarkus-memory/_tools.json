@@ -409,7 +409,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Publish or update a document; expected_version from prior fetch, 0 to create; an update keeps omitted metadata keys except retention and overrides, empty value removes one; a first version gets a hub link (hubs:); a note lists kept keys, dropped tags, style or hub problems. On conflict the default on_conflict=merge returns a merged candidate (git-style markers) to review and republish at publish-at-version. Requires -token.",
+      "description": "Publish or update a document; expected_version from prior fetch, 0 to create; an update keeps omitted metadata except retention and overrides, empty value removes a key; a first version gets a hub link (hubs:); a note lists kept keys, dropped tags, style or hub problems. On conflict the default (merge) returns a merged candidate (git markers where edits clash) to review and republish at publish-at-version. Requires -token.",
       "inputSchema": {
         "properties": {
           "body": {

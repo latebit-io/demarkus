@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/docwrite"
@@ -286,6 +287,9 @@ func (t *Tools) promoteDraft(ctx context.Context, target Target, args *PromoteAr
 	check := promote.Examine(draft, identity, policy)
 	if note := kept.Note(); note != "" {
 		check.Notes = append(check.Notes, note)
+	}
+	if status, ok := protocol.StatusOf(protocol.SplitTags(draft.Metadata["tags"])); ok && slices.Contains(kept.Keys, "tags") {
+		check.Notes = append(check.Notes, fmt.Sprintf("standing kept from v%d: status:%s; send tags to give the new body its own", kept.Version, status))
 	}
 	if !apply {
 		return t.promoteDryRun(ctx, target, check, head)

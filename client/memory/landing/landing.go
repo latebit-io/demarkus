@@ -1,4 +1,3 @@
-// Package landing is the write every surface shares.
 package landing
 
 import (
