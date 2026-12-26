@@ -1,9 +1,13 @@
 package catalog
 
 import (
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/latebit-io/demarkus/protocol/memtest"
 )
 
 // putDoc publishes one document into the catalog with the given metadata.
@@ -117,6 +121,24 @@ func TestReferenceRanking(t *testing.T) {
 			query: "papaya",
 			want:  "/debugging.md#papaya-reverts-on-restart,/journal/2026-01-02.md",
 		},
+		{
+			name: "partial rows follow importance",
+			docs: func(c *Catalog) {
+				putDoc(c, "/a.md", "# A\n\nzebra yak\n", map[string]string{"importance": "0.1"})
+				putDoc(c, "/b.md", "# B\n\nzebra yak\n", map[string]string{"importance": "0.9"})
+			},
+			query: "zebra yak absent",
+			want:  "/b.md#b,/a.md#a",
+		},
+		{
+			name: "partial rows follow the layout prior",
+			docs: func(c *Catalog) {
+				putDoc(c, "/journal/a.md", "# J\n\nzebra yak\n", nil)
+				putDoc(c, "/plan.md", "# P\n\nzebra yak\n", nil)
+			},
+			query: "zebra yak absent",
+			want:  "/plan.md#p,/journal/a.md#j",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,5 +148,194 @@ func TestReferenceRanking(t *testing.T) {
 				t.Errorf("body lookup %q = %s, want %s", tt.query, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestPartialRowsNeedHalfTheTerms(t *testing.T) {
+	c := New()
+	putDoc(c, "/a.md", "# A\n\nkafka rebalance\n", nil)
+	for query, want := range map[string]string{
+		"kafka":                           "/a.md#a",
+		"kafka absent":                    "",
+		"kafka rebalance absent":          "/a.md#a",
+		"kafka rebalance absent gone":     "/a.md#a",
+		"kafka rebalance five such words": "",
+	} {
+		if got := locations(mustLookup(t, c, query, Options{Match: MatchBody})); got != want {
+			t.Errorf("%q = %q, want %q", query, got, want)
+		}
+	}
+}
+
+func TestPartialRowsPreferMoreTerms(t *testing.T) {
+	c := New()
+	putDoc(c, "/rarer.md", "# R\n\nzebra yak\n", nil)
+	putDoc(c, "/covers.md", "# C\n\nzebra common words\n", nil)
+	putDoc(c, "/filler1.md", "# F\n\ncommon words\n", nil)
+	putDoc(c, "/filler2.md", "# F\n\ncommon\n", nil)
+	got := locations(mustLookup(t, c, "zebra yak common words", Options{Match: MatchBody}))
+	if !strings.HasPrefix(got, "/covers.md#c,/rarer.md#r") {
+		t.Errorf("rows = %s, want three of four terms before two", got)
+	}
+}
+
+func TestPartialRowsNeedATermOfTheirOwn(t *testing.T) {
+	c := New()
+	putDoc(c, "/a.md", "# Payments posting lifecycle\n\n## Snacks\n\nThe unrelated text.\n\n## Payments\n\nMore unrelated text.\n", nil)
+	got := mustMatches(t, c, "the payments posting transfers", Options{Match: MatchBody})
+	if len(got.Rows) != 2 || strings.Contains(locations(got.Rows), "#snacks") {
+		t.Errorf("rows = %s, want the title and the Payments section", locations(got.Rows))
+	}
+}
+
+func TestPartialRowsAreNotFloodedByOneDocument(t *testing.T) {
+	c := New()
+	var titled strings.Builder
+	titled.WriteString("# Payments posting lifecycle\n")
+	for i := range 30 {
+		fmt.Fprintf(&titled, "\n## Part %d\n\nUnrelated housekeeping text.\n", i)
+	}
+	for i := range 12 {
+		fmt.Fprintf(&titled, "\n## Posting %d\n\npayments posting detail\n", i)
+	}
+	putDoc(c, "/lifecycle.md", titled.String(), nil)
+	for i := range 6 {
+		putDoc(c, fmt.Sprintf("/bank%d.md", i), "# Bank\n\n## Wires\n\nA much longer text about payments and transfers, with many other words.\n", nil)
+	}
+	got := locations(mustLookup(t, c, "payments posting transfers", Options{Match: MatchBody}))
+	if strings.Count(got, "/bank") != 6 || strings.Contains(got, "#part-") || strings.Count(got, "/lifecycle.md") != 4 {
+		t.Errorf("rows = %s, want six bank rows and four relevant lifecycle rows", got)
+	}
+}
+
+func TestPartialRowsNeverRepeatAFullMatch(t *testing.T) {
+	c := New()
+	putDoc(c, "/a.md", "# A\n\n## Full\n\nzebra yak emu\n\n## Part\n\nzebra yak\n", nil)
+	got := mustMatches(t, c, "zebra yak emu", Options{Match: MatchBody})
+	if locations(got.Rows) != "/a.md#full,/a.md#part" || got.AllTerms != 1 || got.Total != 2 {
+		t.Errorf("rows = %s, all terms %d, total %d; want each section once", locations(got.Rows), got.AllTerms, got.Total)
+	}
+}
+
+func TestPartialRowsFillFromOneDocument(t *testing.T) {
+	c := New()
+	var body strings.Builder
+	body.WriteString("# Debugging\n")
+	for i := range 8 {
+		fmt.Fprintf(&body, "\n## Case %d\n\nbroker token refresh\n", i)
+	}
+	body.WriteString("\n## Clock skew\n\nThe broker saw a token as rejected because one host clock was ahead.\n")
+	putDoc(c, "/debugging.md", body.String(), nil)
+	putDoc(c, "/weak.md", "# W\n\nbroker token\n", nil)
+	got := locations(mustLookup(t, c, "broker token refresh rejected", Options{Match: MatchBody}))
+	if strings.Count(got, ",") != 9 || !strings.Contains(got, "#clock-skew") || !strings.HasSuffix(got, ",/weak.md#w") {
+		t.Errorf("rows = %s, want all nine sections, then the weaker document", got)
+	}
+}
+
+func TestPartialRowsKeepTheBestOfADocument(t *testing.T) {
+	c := New()
+	var body strings.Builder
+	body.WriteString("# Notes\n")
+	for i := range 4 {
+		fmt.Fprintf(&body, "\n## Weak %d\n\nzebra yak in a long line that says very little about either of the two\n", i)
+	}
+	body.WriteString("\n## Strong\n\nzebra yak zebra yak\n")
+	putDoc(c, "/notes.md", body.String(), nil)
+	for i := range 7 {
+		putDoc(c, fmt.Sprintf("/other%d.md", i), "# O\n\nzebra yak\n", nil)
+	}
+	got := locations(mustLookup(t, c, "zebra yak absent", Options{Match: MatchBody}))
+	if !strings.Contains(got, "/notes.md#strong") || strings.Count(got, "/notes.md") != 3 {
+		t.Errorf("rows = %s, want three notes rows with #strong among them", got)
+	}
+}
+
+func TestPartialRowsIgnoreFunctionWords(t *testing.T) {
+	c := New()
+	putDoc(c, "/doc.md", "# D\n\nWhere is the thing for us.\n", nil)
+	putDoc(c, "/kafka.md", "# K\n\n## Topic\n\nretention\n\n## Policy\n\nretention policy\n", nil)
+	for query, want := range map[string]string{
+		"where is the payroll":                     "",
+		"where is the of":                          "",
+		"where is the payroll thing":               "",
+		"What's the retention policy for logs?":    "/kafka.md#policy",
+		"what’s the retention":                     "/kafka.md#topic,/kafka.md#policy",
+		"where is the policy":                      "/kafka.md#policy",
+		"retention policy gone missing absent":     "",
+		"is the retention policy gone or missing?": "/kafka.md#policy",
+	} {
+		if got := locations(mustLookup(t, c, query, Options{Match: MatchBody})); got != want {
+			t.Errorf("%q = %q, want %q", query, got, want)
+		}
+	}
+}
+
+func TestPartialRowsIgnoreFunctionWordsInOrderAndSnippet(t *testing.T) {
+	c := New()
+	putDoc(c, "/chatter.md", "# How is it when we are there\n\nIs it what we are for the retention when it is there?\n", nil)
+	putDoc(c, "/limits.md", "# Limits\n\nThis is what we do for the team when it is there.\n\nretention retention: 30 days\n", nil)
+	rows := mustLookup(t, c, "how is the retention when it is there for us", Options{Match: MatchBody})
+	if got := locations(rows); got != "/limits.md#limits,/chatter.md#how-is-it-when-we-are-there" || rows[0].Snippet != "retention retention: 30 days" {
+		t.Errorf("rows = %s, snippet %q; want the subject to decide both", got, rows[0].Snippet)
+	}
+}
+
+func TestFullMatchSnippetCountsEveryTerm(t *testing.T) {
+	c := New()
+	putDoc(c, "/a.md", "# A\n\nretention\n\nwhat is the rule\n", nil)
+	rows := mustLookup(t, c, "what is the retention", Options{Match: MatchBody})
+	if len(rows) != 1 || rows[0].Snippet != "what is the rule" {
+		t.Errorf("rows = %+v, want the line with most terms", rows)
+	}
+}
+
+func TestPartialRowsInASingleSubjectStore(t *testing.T) {
+	c := New()
+	for i := range 12 {
+		putDoc(c, fmt.Sprintf("/doc%d.md", i), "# D\n\nbroker server\n", nil)
+	}
+	putDoc(c, "/ops.md", "# Ops\n\n## Rotation\n\nrotate the broker server credential\n", nil)
+	got := locations(mustLookup(t, c, "broker server rotate credentials", Options{Match: MatchBody}))
+	if !strings.HasPrefix(got, "/ops.md#rotation,") {
+		t.Errorf("rows = %s, want /ops.md#rotation first", got)
+	}
+}
+
+func TestPartialRowsCountTagsAndAncestors(t *testing.T) {
+	c := New()
+	putDoc(c, "/tagged.md", "# T\n\nzebra\n", map[string]string{"tags": "yak"})
+	putDoc(c, "/nested.md", "# N\n\n## Yak\n\n### Child\n\nzebra\n", nil)
+	putDoc(c, "/zebra.md", "# Z\n\nzebra\n", nil)
+	got := mustMatches(t, c, "zebra yak absent", Options{Match: MatchBody})
+	if len(got.Rows) != 2 || !strings.Contains(locations(got.Rows), "/tagged.md#t") || !strings.Contains(locations(got.Rows), "/nested.md#child") {
+		t.Errorf("rows = %s, want the tagged and the nested section", locations(got.Rows))
+	}
+}
+
+func TestPartialRowsInASmallStore(t *testing.T) {
+	c := New()
+	putDoc(c, "/payments.md", "# Payments\n\n## Files\n\nPayables go out as one transfer file; approval required.\n\n## Holidays\n\nPayables skip holidays.\n", nil)
+	for _, query := range []string{"payables file approval required transfers", "payables file approval required internal transfers", "payables file internal transfers"} {
+		if got := locations(mustLookup(t, c, query, Options{Match: MatchBody})); got != "/payments.md#files" {
+			t.Errorf("%q = %s, want /payments.md#files", query, got)
+		}
+	}
+}
+
+func TestLookupsRetainNothing(t *testing.T) {
+	c := New()
+	for i := range 200 {
+		putDoc(c, fmt.Sprintf("/doc%d.md", i), fmt.Sprintf("# Doc %d\n\n## Part\n\nzebra yak entry %d\n", i, i), nil)
+	}
+	growth := memtest.Retained(func() {
+		for i := range 2000 {
+			mustLookup(t, c, fmt.Sprintf("zebra yak query%d", i), Options{Match: MatchBody})
+			mustLookup(t, c, "zebra", Options{Match: MatchBody})
+		}
+	})
+	runtime.KeepAlive(c)
+	if growth > 64<<10 {
+		t.Errorf("4000 lookups retained %d bytes", growth)
 	}
 }

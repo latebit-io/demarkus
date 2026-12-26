@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/listing"
@@ -109,7 +111,7 @@ func (r terminalReader) files(ctx context.Context, req panelRequest) (panel, err
 }
 
 func (r terminalReader) matches(ctx context.Context, query string) (panel, error) {
-	res, err := r.Page(ctx, knowledge.Request{Action: "search", Target: query, Match: protocol.MatchBody, Limit: 10, LoginID: r.loginID})
+	res, err := r.Page(ctx, knowledge.Request{Action: "search", Target: query, Match: protocol.MatchBody, Limit: 10, Verbose: true, LoginID: r.loginID})
 	if err != nil {
 		return panel{}, err
 	}
@@ -120,21 +122,31 @@ func (r terminalReader) matches(ctx context.Context, query string) (panel, error
 			return panel{}, err
 		}
 	}
-	switch {
-	case protocol.Downgraded(protocol.MatchBody, resp.Metadata["match"]):
-		p.note = "Catalog only · body search unavailable"
-	case strings.Contains(resp.Body, "\nnote: answered from the catalog (no body match)"):
-		p.note = "Catalog only in some worlds"
-	}
-	if resp.Status == "partial" {
-		if p.note == "" {
-			p.note = "Enter for details"
-		}
-		p.note = "Partial results · " + p.note
-	}
 	matches, err := knowledge.Matches(r.scope, resp)
 	if err != nil {
 		return panel{}, err
+	}
+	full, err := fetch.AllTerms(resp, len(matches))
+	if err != nil {
+		return panel{}, err
+	}
+	var notes []string
+	switch {
+	case protocol.Downgraded(protocol.MatchBody, resp.Metadata["match"]):
+		notes = append(notes, "Catalog only · body search unavailable")
+	case strings.Contains(resp.Body, "\nnote: answered from the catalog (no body match)"):
+		notes = append(notes, "Catalog only in some worlds")
+	}
+	switch {
+	case full >= len(matches):
+	case full == 0:
+		notes = append(notes, "No row matches every word")
+	default:
+		notes = append(notes, "Some rows match part of the query")
+	}
+	p.note = strings.Join(notes, " · ")
+	if resp.Status == "partial" {
+		p.note = "Partial results · " + cmp.Or(p.note, "Enter for details")
 	}
 	for _, row := range matches {
 		title, detail := row.Title, row.Snippet

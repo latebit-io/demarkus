@@ -247,3 +247,67 @@ tests:
       - equal:
           path: spec.volumeClaimTemplates[0].spec.resources.requests.storage
           value: 5Gi
+
+  - it: keeps the Go heap under the container memory limit
+    template: statefulset.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 410MiB
+
+  - it: follows a memory limit of 1.5Gi
+    template: statefulset.yaml
+    set:
+      resources.limits.memory: 1.5Gi
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 1229MiB
+
+  - it: follows a memory limit of 500M
+    template: statefulset.yaml
+    set:
+      resources.limits.memory: 500M
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 381MiB
+
+  - it: follows a memory limit of 536870912
+    template: statefulset.yaml
+    set:
+      resources.limits.memory: 536870912
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 410MiB
+
+  - it: sets no Go memory limit without a memory limit
+    template: statefulset.yaml
+    set:
+      resources.limits.memory: null
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+          any: true
+
+  - it: sets no Go memory limit for an unlimited container
+    template: statefulset.yaml
+    set:
+      resources.limits.memory: 0
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+          any: true

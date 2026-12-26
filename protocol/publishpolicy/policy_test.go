@@ -116,7 +116,7 @@ func TestPolicyValidateNames(t *testing.T) {
 		policy Policy
 		valid  bool
 	}{
-		{name: "valid", policy: Policy{RequiredTagAxes: []string{"category", "Team/name"}, RequiredFields: []string{"type", "owner-name"}}, valid: true},
+		{name: "valid", policy: Policy{RequiredTagAxes: []string{"category", "Team/name"}, RequiredFields: []string{"type", "owner-name", "all-terms"}}, valid: true},
 		{name: "empty axis", policy: Policy{RequiredTagAxes: []string{""}}},
 		{name: "axis colon", policy: Policy{RequiredTagAxes: []string{"category:"}}},
 		{name: "axis comma", policy: Policy{RequiredTagAxes: []string{"category,team"}}},

@@ -28,6 +28,12 @@ func Lookup(query, scope, match string, rows ...render.LookupRow) fetch.Result {
 	return fetch.Result{Response: render.LookupResponse(query, scope, rows, match)}
 }
 
+// PartialLookup is a body answer with allTerms full rows first.
+func PartialLookup(query, scope string, allTerms int, rows ...render.LookupRow) fetch.Result {
+	answer := render.Lookup{Query: query, Scope: scope, Match: fetch.MatchBody, Total: len(rows), AllTerms: allTerms}
+	return fetch.Result{Response: answer.Response(rows)}
+}
+
 // Versions is the server's rendering of a valid history of current versions.
 func Versions(docPath string, current int) fetch.Result {
 	modified := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

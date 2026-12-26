@@ -1,6 +1,7 @@
 package storetest
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -20,6 +21,8 @@ var bodyLookupSubtests = []lookupSubtest{
 	{"BodyScopeAndFilter", testBodyScopeAndFilter},
 	{"BodyArchiveAndUpdate", testBodyArchiveAndUpdate},
 	{"BodyCatalogModeUnchanged", testBodyCatalogModeUnchanged},
+	{"BodyPartialRows", testBodyPartialRows},
+	{"BodyPartialRowsStopAtTen", testBodyPartialRowsStopAtTen},
 }
 
 // debuggingDoc has a term in every position the match rule names: own text,
@@ -154,6 +157,31 @@ func testBodyArchiveAndUpdate(t *testing.T, b LookupBackend) {
 	assertBodyRows(t, b, "lime", bodyOpts())
 	assertBodyRows(t, b, "lemon", bodyOpts())
 	assertBodyRows(t, b, "melon", bodyOpts(), "/doc.md#new")
+}
+
+func testBodyPartialRows(t *testing.T, b LookupBackend) {
+	catalogPublish(t, b, "/full.md", "# Full\n\nwire transfer approval required\n", map[string]string{"importance": "0.1"})
+	catalogPublish(t, b, "/most.md", "# Most\n\nwire transfer approval\n", map[string]string{"importance": "1"})
+	catalogPublish(t, b, "/half.md", "# Half\n\nwire transfer\n", map[string]string{"importance": "1"})
+
+	assertBodyOrder(t, b, "wire transfer approval required", bodyOpts(), "/full.md#full", "/most.md#most", "/half.md#half")
+	assertBodyRows(t, b, "wire transfer absent missing gone", bodyOpts())
+	assertBodyRows(t, b, "wire absent", bodyOpts())
+}
+
+func testBodyPartialRowsStopAtTen(t *testing.T, b LookupBackend) {
+	for i := range 12 {
+		catalogPublish(t, b, fmt.Sprintf("/p%02d.md", i), "# P\n\nnectarine quince\n", nil)
+	}
+	catalogPublish(t, b, "/full.md", "# F\n\nnectarine quince rhubarb\n", nil)
+	opts := catalog.Options{Match: catalog.MatchBody, Max: 50}
+	rows := mustLookup(t, b, "nectarine quince rhubarb", opts)
+	if len(rows) != 10 || rows[0].Path != "/full.md" {
+		t.Errorf("rows = %v, want ten led by /full.md", rowKeys(rows))
+	}
+	if rows = mustLookup(t, b, "nectarine quince", opts); len(rows) != 13 {
+		t.Errorf("full matches = %d, want 13", len(rows))
+	}
 }
 
 func testBodyCatalogModeUnchanged(t *testing.T, b LookupBackend) {

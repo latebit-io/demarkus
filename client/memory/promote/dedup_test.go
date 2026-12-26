@@ -81,3 +81,29 @@ func TestDedupOutcomesThatAreNotAnAnswer(t *testing.T) {
 		t.Errorf("a full page = %v, want it refused as untrustworthy", err)
 	}
 }
+
+func TestDedupIgnoresPartialRows(t *testing.T) {
+	allTerms := 1
+	search := promote.Search{Lookup: func(_ context.Context, req fetch.LookupRequest) (fetch.Result, error) {
+		if req.Match != fetch.MatchBody {
+			return fetchtest.Lookup(req.Query, req.Scope, req.Match), nil
+		}
+		return fetchtest.PartialLookup(req.Query, req.Scope, allTerms,
+			render.LookupRow{Path: "/docs/full.md", Title: "Full"},
+			render.LookupRow{Path: "/docs/partial.md", Title: "Partial"}), nil
+	}}
+	check := dedupCheck()
+	if err := search.Dedup(t.Context(), check); err != nil {
+		t.Fatal(err)
+	}
+	if related := strings.Join(check.Related, "\n"); !strings.Contains(related, "/docs/full.md") || strings.Contains(related, "/docs/partial.md") {
+		t.Errorf("related = %q, want the full match alone", check.Related)
+	}
+	allTerms, check = 60, dedupCheck()
+	if err := search.Dedup(t.Context(), check); err != nil {
+		t.Fatal(err)
+	}
+	if related := strings.Join(check.Related, "\n"); !strings.Contains(related, "/docs/partial.md") {
+		t.Errorf("related = %q, want every returned row when a server cut the answer", check.Related)
+	}
+}

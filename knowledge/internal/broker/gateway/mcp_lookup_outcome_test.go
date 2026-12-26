@@ -22,6 +22,9 @@ func TestLookupOutcomesLogWholeWorldSubjectsOnly(t *testing.T) {
 		if r.Query == "hairpin" {
 			echo = "" // a body request answered from the catalog
 		}
+		if r.Query == "wire transfer refunds" {
+			return fetchtest.PartialLookup(r.Query, r.Scope, 0, authRow), nil
+		}
 		return fetchtest.Lookup(r.Query, r.Scope, echo, rows...), nil
 	}}
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
@@ -38,6 +41,7 @@ func TestLookupOutcomesLogWholeWorldSubjectsOnly(t *testing.T) {
 		{"url": "mark://team-a/", "query": "*"},
 		{"url": "mark://team-a/adr/", "query": "grpc"},
 		{"url": "mark://team-a/", "query": "hairpin", "match": "body"},
+		{"url": "mark://team-a/", "query": "wire transfer refunds", "match": "body"},
 	} {
 		if res, err := g.handleMarkLookup(ctx, callToolReq("mark_lookup", args)); err != nil || res.IsError {
 			t.Fatalf("mark_lookup %v: err %v res %+v", args, err, res)
@@ -49,7 +53,8 @@ func TestLookupOutcomesLogWholeWorldSubjectsOnly(t *testing.T) {
 
 	got := logs.String()
 	for _, want := range []string{
-		`"msg":"lookup outcome","tool":"mark_lookup","world":"team-a","found":false`,
+		`"msg":"lookup outcome","tool":"mark_lookup","world":"team-a","found":false,"partial":false`,
+		`"msg":"lookup outcome","tool":"mark_lookup","world":"team-a","found":false,"partial":true`,
 		`"msg":"lookup outcome","tool":"mark_lookup","world":"team-a","found":true`,
 		`"msg":"lookup outcome","tool":"mark_lookup_all","worlds":1,"found":false`,
 	} {
@@ -57,8 +62,8 @@ func TestLookupOutcomesLogWholeWorldSubjectsOnly(t *testing.T) {
 			t.Errorf("want one %s in:\n%s", want, got)
 		}
 	}
-	if n := strings.Count(got, `"msg":"lookup outcome"`); n != 3 {
-		t.Errorf("%d outcome lines, want 3: filtered, match-all, scoped and catalog-fallback lookups log none:\n%s", n, got)
+	if n := strings.Count(got, `"msg":"lookup outcome"`); n != 4 {
+		t.Errorf("%d outcome lines, want 4: filtered, match-all, scoped and catalog-fallback lookups log none:\n%s", n, got)
 	}
 	if strings.Contains(got, "kafka") || strings.Contains(got, "alice") {
 		t.Errorf("query text or identity logged:\n%s", got)

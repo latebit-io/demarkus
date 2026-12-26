@@ -80,3 +80,27 @@ func TestLookupPins(t *testing.T) {
 		}
 	}
 }
+
+func TestAllTerms(t *testing.T) {
+	tests := []struct {
+		name    string
+		meta    map[string]string
+		want    int
+		wantErr bool
+	}{
+		{name: "older server", meta: map[string]string{"match": "body"}, want: 4},
+		{name: "catalog answer", meta: map[string]string{"match": "catalog", "all-terms": "1"}, want: 4},
+		{name: "some partial", meta: map[string]string{"match": "body", "all-terms": "1"}, want: 1},
+		{name: "cut by limit", meta: map[string]string{"match": "body", "all-terms": "9"}, want: 9},
+		{name: "not a number", meta: map[string]string{"match": "body", "all-terms": "x"}, wantErr: true},
+		{name: "negative", meta: map[string]string{"match": "body", "all-terms": "-1"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := AllTerms(protocol.Response{Metadata: tt.meta}, 4)
+			if got != tt.want || (err != nil) != tt.wantErr {
+				t.Errorf("AllTerms = %d, %v; want %d, error %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}

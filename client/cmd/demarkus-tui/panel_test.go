@@ -13,6 +13,7 @@ import (
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/fetchtest"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
+	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/memtest"
@@ -129,6 +130,53 @@ func TestDirectSearchPreviewAndSubmission(t *testing.T) {
 	m = terminalStep(t, m, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl}, false)
 	if m.reader().scope != "mark://example:9031/" {
 		t.Fatal("duplicated search lost the Soul")
+	}
+}
+
+func TestSearchPanelLabelsPartialRows(t *testing.T) {
+	for allTerms, want := range map[int]string{0: "No row matches every word", 1: "Some rows match part of the query", 2: ""} {
+		src := &fetchtest.Client{LookupFn: func(_ context.Context, req fetch.LookupRequest) (fetch.Result, error) {
+			return fetchtest.PartialLookup(req.Query, "/", allTerms, render.LookupRow{Path: "/a.md", Title: "A"}, render.LookupRow{Path: "/b.md", Title: "B"}), nil
+		}}
+		m := directModel(t, src)
+		p, err := m.reader().matches(t.Context(), "wire transfer refunds")
+		if err != nil || p.note != want || len(p.items) != 2 {
+			t.Errorf("%d full rows: note %q, %d items, err %v; want %q", allTerms, p.note, len(p.items), err, want)
+		}
+	}
+}
+
+type envelopeGateway struct{ terminalGateway }
+
+func (*envelopeGateway) Page(_ context.Context, r knowledge.Request) (fetch.Result, error) {
+	res := fetchtest.PartialLookup(r.Target, "/", 0, render.LookupRow{Path: "mark://team/a.md", Title: "A"})
+	text := mcpfmt.Format(res, mcpfmt.Options{Envelope: &mcpfmt.LookupAll, Verbose: r.Verbose})
+	head, body, _ := strings.Cut(text, "\n\n")
+	meta := map[string]string{}
+	for line := range strings.Lines(head) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), ": ")
+		meta[key] = value
+	}
+	return fetch.Result{Response: protocol.Response{Status: meta["status"], Metadata: meta, Body: body}}, nil
+}
+
+func TestSystemSearchPanelLabelsPartialRows(t *testing.T) {
+	p, err := (terminalReader{system: &envelopeGateway{}}).matches(t.Context(), "wire transfer refunds")
+	if err != nil || p.note != "No row matches every word" || len(p.items) != 1 {
+		t.Errorf("note %q, %d items, err %v; want the partial row labelled", p.note, len(p.items), err)
+	}
+}
+
+func TestSearchPanelJoinsCatalogAndPartialNotes(t *testing.T) {
+	src := &fetchtest.Client{LookupFn: func(_ context.Context, req fetch.LookupRequest) (fetch.Result, error) {
+		res := fetchtest.PartialLookup(req.Query, "/", 1, render.LookupRow{Path: "/a.md", Title: "A"}, render.LookupRow{Path: "/b.md", Title: "B"})
+		res.Response.Body += "\nnote: answered from the catalog (no body match): team-b\n"
+		return res, nil
+	}}
+	m := directModel(t, src)
+	p, err := m.reader().matches(t.Context(), "wire transfer refunds")
+	if err != nil || p.note != "Catalog only in some worlds · Some rows match part of the query" {
+		t.Errorf("note %q, err %v; want both notes", p.note, err)
 	}
 }
 

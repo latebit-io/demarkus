@@ -118,5 +118,9 @@ func (s *Search) rows(ctx context.Context, req fetch.LookupRequest) (rows []look
 	if len(table.Rows) >= DedupLimit {
 		return nil, false, fmt.Errorf("lookup %q: %d or more matches; narrow the draft's title or tags", req.Query, DedupLimit)
 	}
-	return table.Rows, fetch.AnsweredFromCatalog(req, r), nil
+	full, err := fetch.AllTerms(r.Response, len(table.Rows))
+	if err != nil {
+		return nil, false, err
+	}
+	return table.Rows[:min(full, len(table.Rows))], fetch.AnsweredFromCatalog(req, r), nil
 }

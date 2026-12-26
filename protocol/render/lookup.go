@@ -7,18 +7,29 @@ import (
 	"github.com/latebit-io/demarkus/protocol"
 )
 
-// Lookup is what a LOOKUP response echoes and which columns it carries.
-// Match is the request's match key, echoed only when carried; Pins adds the
-// Pins column.
+// Lookup is what a LOOKUP response echoes besides its rows.
 type Lookup struct {
 	Query, Scope, Match string
 	Pins                bool
-	Total               int // rows matched before the limit
+	Total               int
+	AllTerms            int
+}
+
+// PartialNote trails a table that holds partial rows.
+func PartialNote(allTerms, rows int) string {
+	switch {
+	case rows <= allTerms:
+		return ""
+	case allTerms == 0:
+		return "\nnote: no section matches every term; all rows match only some terms\n"
+	default:
+		return "\nnote: rows after the first " + strconv.Itoa(allTerms) + " match only some terms\n"
+	}
 }
 
 // LookupResponse is the LOOKUP response for rows, without the Pins column.
 func LookupResponse(query, scope string, rows []LookupRow, match string) protocol.Response {
-	return Lookup{Query: query, Scope: scope, Match: match, Total: len(rows)}.Response(rows)
+	return Lookup{Query: query, Scope: scope, Match: match, Total: len(rows), AllTerms: len(rows)}.Response(rows)
 }
 
 // Response renders rows under l's heading and columns.
@@ -33,6 +44,10 @@ func (l Lookup) Response(rows []LookupRow) protocol.Response {
 	meta := map[string]string{"matches": strconv.Itoa(len(rows)), "total": strconv.Itoa(l.Total)}
 	if l.Match != "" {
 		meta["match"] = l.Match
+	}
+	if l.Match == protocol.MatchBody {
+		meta["all-terms"] = strconv.Itoa(l.AllTerms)
+		sb.WriteString(PartialNote(l.AllTerms, len(rows)))
 	}
 	return protocol.Response{Status: protocol.StatusOK, Metadata: meta, Body: sb.String()}
 }

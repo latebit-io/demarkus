@@ -265,7 +265,11 @@ tags), not document bodies. A catalog lookup, not full-text search:
 a subject never tagged or titled is not found unless `match` is
 `body`, which also matches section text (SPEC §6.7). Body rows carry
 `path#anchor`, the heading in the title, and a fifth `Snippet` column;
-the response echoes `match: body`. A world without body match answers
+the response echoes `match: body`. When few sections hold every term,
+sections holding at least half of them, and at least two, may follow, up
+to 10 rows in all, and a note says which rows are partial. English
+function words such as "the" and "where" do not count; a query with one
+other word needs only that one. A world without body match answers
 from its catalog and the tool appends a note saying so. Returns
 `matches` (the row count). Dispatched unauthenticated like the other
 reads.
@@ -284,7 +288,8 @@ Look up a subject across every readable world. The broker performs
 bounded concurrent LOOKUP calls, qualifies each path as
 `mark://{worldName}/{path}`, and applies one global result limit.
 Results are ordered by per-world rank, then importance, world, and
-path. Successful matches remain available when some worlds fail;
+path; with `match: body`, rows holding every term come first. Successful
+matches remain available when some worlds fail;
 those failures are listed in a `status: partial` response. If every
 world fails, the tool returns an error.
 
@@ -294,7 +299,7 @@ world fails, the tool returns an error.
 | `scope` | string | no | Server-relative directory scope applied to every world (default `/`); a document path is refused. |
 | `filter` | string | no | Comma-separated `key=value` predicates applied in every world. With `based-on=` the rows gain a `Pins` column as in `mark_lookup`; worlds that sent none are listed in a note. |
 | `limit` | number | no | Global max results (default 10, cap 1000). |
-| `match` | string | no | `catalog` (default) or `body`. Body rows merge by the same ordinal rule and carry a `Snippet` column; worlds that answered from their catalog are listed in a note. |
+| `match` | string | no | `catalog` (default) or `body`. Body rows holding every term merge first, then partial rows, each by the same ordinal rule; a note marks the partial ones. They carry a `Snippet` column; worlds that answered from their catalog are listed in a note. |
 
 #### Template layout
 

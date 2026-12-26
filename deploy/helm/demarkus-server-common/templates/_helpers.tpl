@@ -86,3 +86,17 @@ test render the same shape.
 {{- define "demarkus-server.tokenAdminOps" -}}
 {{- range $i, $o := .Values.tokens.admin.operations }}{{ if $i }}, {{ end }}{{ $o | quote }}{{- end -}}
 {{- end -}}
+
+{{- define "demarkus-server.goMemoryLimit" -}}
+{{- $units := dict "" 1 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- $quantity := "^([0-9.]+(?:[eE][+-]?[0-9]+)?)([A-Za-z]*)$" -}}
+{{- $limit := toString (default "" ((.Values.resources).limits).memory) -}}
+{{- $unit := regexReplaceAll $quantity $limit "${2}" -}}
+{{- if and (regexMatch $quantity $limit) (hasKey $units $unit) -}}
+{{- $bytes := mulf (regexReplaceAll $quantity $limit "${1}") (get $units $unit) -}}
+{{- $mebibytes := round (divf (mulf $bytes 0.8) 1048576) 0 | int64 -}}
+{{- if gt $mebibytes 0 -}}
+{{- printf "%dMiB" $mebibytes -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

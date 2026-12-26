@@ -30,7 +30,12 @@ func (g *Gateway) lookedUp(req fetch.LookupRequest, r fetch.Result) {
 		g.deps.Log.Warn("lookup outcome: answer without a matches count", "world", req.Host)
 		return
 	}
-	g.deps.Log.Info("lookup outcome", "tool", "mark_lookup", "world", req.Host, "found", matches > 0)
+	full, err := fetch.AllTerms(r.Response, matches)
+	if err != nil {
+		g.deps.Log.Warn("lookup outcome: unreadable answer", "world", req.Host, "error", err)
+		return
+	}
+	g.deps.Log.Info("lookup outcome", "tool", "mark_lookup", "world", req.Host, "found", full > 0, "partial", full == 0 && matches > 0)
 }
 
 // logLookupAll logs a mark_lookup_all outcome; a partial answer is not.
@@ -38,5 +43,5 @@ func (g *Gateway) logLookupAll(report *lookupAllReport, lookup *fetch.LookupRequ
 	if !wholeWorldSubject(lookup) || report.worlds == 0 || len(report.failures) > 0 || len(report.catalogWorlds) > 0 {
 		return
 	}
-	g.deps.Log.Info("lookup outcome", "tool", "mark_lookup_all", "worlds", report.worlds, "found", len(report.matches) > 0)
+	g.deps.Log.Info("lookup outcome", "tool", "mark_lookup_all", "worlds", report.worlds, "found", report.allTerms > 0, "partial", report.allTerms == 0 && len(report.matches) > 0)
 }

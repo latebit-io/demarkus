@@ -339,3 +339,84 @@ tests:
           content:
             name: ANTHROPIC_API_KEY
           any: true
+
+  - it: keeps the Go heap under the container memory limit
+    template: deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 1638MiB
+
+  - it: follows a memory limit of 1.5Gi
+    template: deployment.yaml
+    set:
+      resources.limits.memory: 1.5Gi
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 1229MiB
+
+  - it: follows a memory limit of 500M
+    template: deployment.yaml
+    set:
+      resources.limits.memory: 500M
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 381MiB
+
+  - it: follows a memory limit of 536870912
+    template: deployment.yaml
+    set:
+      resources.limits.memory: 536870912
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+            value: 410MiB
+
+  - it: sets no Go memory limit without a memory limit
+    template: deployment.yaml
+    set:
+      resources.limits.memory: null
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+          any: true
+
+  - it: sets no Go memory limit for an unlimited container
+    template: deployment.yaml
+    set:
+      resources.limits.memory: 0
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+          any: true
+
+  - it: lets extra environment replace the Go memory limit
+    template: deployment.yaml
+    set:
+      extraEnv:
+        - name: GOMEMLIMIT
+          value: 900MiB
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GOMEMLIMIT
+          any: true
+          count: 1
+      - equal:
+          path: spec.template.spec.containers[0].env[-1].value
+          value: 900MiB

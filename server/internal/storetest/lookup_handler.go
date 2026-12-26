@@ -25,6 +25,7 @@ func RunLookupHandlerConformance(t *testing.T, factory LookupFactory) {
 		{"BodyFallbackEchoesCatalog", testHandlerBodyFallback},
 		{"PinsColumn", testHandlerPinsColumn},
 		{"TotalCountsReadableMatches", testHandlerTotal},
+		{"BodyPartialRows", testHandlerBodyPartial},
 	}
 	for _, st := range subtests {
 		t.Run(st.name, func(t *testing.T) {
@@ -170,6 +171,43 @@ func testHandlerBodyReadAuth(t *testing.T, b LookupBackend) {
 	resp = lookup(t, h, "/", map[string]string{"query": "rosetta", "match": "body", "auth": readSecret})
 	if resp.Metadata["matches"] != "3" || !strings.Contains(resp.Body, "/private/secret.md#hidden") {
 		t.Errorf("authorized requester should see both private sections (matches %q):\n%s", resp.Metadata["matches"], resp.Body)
+	}
+}
+
+func testHandlerBodyPartial(t *testing.T, b LookupBackend) {
+	h := newReadAuthHandler(b)
+	publishDoc(t, h, "/public/full.md", "# Full\n\nwire transfer approval\n", nil)
+	publishDoc(t, h, "/public/most.md", "# Most\n\nwire transfer\n", nil)
+	publishDoc(t, h, "/private/most.md", "# Secret\n\nwire transfer\n", nil)
+	tests := []struct {
+		name                     string
+		meta                     map[string]string
+		matches, total, allTerms string
+		note                     string
+	}{
+		{name: "full then partial", meta: map[string]string{"query": "wire transfer approval"}, matches: "2", total: "2", allTerms: "1", note: "\nnote: rows after the first 1 match only some terms\n"},
+		{name: "private counted for its reader", meta: map[string]string{"query": "wire transfer approval", "auth": readSecret}, matches: "3", total: "3", allTerms: "1", note: "\nnote: rows after the first 1 match only some terms\n"},
+		{name: "limit leaves full rows only", meta: map[string]string{"query": "wire transfer approval", "limit": "1"}, matches: "1", total: "2", allTerms: "1"},
+		{name: "partial only", meta: map[string]string{"query": "wire transfer refunds"}, matches: "2", total: "2", allTerms: "0", note: "\nnote: no section matches every term; all rows match only some terms\n"},
+		{name: "nothing", meta: map[string]string{"query": "refunds"}, matches: "0", total: "0", allTerms: "0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.meta["match"] = "body"
+			resp := lookup(t, h, "/", tt.meta)
+			if resp.Metadata["matches"] != tt.matches || resp.Metadata["total"] != tt.total || resp.Metadata["all-terms"] != tt.allTerms {
+				t.Errorf("matches %q total %q all-terms %q, want %s, %s, %s", resp.Metadata["matches"], resp.Metadata["total"], resp.Metadata["all-terms"], tt.matches, tt.total, tt.allTerms)
+			}
+			if got := strings.Contains(resp.Body, "\nnote: "); got != (tt.note != "") || !strings.HasSuffix(resp.Body, tt.note) {
+				t.Errorf("note: want %q in:\n%s", tt.note, resp.Body)
+			}
+			if tt.meta["auth"] == "" && strings.Contains(resp.Body, "/private/") {
+				t.Errorf("protected section leaked:\n%s", resp.Body)
+			}
+		})
+	}
+	if _, sent := lookup(t, h, "/", map[string]string{"query": "wire", "match": "catalog"}).Metadata["all-terms"]; sent {
+		t.Error("catalog answer carries all-terms")
 	}
 }
 

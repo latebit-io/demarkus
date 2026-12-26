@@ -101,6 +101,10 @@ Startup, liveness, and readiness all exec `demarkus ping -insecure mark://localh
 
 The startup probe (default 30 × 10s, `probes.startup`) holds liveness off until the server answers its first request. The server serves nothing until store init completes (it walks the world to build its document index and catalog), so without the startup probe a slow first boot would eat into the liveness failure threshold and could be restart-looped.
 
+### Resources
+
+`resources` defaults to 128Mi requested and a 512Mi limit. The chart sets `GOMEMLIMIT` to 80% of `resources.limits.memory`, so Go frees memory before the container reaches its limit. Without a memory limit it is not set.
+
 ### Security defaults
 
 Pod runs as non-root user 65532, with `seccompProfile: RuntimeDefault`. Container has read-only root filesystem, no privilege escalation, all capabilities dropped. `/tmp` and `/home/demarkus` are emptyDir for writable scratch space.

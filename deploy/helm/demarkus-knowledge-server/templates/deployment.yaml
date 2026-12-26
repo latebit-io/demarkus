@@ -54,6 +54,12 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- if not (contains "\"name\":\"GOMEMLIMIT\"" (toJson .Values.extraEnv)) }}
+            {{- with include "demarkus-knowledge-server.goMemoryLimit" . }}
+            - name: GOMEMLIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             {{- /* Operator-managed Secrets the loader reads from the env. */}}
             {{- range $env := list
                   (dict "name" "OIDC_CLIENT_SECRET" "ref" .Values.broker.oidc.existingSecretRef)
