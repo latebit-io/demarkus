@@ -2,9 +2,9 @@
 set -euo pipefail
 
 check_message() {
-  local pattern='^[a-z][a-z0-9-]*(\([^()[:space:]]+\))?!?:([[:blank:]]+[^[:space:]]+){4}$'
+  local pattern='^[a-z][a-z0-9-]*(\([^()[:space:]]+\))?!?:([[:blank:]]+[^[:space:]]+){1,4}$'
   if [[ ! $1 =~ $pattern ]]; then
-    printf '%s: expected exactly five words on one line, e.g. "feat(client): unify browsing, add queries"\n' "$2" >&2
+    printf '%s: expected at most five words on one line, e.g. "feat(client): unify browsing, add queries"\n' "$2" >&2
     return 1
   fi
 }

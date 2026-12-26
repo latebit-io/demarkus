@@ -7,13 +7,17 @@ for message in \
   'feat(client): unify browsing, add queries' \
   'fix: preserve pending tab navigation' \
   'chore(plugins): update managed binary pins' \
+  'fix(client): resume pending tabs' \
+  'chore: kind update' \
+  'fix: typo' \
   'feat(client)!: BREAKING CHANGE: retire aliases'; do
   bash "$check" "$message"
 done
 
 for message in \
   '' \
-  'fix(client): resume pending tabs' \
+  'fix:' \
+  'kind update' \
   'feat: unify browsing and add queries' \
   'fix(client) preserve pending tab navigation' \
   'fix(): preserve pending tab navigation' \
