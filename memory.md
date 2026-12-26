@@ -1,17 +1,17 @@
 ---
 layout: product
-title: Agent memory
-description: Keep a project journal and a record of your decisions. See how your agents use that history across sessions.
+title: Agent memory and knowledge infrastructure
+description: Add project memory and shared knowledge to your agent architecture. Use our plugins or connect your own agent through the Model Context Protocol (MCP).
 permalink: /memory/
 redirect_from:
   - /soul/
   - /scenarios/agent-memory/
 art: memory
 anchor: memory
-kicker: Agent memory
+kicker: Memory and knowledge infrastructure
 headline: Pick up where
 accent: you left off.
-intro: Your agent records what changed, what you tried, and why you chose a fix. When you start another session, even with a different agent, that history is there.
+intro: Your agent records what you tried and why a fix worked. Start a new session, switch tools, or <a href="#agent-architecture">connect your own agent</a> to the same project memory.
 action: Install memory
 action_url: /install/#memory-for-your-agent
 action_icon: arrow
@@ -47,6 +47,26 @@ plugin hooks in a sandbox, so automatic reminders and the checks those hooks
 run are unavailable. Open Claude Code in a terminal for `/soul-init`,
 `/soul-join`, `/soul-default`, `/soul-status`, `/promote`, `/promote-scan`,
 and `/soul-refresh`.
+
+## Build memory into your agent
+{: #agent-architecture }
+
+Demarkus stores project memory and team knowledge as versioned Markdown.
+Your agent connects through the Model Context Protocol (MCP). You decide
+when to search, which passages to send to the model, and what to save
+between runs.
+
+Say you’re building a coding agent for a payments app.
+
+- **Project memory.** [Connect a memory server](#any-mcp-agent). After a
+  payment retry charges a customer twice, your agent saves the fix with
+  `mark_publish`. When you add refunds, it can find the decision with
+  `mark_lookup` and use `mark_fetch` to read why retries reuse the same
+  payment reference.
+- **Team knowledge.** [Connect your team’s knowledge base](/ecosystem/#any-mcp-host).
+  Your agent can look up the refund policy with `mark_lookup_all`, which
+  searches the spaces you can read. You can [share the fix](/knowledge/#day-to-day)
+  without sharing your journal.
 
 ## What your agent saves
 {: #what-you-see }
@@ -145,26 +165,6 @@ server’s address.
 - In Claude Desktop, open **Settings → Connectors → Add custom connector** and enter the address ending in `/mcp`.
 - Use the same `/mcp` address in Cursor, Windsurf, or ChatGPT with Developer mode on Business, Enterprise, or Edu.
 
-## <span id="export-your-notes">Export your knowledge documents</span>
-{: #export-your-knowledge-documents }
-
-[Install the command-line tools](/install/#binaries) to export documents
-from a local or self-hosted server as [Markdown files with metadata](/reference/markdown/#open-knowledge-format-okf-compatibility).
-For private documents, set `DEMARKUS_AUTH` to your read token first. Choose a
-new folder and make it private before exporting.
-
-For a local server with a self-signed certificate, use its port in place
-of `6309` if it differs.
-
-```bash
-mkdir -m 700 ~/demarkus-export &&
-  demarkus okf export --insecure mark://127.0.0.1:6309/ ~/demarkus-export
-```
-
-For a server with a trusted certificate, use
-`demarkus okf export mark://<host>/ <private-folder>`. Hosted memory doesn’t
-yet offer a self-service export.
-
 ## Browse a real project
 {: #live-example }
 
@@ -174,14 +174,17 @@ or ask your agent to open `mark://soul.demarkus.io/index.md`.
 
 From a terminal, run `demarkus-tui mark://soul.demarkus.io/index.md`.
 
-## Connect an agent without a plugin
+## Connect to local memory over MCP
 {: #any-mcp-agent }
 
-If your agent supports the Model Context Protocol (MCP), you can connect
-it directly. [Install the server and client tools](/install/#binaries).
-The installer starts a service on port 6309. To keep your agent’s memory separate,
-run a second server on port 6310 that only accepts local connections.
-Keep the token the generator prints for the next step.
+To reuse project history, connect `demarkus-mcp` to the same memory server.
+In the MCP settings below, use its address and a token with access to
+the project.
+
+To try it with separate memory, [install the server and client tools](/install/#binaries).
+The installer starts a service on port 6309. These commands start a second
+server on port 6310 that only accepts local connections. Keep the token
+the generator prints for the next step.
 
 ```bash
 mkdir -p ~/memory

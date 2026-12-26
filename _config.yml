@@ -1,6 +1,6 @@
 title: Demarkus
 slogan: Your knowledge, organized.
-description: Demarkus automatically organizes your project knowledge. Pick up where you left off across sessions and AI agents, and choose what to share with your team.
+description: Memory and knowledge infrastructure for AI agents. Use our plugins or connect your own agent through MCP to recall decisions and search team guides.
 url: https://www.demarkus.io
 baseurl: ""
 repository: latebit-io/demarkus

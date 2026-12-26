@@ -19,13 +19,14 @@
   anchor: use
   items:
     - name: Agent memory
-      hint: Record a decision and ask a different agent about it.
+      hint: Recall past decisions across sessions or connect your own agent.
       path: /memory/
       keywords: >-
         commands recall debugging Claude Codex demarkus-memory
         soul-context soul-journal soul-doctor soul-join soul-init soul-curate
         soul-archive soul-status soul-default soul-refresh promote promote-scan
-        mark_lookup mark_fetch mark_explore
+        mark_lookup mark_fetch mark_explore mark_publish mark_lookup_all
+        custom agent infrastructure demarkus-mcp
     - name: Team knowledge
       hint: Review a knowledge document before sharing it with your team.
       path: /knowledge/

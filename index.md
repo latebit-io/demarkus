@@ -5,7 +5,7 @@ layout: default
 <section class="hero home-hero" aria-labelledby="headline">
   <div class="hero-intro">
     <h1 id="headline">Your knowledge, <em>organized.</em></h1>
-    <p class="hero-copy">Start a new session or switch AI agents without explaining your project all over again. You choose what to share with your team.</p>
+    <p class="hero-copy">Give AI agents memory across sessions and access to team knowledge. Use our plugins or <a href="{{ '/memory/#agent-architecture' | relative_url }}">connect your own agent</a> through MCP.</p>
     <div class="actions">
       <a class="button primary" href="#start-here">Install Demarkus {% include icon.html name="arrow" %}</a>
       <a class="button secondary" href="{{ '/memory/#demo' | relative_url }}" data-demo>{% include icon.html name="play" %} Watch the demo</a>
@@ -42,7 +42,7 @@ layout: default
 
 <section id="where-your-data-lives" class="ownership" aria-labelledby="data-title">
   <h2 id="data-title">Where your knowledge lives</h2>
-  <p>By default, Demarkus stores your knowledge documents as Markdown on your computer and keeps a history of every change. You can <a href="{{ '/memory/#export-your-knowledge-documents' | relative_url }}">export your documents</a>, <a href="{{ '/scenarios/' | relative_url }}">host your own server</a>, or <a href="{{ '/install/stack/' | relative_url }}">run a knowledge base for your team</a>.</p>
+  <p>By default, Demarkus stores your knowledge documents as Markdown on your computer and keeps a history of every change. You can <a href="{{ '/scenarios/' | relative_url }}">host your own server</a> or <a href="{{ '/install/stack/' | relative_url }}">run a knowledge base for your team</a>.</p>
 </section>
 
 <dialog id="demo" aria-labelledby="demo-title">
