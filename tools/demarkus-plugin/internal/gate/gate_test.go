@@ -194,6 +194,36 @@ func TestKnowledgeGate(t *testing.T) {
 	}
 }
 
+func TestAnUpdateMayLeaveOutItsTags(t *testing.T) {
+	t.Setenv("DEMARKUS_KNOWLEDGE_STRICTNESS", "block")
+	t.Setenv("DEMARKUS_MEMORY_STRICTNESS", "block")
+	setupHome(t, map[string]string{"knowledge-systems": "knowledge\n"})
+	for _, tool := range []string{"knowledge_mark_publish", "demarkus_memory_mark_publish"} {
+		for name, tt := range map[string]struct {
+			version  any
+			metadata map[string]any
+			want     string
+		}{
+			"update":                {7.0, nil, "allow"},
+			"update, json number":   {json.Number("7"), nil, "allow"},
+			"update, one key":       {7.0, map[string]any{"importance": "0.8"}, "allow"},
+			"update removing tags":  {7.0, map[string]any{"tags": ""}, "block"},
+			"update removing a key": {7.0, map[string]any{"importance": "", "rel-based-on": ""}, "allow"},
+			"create, empty value":   {0.0, map[string]any{"tags": "a", "importance": ""}, "allow"},
+			"update, bad value":     {7.0, map[string]any{"importance": "7"}, "block"},
+			"create":                {0.0, nil, "block"},
+			"no version":            {nil, nil, "block"},
+			"create with tags":      {0.0, map[string]any{"tags": "a"}, "allow"},
+			"update, broken number": {-1.0, nil, "block"},
+		} {
+			args := map[string]any{"url": "/k.md", "expected_version": tt.version, "metadata": tt.metadata}
+			if d := mustEval(t, &Input{Tool: tool, Input: args}); d.Decision != tt.want {
+				t.Errorf("%s, %s: got %q (%s), want %q", tool, name, d.Decision, d.Reason, tt.want)
+			}
+		}
+	}
+}
+
 func TestKnowledgeStrictnessDefaultsWarn(t *testing.T) {
 	t.Setenv("DEMARKUS_KNOWLEDGE_STRICTNESS", "")
 	setupHome(t, map[string]string{"knowledge-systems": "knowledge\n"})

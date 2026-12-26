@@ -363,6 +363,13 @@ same lines) for the agent to verify, then re-call with
 `on_conflict: "fail"` for the raw conflict envelope with no merge
 attempt.
 
+An update keeps the metadata keys it does not send and removes a key
+sent with an empty value. `retention`, `content-check-override`,
+`near-duplicate-override`, `agent` and `user` count for one write and
+are never kept. A `note:` lists the keys kept, the tags and overrides
+dropped, and a kept `title` whose heading changed. The gateway reads the
+replaced version first; when it cannot, nothing is published.
+
 Every publish is held to the style rules (one `# H1` with a summary
 under it, unique status-free headings, no frontmatter fence, no em
 dashes, hubs as links plus one line each, a body under the 8 KB fetch
@@ -515,7 +522,10 @@ draft refuses.
   4 KB) and a row sharing two subject tags; other rows are `related:`.
   `version:` is the target's current version, 0 when it does not exist.
   A draft with no `rel-based-on` gets `note: unpinned`, unless the
-  policy requires the key and says so as a finding.
+  policy requires the key and says so as a finding. An existing target's
+  metadata is kept as `mark_publish` keeps it, `promoted-from` excepted;
+  the findings and the packet cover the kept keys and a `note:` lists
+  them.
 - `apply` rechecks the draft against the packet and the policy, holds it
   to the style gate as `mark_publish` does, and publishes at that
   version with `on_conflict: fail`, `promoted-from` set to `source`

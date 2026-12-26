@@ -115,15 +115,8 @@ func TestPublishBlankOnConflictUsesDefault(t *testing.T) {
 	}
 }
 
-// on_conflict "fail" keeps strict optimistic concurrency: the server's
-// conflict reaches the agent verbatim, no diff3.
 func TestPublishOnConflictFailOptOut(t *testing.T) {
-	var fetchCalls int
 	backend := &fetchtest.Client{
-		FetchFn: func(_ context.Context, _ fetch.FetchRequest) (fetch.Result, error) {
-			fetchCalls++
-			return fetch.Result{}, nil
-		},
 		PublishFn: func(_ context.Context, _ fetch.WriteRequest) (fetch.Result, error) {
 			return fetch.Result{Response: protocol.Response{
 				Status:   protocol.StatusConflict,
@@ -138,8 +131,8 @@ func TestPublishOnConflictFailOptOut(t *testing.T) {
 	if got.IsError {
 		t.Fatalf("unexpected tool error: %v", got.Text)
 	}
-	if fetchCalls != 0 {
-		t.Errorf("fail mode must not fetch base/current; saw %d fetches", fetchCalls)
+	if len(backend.FetchCalls) != 1 || backend.FetchCalls[0].Path != protocol.VersionPath("/doc.md", 5) {
+		t.Errorf("fetches = %+v, want the replaced version's metadata only", backend.FetchCalls)
 	}
 	if !strings.Contains(got.Text, "status: conflict") {
 		t.Errorf("fail mode should surface raw conflict status, got:\n%s", got.Text)

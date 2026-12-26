@@ -408,7 +408,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Publish or update a document (markdown body); expected_version from prior fetch, 0 to create; metadata replaces the current map; a first version is linked from its hub (hubs:); a note lists dropped tags or keys, style problems, a hub not linked. On conflict the default on_conflict=merge returns a merged candidate body (git-style markers where both sides changed) to review and republish at publish-at-version. Requires -token.",
+    "description": "Publish or update a document; expected_version from prior fetch, 0 to create; an update keeps omitted metadata except retention and overrides, empty value removes a key; a first version gets a hub link (hubs:); a note lists kept keys, dropped tags, style or hub problems. On conflict the default (merge) returns a merged candidate (git markers where edits clash) to review and republish at publish-at-version. Requires -token.",
     "inputSchema": {
       "properties": {
         "body": {

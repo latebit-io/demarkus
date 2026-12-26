@@ -24,6 +24,7 @@ type cliWrite struct {
 	body            string
 	expectedVersion *int // nil when -expected-version was not given
 	force           bool
+	replaceMetadata bool
 	onConflict      string
 	meta            map[string]string
 }
@@ -75,20 +76,16 @@ func publishFromCLI(ctx context.Context, w *cliWrite) (writeOutcome, error) {
 	if err != nil {
 		return writeOutcome{}, err
 	}
-	out, err := landPublish(ctx, w.doc, docwrite.Write{Body: w.body, ExpectedVersion: *w.expectedVersion, Metadata: w.meta}, mode)
+	out, err := landing.Publish(ctx, landing.Beside(w.doc), &landing.PublishRequest{
+		Path: w.doc.Path, Mode: mode, MetadataComplete: w.replaceMetadata,
+		Write: docwrite.Write{Body: w.body, ExpectedVersion: *w.expectedVersion, Metadata: w.meta},
+	})
 	if err == nil && out.Result.Candidate != nil {
 		return candidateOutcome(out.Result.Candidate), nil
 	}
 	outcome, err := answeredOutcome(out.Result, err)
 	outcome.notes = publishNotes(&out)
 	return outcome, err
-}
-
-// landPublish is the publish every surface makes (landing.Publish): the
-// style rules, the write, the hub link of a first version, what an update
-// dropped. The CLI holds no style policy, so findings are notes.
-func landPublish(ctx context.Context, doc *docwrite.Doc, w docwrite.Write, mode merge.OnConflict) (landing.Published, error) { //nolint:gocritic // one write, passed once
-	return landing.Publish(ctx, landing.Beside(doc), &landing.PublishRequest{Path: doc.Path, Write: w, Mode: mode})
 }
 
 // publishNotes words what landed with a publish.
@@ -100,14 +97,11 @@ func publishNotes(out *landing.Published) []string {
 	case out.Hub.Problem != "":
 		notes = append(notes, "note: "+out.Hub.Problem)
 	}
-	if out.NarrowedErr != nil {
-		notes = append(notes, "warning: metadata check: "+out.NarrowedErr.Error())
-	}
-	if out.Narrowed != "" {
-		notes = append(notes, "note: "+out.Narrowed)
-	}
 	if out.StyleFindings != "" {
 		notes = append(notes, "note: style problems in this publish: "+out.StyleFindings)
+	}
+	if out.KeptNote != "" {
+		notes = append(notes, "note: "+out.KeptNote)
 	}
 	return notes
 }
@@ -155,6 +149,9 @@ func responseOutcome(status string, meta map[string]string, body string) writeOu
 // unknownOutcomeAdvice keeps a lost response from reading like a plain
 // failure: resending a write that landed conflicts with itself.
 func unknownOutcomeAdvice(err error) error {
+	if _, unsent := errors.AsType[*landing.Unread](err); unsent {
+		return fmt.Errorf("%w; -replace-metadata skips that read and stores exactly the -meta given", err)
+	}
 	if errors.Is(err, protocol.ErrOutcomeUnknown) {
 		return fmt.Errorf("%w; the write may have landed: fetch the document before retrying", err)
 	}
@@ -209,7 +206,10 @@ type editedDoc struct {
 // disk and the notice says where: a merged candidate on a conflict, the edits
 // themselves on any other failure.
 func finishEdit(ctx context.Context, doc *docwrite.Doc, edited editedDoc) writeOutcome { //nolint:gocritic // one edit, passed once
-	out, err := landPublish(ctx, doc, docwrite.Write{Body: edited.body, ExpectedVersion: edited.fetchedVersion, Metadata: edited.meta}, merge.OnConflictMerge)
+	out, err := landing.Publish(ctx, landing.Beside(doc), &landing.PublishRequest{
+		Path: doc.Path, Mode: merge.OnConflictMerge, MetadataComplete: true,
+		Write: docwrite.Write{Body: edited.body, ExpectedVersion: edited.fetchedVersion, Metadata: edited.meta},
+	})
 	if err != nil {
 		return savedOutcome(doc.Path, edited.body, fmt.Sprintf("publish failed: %v", unknownOutcomeAdvice(err)))
 	}

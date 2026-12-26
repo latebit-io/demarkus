@@ -248,7 +248,6 @@ func TestAppendResolvesTheVersionItself(t *testing.T) {
 	}
 }
 
-// A write that never left (a refused dial) has a known outcome: no probe.
 func TestDefiniteWriteFailuresDoNotProbeTheHead(t *testing.T) {
 	refused := errors.New("dial refused")
 	backend := &fetchtest.Client{
@@ -266,8 +265,59 @@ func TestDefiniteWriteFailuresDoNotProbeTheHead(t *testing.T) {
 			t.Errorf("%s = %+v", name, got)
 		}
 	}
-	if len(backend.FetchCalls) != 0 {
-		t.Errorf("head probes = %+v, want none", backend.FetchCalls)
+	if len(backend.FetchCalls) != 1 || backend.FetchCalls[0].Path != protocol.VersionPath("/doc.md", 3) {
+		t.Errorf("fetches = %+v, want the replaced version and no probe", backend.FetchCalls)
+	}
+}
+
+func TestAnUpdateWhoseOldMetadataIsUnreadSendsNothing(t *testing.T) {
+	for name, read := range map[string]func(context.Context, fetch.FetchRequest) (fetch.Result, error){
+		"transport": func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+			return fetch.Result{}, errors.New("dial refused")
+		},
+		"refusal": func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+			return fetchtest.Refused(protocol.StatusServerError, "disk gone"), nil
+		},
+		"lost answer": func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+			return fetch.Result{}, fetchtest.LostResponse()
+		},
+		"write only token": func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+			return fetchtest.Refused(protocol.StatusNotPermitted, "insufficient permissions"), nil
+		},
+	} {
+		backend := &fetchtest.Client{FetchFn: read}
+		got := newTools(t, backend, writingHooks()).Publish(t.Context(), marktools.PublishArgs{URL: "/doc.md", Body: "x", ExpectedVersion: new(3)})
+		if !got.IsError || !strings.Contains(got.Text, "nothing published: metadata of v3 not read") || strings.Contains(got.Text, "may have landed") || len(backend.PublishCalls) != 0 {
+			t.Errorf("%s: publish = %+v, sent %d", name, got, len(backend.PublishCalls))
+		}
+		if strings.Contains(got.Text, "an update needs read access") != (name == "write only token") {
+			t.Errorf("%s: answer %q", name, got.Text)
+		}
+	}
+}
+
+func TestKeptMetadataIsNamedOnlyWhereItMatters(t *testing.T) {
+	stored := fetchtest.Head("# Doc\n", 3, map[string]string{"tags": "a", "type": "Note"})
+	for name, tt := range map[string]struct {
+		body, status string
+		note         bool
+		sent         string
+	}{
+		"landed":     {"# Doc\n", protocol.StatusCreated, true, "map[agent:test-agent tags:z type:Note user:alice@example.com]"},
+		"refused":    {"# Doc\n", protocol.StatusBadRequest, true, "map[agent:test-agent tags:z type:Note user:alice@example.com]"},
+		"archived":   {"# Doc\n", protocol.StatusArchived, false, "map[agent:test-agent tags:z type:Note user:alice@example.com]"},
+		"unarchived": {"", protocol.StatusOK, false, "map[agent:test-agent tags:z user:alice@example.com]"},
+	} {
+		backend := &fetchtest.Client{Published: map[string]fetch.Result{"host:6309/doc.md/v3": stored}, PublishFn: func(context.Context, fetch.WriteRequest) (fetch.Result, error) {
+			return fetch.Result{Response: protocol.Response{Status: tt.status, Metadata: map[string]string{}}}, nil
+		}}
+		got := newTools(t, backend, writingHooks()).Publish(t.Context(), marktools.PublishArgs{URL: "/doc.md", Body: tt.body, ExpectedVersion: new(3), Metadata: map[string]string{"tags": "z"}})
+		if strings.Contains(got.Text, "metadata kept from v3: type; tags of v3 dropped: a") != tt.note {
+			t.Errorf("%s: answer %q, want note %v", name, got.Text, tt.note)
+		}
+		if sent := fmt.Sprint(backend.PublishCalls[0].Metadata); sent != tt.sent {
+			t.Errorf("%s: sent %s, want %s", name, sent, tt.sent)
+		}
 	}
 }
 

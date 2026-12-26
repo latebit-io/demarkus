@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +113,33 @@ func TestAnUnknownOutcomeSaysDoNotResend(t *testing.T) {
 	}
 }
 
+func TestAnUnreadBaseNeverSaysTheWriteMayHaveLanded(t *testing.T) {
+	backend := &fetchtest.Client{FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+		return fetch.Result{}, fetchtest.LostResponse()
+	}}
+	_, err := runWrite(t.Context(), &cliWrite{verb: protocol.VerbPublish, doc: cliDoc(backend), body: "x", expectedVersion: new(3)})
+	if err == nil || !strings.Contains(err.Error(), "nothing published") || strings.Contains(err.Error(), "may have landed") || !strings.Contains(err.Error(), "-replace-metadata") || len(backend.PublishCalls) != 0 {
+		t.Errorf("err = %v, sent %d", err, len(backend.PublishCalls))
+	}
+}
+
+func TestAPublishOnlyTokenReplacesAVersion(t *testing.T) {
+	backend := &fetchtest.Client{
+		Published: map[string]fetch.Result{"host:6309/doc.md": fetchtest.Head("old", 3, nil)},
+		FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+			return fetch.Result{Response: protocol.Response{Status: protocol.StatusUnauthorized}}, nil
+		},
+		PublishFn: func(context.Context, fetch.WriteRequest) (fetch.Result, error) { return fetchtest.Created(4), nil },
+	}
+	got, err := runWrite(t.Context(), &cliWrite{verb: protocol.VerbPublish, doc: cliDoc(backend), body: "# Doc", expectedVersion: new(3), replaceMetadata: true, meta: map[string]string{"tags": "adr"}})
+	if err != nil || got.code != 0 || len(backend.PublishCalls) != 1 {
+		t.Fatalf("publish = %+v, %v, sent %d", got, err, len(backend.PublishCalls))
+	}
+	if sent := backend.PublishCalls[0]; sent.ExpectedVersion != 3 || fmt.Sprint(sent.Metadata) != "map[tags:adr]" {
+		t.Errorf("sent v%d %v, want v3 checked with only the given metadata", sent.ExpectedVersion, sent.Metadata)
+	}
+}
+
 // edit never loses what the user typed: a conflict saves the merged candidate,
 // any other failure saves the edits, and both say where.
 func TestFinishEditSavesWorkOnEveryFailure(t *testing.T) {
@@ -145,6 +173,27 @@ func TestFinishEditSavesWorkOnEveryFailure(t *testing.T) {
 	ok := finishEdit(t.Context(), cliDoc(&fetchtest.Client{}), editedDoc{body: "my edits", fetchedVersion: 0})
 	if ok.code != 0 || ok.status != protocol.StatusCreated {
 		t.Errorf("published = %+v", ok)
+	}
+}
+
+func TestPublishKeepsWhatItDoesNotName(t *testing.T) {
+	backend := &fetchtest.Client{Published: map[string]fetch.Result{}, PublishFn: func(context.Context, fetch.WriteRequest) (fetch.Result, error) {
+		return fetchtest.Created(6), nil
+	}}
+	stored := fetchtest.Head("old", 5, map[string]string{"tags": "adr", "type": "Decision", "note": "x"})
+	backend.Published["host:6309/doc.md"], backend.Published["host:6309/doc.md/v5"] = stored, stored
+	got, err := runWrite(t.Context(), &cliWrite{verb: protocol.VerbPublish, doc: cliDoc(backend), body: "# Doc", expectedVersion: new(5), meta: map[string]string{"note": "", "importance": "0.8"}})
+	if err != nil || got.code != 0 || !slices.Contains(got.notes, "note: metadata kept from v5: tags, type") {
+		t.Fatalf("publish = %+v, %v", got, err)
+	}
+	if sent := fmt.Sprint(backend.PublishCalls[0].Metadata); sent != "map[importance:0.8 tags:adr type:Decision]" {
+		t.Errorf("sent %s", sent)
+	}
+	if _, err := runWrite(t.Context(), &cliWrite{verb: protocol.VerbPublish, doc: cliDoc(backend), body: "# Doc", force: true, meta: map[string]string{"tags": "new"}}); err != nil {
+		t.Fatal(err)
+	}
+	if sent := fmt.Sprint(backend.PublishCalls[1].Metadata); sent != "map[tags:new]" {
+		t.Errorf("forced sent %s, want only what was given", sent)
 	}
 }
 

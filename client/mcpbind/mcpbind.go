@@ -59,9 +59,6 @@ func OptionalURL(req *mcp.CallToolRequest) string {
 	return req.GetString("url", "")
 }
 
-// metadata is a tool call's optional "metadata" object as the strings the
-// store keeps; numbers in plain decimal. PUBLISH replaces the metadata map,
-// so a mistyped argument is refused, never read as none.
 func metadata(args map[string]any) (map[string]string, error) {
 	raw, given := args["metadata"]
 	if !given || raw == nil {
