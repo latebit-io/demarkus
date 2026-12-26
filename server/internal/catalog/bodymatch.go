@@ -3,6 +3,7 @@ package catalog
 import (
 	"cmp"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -27,6 +28,8 @@ const (
 	catalogBoost       = 2.0
 	partialPerDocument = 3
 )
+
+var tagShaped = regexp.MustCompile(`</?[A-Za-z](?:[^<>\s]*[^<>\s=-])?>?`)
 
 var functionWords = mdtext.TokenSet([]string{`
 	about all am an and any are as at be been being but by can could did do
@@ -67,6 +70,8 @@ type bodyScan struct {
 	partial     []partialDocument
 	partialRows []partialRow
 	df          []int
+	declared    []bool
+	unindexed   bool
 	sections    int
 	avgLength   float64
 }
@@ -99,11 +104,24 @@ func lookupBody(index Index, words []string, scope string, opts Options) Matches
 			Snippet: snippet(f.sec.text, shown),
 		}
 	}
-	return Matches{Rows: results, Total: total, AllTerms: allTerms}
+	return Matches{Rows: results, Total: total, AllTerms: allTerms, Unmatched: scan.unmatched()}
+}
+
+func (s *bodyScan) unmatched() []string {
+	if s.unindexed {
+		return nil
+	}
+	var out []string
+	for i, t := range s.terms {
+		if s.subject[i] && s.df[i] == 0 && !s.declared[i] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func newBodyScan(terms []string, layoutPrior func(path string) float64) *bodyScan {
-	scan := &bodyScan{terms: terms, layoutPrior: layoutPrior, df: make([]int, len(terms)), subject: make([]bool, len(terms))}
+	scan := &bodyScan{terms: terms, layoutPrior: layoutPrior, df: make([]int, len(terms)), declared: make([]bool, len(terms)), subject: make([]bool, len(terms))}
 	for i, t := range terms {
 		if _, ok := functionWords[strings.ReplaceAll(t, "’", "'")]; !ok {
 			scan.subject[i] = true
@@ -117,6 +135,7 @@ func (s *bodyScan) markDocument(e *Entry, docHas []bool) (present, subjects int)
 	for i, t := range s.terms {
 		docHas[i] = e.terms.has(t)
 		if docHas[i] {
+			s.declared[i] = true
 			present++
 			if s.subject[i] {
 				subjects++
@@ -136,6 +155,7 @@ func scanBody(index Index, terms []string, scope string, opts *Options) *bodySca
 			continue
 		}
 		if doc == nil {
+			scan.unindexed = true
 			continue
 		}
 		ids := doc.ids(terms)
@@ -319,8 +339,14 @@ func snippet(text string, terms []string) string {
 			best, bestHits = line, hits
 		}
 	}
-	if len(best) <= SnippetBytes {
+	if len(best) > SnippetBytes {
+		best = cutAtRune(best, SnippetBytes-len("...")) + "..."
+	}
+	if !tagShaped.MatchString(best) {
 		return best
 	}
-	return cutAtRune(best, SnippetBytes-len("...")) + "..."
+	best = tagShaped.ReplaceAllStringFunc(best, func(tag string) string {
+		return " " + strings.Replace(tag[1:], ">", " ", 1)
+	})
+	return strings.Join(strings.Fields(best), " ")
 }

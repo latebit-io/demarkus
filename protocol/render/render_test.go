@@ -150,3 +150,14 @@ func TestPartialNote(t *testing.T) {
 		}
 	}
 }
+
+func TestUnmatchedNote(t *testing.T) {
+	for want, terms := range map[string][]string{
+		"": nil,
+		"\nnote: matched nothing in the documents searched, reword or drop: payroll, a\\|b\n": {"payroll", "a|b"},
+	} {
+		if got := UnmatchedNote(terms); got != want {
+			t.Errorf("UnmatchedNote(%q) = %q, want %q", terms, got, want)
+		}
+	}
+}

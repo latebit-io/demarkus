@@ -146,6 +146,22 @@ func TestSearchPanelLabelsPartialRows(t *testing.T) {
 	}
 }
 
+func TestSearchPanelNamesUnmatchedWords(t *testing.T) {
+	src := &fetchtest.Client{LookupFn: func(_ context.Context, req fetch.LookupRequest) (fetch.Result, error) {
+		answer := render.Lookup{Query: req.Query, Scope: "/", Match: fetch.MatchBody, Total: 1, Unmatched: []string{"payroll", "refunds"}}
+		return fetch.Result{Response: answer.Response([]render.LookupRow{{Path: "/a.md", Title: "A"}})}, nil
+	}}
+	m := terminalStep(t, directModel(t, src), tea.WindowSizeMsg{Width: 80, Height: 24}, false)
+	p, err := m.reader().matches(t.Context(), "payroll transfer refunds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.setPanel(p)
+	if view := m.View().Content; !strings.Contains(view, "No match: payroll, refunds") {
+		t.Errorf("unmatched words not visible at 80 columns:\n%s", view)
+	}
+}
+
 type envelopeGateway struct{ terminalGateway }
 
 func (*envelopeGateway) Page(_ context.Context, r knowledge.Request) (fetch.Result, error) {

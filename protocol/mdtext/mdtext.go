@@ -109,6 +109,12 @@ func Tokens(field string, emit func(string)) {
 	if strings.IndexFunc(whole, notWordRune) < 0 {
 		return
 	}
+	if strings.ContainsAny(whole, "<>") {
+		for piece := range strings.FieldsFuncSeq(whole, func(r rune) bool { return r == '<' || r == '>' }) {
+			Tokens(piece, emit)
+		}
+		return
+	}
 	for part := range strings.FieldsFuncSeq(whole, notWordRune) {
 		if utf8.RuneCountInString(part) >= 2 && len(part) <= MaxTokenBytes {
 			emit(part)
@@ -138,10 +144,27 @@ func QueryTerms(query string) []string {
 	return out
 }
 
+const (
+	inlineTags = `a abbr audio b bdo cite code del dfn em font i iframe img ins kbd
+	mark picture q rp rt ruby s samp script small source span strike strong style
+	sub sup svg time tt u var video wbr`
+	blockTags = `blockquote br caption center dd details div dl dt figcaption figure
+	h1 h2 h3 h4 h5 h6 hr li ol p pre summary table tbody td tfoot th thead tr ul`
+)
+
+var htmlTags = func() map[string]string {
+	gaps := make(map[string]string)
+	for gap, names := range map[string]string{"": inlineTags, " ": blockTags} {
+		for name := range strings.FieldsSeq(names + " " + strings.ToUpper(names)) {
+			gaps[name] = gap
+		}
+	}
+	return gaps
+}()
+
 var (
 	imageRe    = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
 	linkRe     = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	htmlTagRe  = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
 	listRe     = regexp.MustCompile(`^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?`)
 	quoteRe    = regexp.MustCompile(`^(?:>\s?)+`)
 	tableSepRe = regexp.MustCompile(`^\|?[\s|:-]+\|?$`)
@@ -176,7 +199,7 @@ func Strip(raw string) string {
 			line = linkRe.ReplaceAllString(line, "$1")
 		}
 		if strings.IndexByte(line, '<') >= 0 {
-			line = htmlTagRe.ReplaceAllString(line, "")
+			line = dropTags(line)
 		}
 		if strings.ContainsAny(line, "`*~|") {
 			line = inlineMark.Replace(line)
@@ -186,6 +209,51 @@ func Strip(raw string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func dropTags(line string) string {
+	var out strings.Builder
+	kept := 0
+	for i := 0; i < len(line); {
+		n := strings.IndexAny(line[i:], "`<")
+		if n < 0 {
+			break
+		}
+		i += n
+		if line[i] == '`' {
+			i += strings.IndexByte(line[i+1:], '`') + 2
+			continue
+		}
+		size, gap := htmlTag(line[i:])
+		if size == 0 {
+			i++
+			continue
+		}
+		out.WriteString(line[kept:i])
+		out.WriteString(gap)
+		i += size
+		kept = i
+	}
+	if kept == 0 {
+		return line
+	}
+	return out.String() + line[kept:]
+}
+
+func htmlTag(s string) (size int, gap string) {
+	end := strings.IndexAny(s[1:], "<>") + 1
+	if end == 0 || s[end] == '<' {
+		return 0, ""
+	}
+	name, attributes := strings.TrimPrefix(s[1:end], "/"), ""
+	if i := strings.IndexAny(name, " \t/"); i >= 0 {
+		name, attributes = name[:i], name[i:]
+	}
+	gap, known := htmlTags[name]
+	if !known || strings.Trim(attributes, " \t/") != "" && !strings.Contains(attributes, "=") {
+		return 0, ""
+	}
+	return end + 1, gap
 }
 
 // isSetextUnderline reports a line of only = or - characters, which mdoutline

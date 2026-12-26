@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/render"
 )
 
@@ -60,5 +61,15 @@ func TestParseTableRejectsMalformed(t *testing.T) {
 				t.Error("want an error")
 			}
 		})
+	}
+}
+
+func TestParseTableStopsAtNotes(t *testing.T) {
+	answer := render.Lookup{Query: "payroll", Scope: "/", Match: protocol.MatchBody, Unmatched: []string{"payroll", "a|b"}}
+	for want, rows := range map[int][]render.LookupRow{0: nil, 1: {{Path: "/a.md", Title: "A"}}} {
+		table, err := ParseTable(answer.Response(rows).Body)
+		if err != nil || len(table.Rows) != want {
+			t.Errorf("%d rows, err %v; want %d", len(table.Rows), err, want)
+		}
 	}
 }

@@ -269,10 +269,11 @@ the response echoes `match: body`. When few sections hold every term,
 sections holding at least half of them, and at least two, may follow, up
 to 10 rows in all, and a note says which rows are partial. English
 function words such as "the" and "where" do not count; a query with one
-other word needs only that one. A world without body match answers
-from its catalog and the tool appends a note saying so. Returns
-`matches` (the row count). Dispatched unauthenticated like the other
-reads.
+other word needs only that one. A second note names query words that
+matched nothing under the scope and filter; reword or drop those. A
+world without body match answers from its catalog and the tool appends a
+note saying so. Returns `matches` (the row count). Dispatched
+unauthenticated like the other reads.
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
@@ -299,7 +300,7 @@ world fails, the tool returns an error.
 | `scope` | string | no | Server-relative directory scope applied to every world (default `/`); a document path is refused. |
 | `filter` | string | no | Comma-separated `key=value` predicates applied in every world. With `based-on=` the rows gain a `Pins` column as in `mark_lookup`; worlds that sent none are listed in a note. |
 | `limit` | number | no | Global max results (default 10, cap 1000). |
-| `match` | string | no | `catalog` (default) or `body`. Body rows holding every term merge first, then partial rows, each by the same ordinal rule; a note marks the partial ones. They carry a `Snippet` column; worlds that answered from their catalog are listed in a note. |
+| `match` | string | no | `catalog` (default) or `body`. Body rows holding every term merge first, then partial rows, each by the same ordinal rule; a note marks the partial ones. They carry a `Snippet` column; worlds that answered from their catalog are listed in a note. Words that matched nothing are named in a note only when every world reports them. |
 
 #### Template layout
 

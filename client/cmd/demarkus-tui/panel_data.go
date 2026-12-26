@@ -137,6 +137,9 @@ func (r terminalReader) matches(ctx context.Context, query string) (panel, error
 	case strings.Contains(resp.Body, "\nnote: answered from the catalog (no body match)"):
 		notes = append(notes, "Catalog only in some worlds")
 	}
+	if unmatched := fetch.UnmatchedTerms(resp, query); len(unmatched) > 0 {
+		notes = append(notes, "No match: "+strings.Join(unmatched, ", "))
+	}
 	switch {
 	case full >= len(matches):
 	case full == 0:

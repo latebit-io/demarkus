@@ -281,6 +281,31 @@ func AllTerms(resp protocol.Response, rows int) (int, error) {
 	return n, nil
 }
 
+// UnmatchedTerms lists query terms the answer reports as matching nothing.
+func UnmatchedTerms(resp protocol.Response, query string) []string {
+	if resp.Metadata["match"] != protocol.MatchBody {
+		return nil
+	}
+	query = strings.ToLower(query)
+	rest := query
+	var terms []string
+	seen := make(map[string]bool)
+	for term := range strings.FieldsSeq(resp.Metadata["unmatched-terms"]) {
+		at := strings.Index(rest, term)
+		if at < 0 {
+			rest = query
+			at = strings.Index(rest, term)
+		}
+		if at < 0 || seen[term] {
+			continue
+		}
+		seen[term] = true
+		terms = append(terms, term)
+		rest = rest[at:]
+	}
+	return terms
+}
+
 // TokenResolver answers the capability token to send to host (host:port), or
 // "" for none. A crawl reaches hosts the user never named, so the token is
 // asked for per host and never assumed.

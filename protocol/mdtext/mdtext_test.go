@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func collectTokens(field string) []string {
@@ -55,6 +56,39 @@ func TestStrip(t *testing.T) {
 	}
 	if strings.Contains(got, "```") {
 		t.Errorf("fence markers survived: %q", got)
+	}
+}
+
+func TestStripAngleBrackets(t *testing.T) {
+	for _, tt := range []struct{ name, raw, want string }{
+		{"generic", "returns Promise<Invoice> now", "returns Promise<Invoice> now"},
+		{"placeholder", "run deploy <tenant> <env>", "run deploy <tenant> <env>"},
+		{"comparison with a tag name", "if a <b and payroll > 3", "if a <b and payroll > 3"},
+		{"autolink", "see <https://example.com/payroll>", "see <https://example.com/payroll>"},
+		{"html", `<B>bold</B> <a href="/x">link</a><br/> one<br />two <h2 id=x>head</h2>`, "bold link one two head"},
+		{"unclosed code span", "a ` <b>bold</b> <c", "a bold <c"},
+		{"unclosed tag", "<b <i>it</i> <b", "<b it <b"},
+		{"no name", "a <> b </> c <1>", "a <> b </> c <1>"},
+		{"html in a code span", "use `<b>` for <b>bold</b>", "use <b> for bold"},
+		{"cells and breaks", "<td>Payroll</td><td>Quokka</td> step<br>approve", "Payroll Quokka step approve"},
+		{"inline tags join", "H<sub>2</sub>O", "H2O"},
+		{"type named like a tag", "List<Source> and Map<Table>", "List<Source> and Map<Table>"},
+	} {
+		if got := Strip(tt.raw); got != tt.want {
+			t.Errorf("%s: Strip(%q) = %q, want %q", tt.name, tt.raw, got, tt.want)
+		}
+	}
+}
+
+func TestStripIsLinear(t *testing.T) {
+	const size = 1 << 20
+	for _, unit := range []string{"<", "`", "<b", "<b ", "<b>", "<x>", "` <", "``<", "<b x=", "</", "< >", "a"} {
+		raw := "a " + strings.Repeat(unit, size/len(unit))
+		start := time.Now()
+		Strip(raw)
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("Strip took %v on 1 MiB of %q", took, unit)
+		}
 	}
 }
 
