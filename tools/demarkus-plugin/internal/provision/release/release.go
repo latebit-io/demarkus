@@ -27,9 +27,9 @@ import (
 // the bump workflow tracks their latest releases. fallbackToolsVersion serves
 // dev builds only: a real release derives the tools pin from its own Version.
 const (
-	ServerVersion        = "0.100.0"
-	ClientVersion        = "0.89.0"
-	fallbackToolsVersion = "0.105.0"
+	ServerVersion        = "0.101.0"
+	ClientVersion        = "0.90.0"
+	fallbackToolsVersion = "0.106.0"
 )
 
 // PluginVersion is the binary's own release, injected from main's ldflags. It
