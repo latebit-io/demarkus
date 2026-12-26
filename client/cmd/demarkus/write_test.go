@@ -118,8 +118,25 @@ func TestAnUnreadBaseNeverSaysTheWriteMayHaveLanded(t *testing.T) {
 		return fetch.Result{}, fetchtest.LostResponse()
 	}}
 	_, err := runWrite(t.Context(), &cliWrite{verb: protocol.VerbPublish, doc: cliDoc(backend), body: "x", expectedVersion: new(3)})
-	if err == nil || !strings.Contains(err.Error(), "nothing published") || strings.Contains(err.Error(), "may have landed") || len(backend.PublishCalls) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "nothing published") || strings.Contains(err.Error(), "may have landed") || !strings.Contains(err.Error(), "-replace-metadata") || len(backend.PublishCalls) != 0 {
 		t.Errorf("err = %v, sent %d", err, len(backend.PublishCalls))
+	}
+}
+
+func TestAPublishOnlyTokenReplacesAVersion(t *testing.T) {
+	backend := &fetchtest.Client{
+		Published: map[string]fetch.Result{"host:6309/doc.md": fetchtest.Head("old", 3, nil)},
+		FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+			return fetch.Result{Response: protocol.Response{Status: protocol.StatusUnauthorized}}, nil
+		},
+		PublishFn: func(context.Context, fetch.WriteRequest) (fetch.Result, error) { return fetchtest.Created(4), nil },
+	}
+	got, err := runWrite(t.Context(), &cliWrite{verb: protocol.VerbPublish, doc: cliDoc(backend), body: "# Doc", expectedVersion: new(3), replaceMetadata: true, meta: map[string]string{"tags": "adr"}})
+	if err != nil || got.code != 0 || len(backend.PublishCalls) != 1 {
+		t.Fatalf("publish = %+v, %v, sent %d", got, err, len(backend.PublishCalls))
+	}
+	if sent := backend.PublishCalls[0]; sent.ExpectedVersion != 3 || fmt.Sprint(sent.Metadata) != "map[tags:adr]" {
+		t.Errorf("sent v%d %v, want v3 checked with only the given metadata", sent.ExpectedVersion, sent.Metadata)
 	}
 }
 

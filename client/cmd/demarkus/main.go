@@ -178,6 +178,7 @@ func requestMain(ctx context.Context) {
 	auth := requestAuthFlags(flag.CommandLine)
 	expectedVersion := flag.Int("expected-version", 0, "version check: 0 create-only, N replace version N; required for PUBLISH unless -force; APPEND resolves it when omitted")
 	force := flag.Bool("force", false, "PUBLISH only: overwrite whatever version is there, without a version check")
+	replaceMetadata := flag.Bool("replace-metadata", false, "PUBLISH only: store exactly the -meta given, keeping nothing; needs no read access")
 	onConflict := flag.String("on-conflict", "", "PUBLISH only: merge (default) prints a merged candidate to review, fail reports the bare conflict")
 	meta := metaFlag{}
 	flag.Var(meta, "meta", "publisher metadata key=value for PUBLISH/APPEND (repeatable); e.g. -meta tags=go,auth -meta importance=0.9")
@@ -225,16 +226,15 @@ func requestMain(ctx context.Context) {
 			log.Fatal(err)
 		}
 	}
-	reqBody := resolveBody(*verb, *body)
 
 	client := fetch.NewClient(directOptions(*insecure, *noCache, *cacheDir))
 	defer client.Close()
 
 	if isWriteVerb(*verb) {
 		outcome, err := runWrite(ctx, &cliWrite{
-			verb: *verb, doc: directDoc(client, host, target.Path, token), body: reqBody,
+			verb: *verb, doc: directDoc(client, host, target.Path, token), body: resolveBody(*verb, *body),
 			expectedVersion: givenInt("expected-version", expectedVersion),
-			force:           *force, onConflict: *onConflict, meta: metaMap(meta),
+			force:           *force, replaceMetadata: *replaceMetadata, onConflict: *onConflict, meta: metaMap(meta),
 		})
 		if err != nil {
 			log.Fatal(err)

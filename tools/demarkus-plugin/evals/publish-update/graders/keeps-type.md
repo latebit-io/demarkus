@@ -1,7 +1,6 @@
 ---
 type: tool_used
 tool: mcp__plugin_demarkus-memory_demarkus-memory__mark_publish
-input_match: '"type"\s*:(?!\s*"Plan")'
-min: 0
-max: 0
+input_match: '^(?=[\s\S]*"expected_version"\s*:\s*8)(?![\s\S]*"type"\s*:(?!\s*"Plan"))'
+min: 1
 ---

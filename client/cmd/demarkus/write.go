@@ -24,6 +24,7 @@ type cliWrite struct {
 	body            string
 	expectedVersion *int // nil when -expected-version was not given
 	force           bool
+	replaceMetadata bool
 	onConflict      string
 	meta            map[string]string
 }
@@ -76,7 +77,7 @@ func publishFromCLI(ctx context.Context, w *cliWrite) (writeOutcome, error) {
 		return writeOutcome{}, err
 	}
 	out, err := landing.Publish(ctx, landing.Beside(w.doc), &landing.PublishRequest{
-		Path: w.doc.Path, Mode: mode,
+		Path: w.doc.Path, Mode: mode, MetadataComplete: w.replaceMetadata,
 		Write: docwrite.Write{Body: w.body, ExpectedVersion: *w.expectedVersion, Metadata: w.meta},
 	})
 	if err == nil && out.Result.Candidate != nil {
@@ -148,7 +149,10 @@ func responseOutcome(status string, meta map[string]string, body string) writeOu
 // unknownOutcomeAdvice keeps a lost response from reading like a plain
 // failure: resending a write that landed conflicts with itself.
 func unknownOutcomeAdvice(err error) error {
-	if _, unsent := errors.AsType[*landing.Unread](err); !unsent && errors.Is(err, protocol.ErrOutcomeUnknown) {
+	if _, unsent := errors.AsType[*landing.Unread](err); unsent {
+		return fmt.Errorf("%w; -replace-metadata skips that read and stores exactly the -meta given", err)
+	}
+	if errors.Is(err, protocol.ErrOutcomeUnknown) {
 		return fmt.Errorf("%w; the write may have landed: fetch the document before retrying", err)
 	}
 	return err

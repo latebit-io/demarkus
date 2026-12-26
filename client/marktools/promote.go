@@ -18,6 +18,7 @@ import (
 	"github.com/latebit-io/demarkus/client/merge"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/docframe"
+	"github.com/latebit-io/demarkus/protocol/provenance"
 	"github.com/latebit-io/demarkus/protocol/publishpolicy"
 )
 
@@ -273,7 +274,7 @@ func (t *Tools) promoteDraft(ctx context.Context, target Target, args *PromoteAr
 	default:
 		return failure("%s refused: the target is %s", args.Phase, head.Status)
 	}
-	sent := map[string]string{promote.PromotedFrom: ""}
+	sent := map[string]string{promote.PromotedFrom: "", provenance.Key: ""}
 	maps.Copy(sent, callerMeta(args.Metadata))
 	var kept landing.Kept
 	draft.Metadata, kept = landing.Complete(head, args.Body, sent)

@@ -168,7 +168,7 @@ An update keeps the metadata you do not name. `-meta key=value` sets one key, `-
 demarkus -X PUBLISH -expected-version 4 -auth $TOKEN -meta importance=0.8 -meta description= -body "$(cat edited.md)" mark://host/doc.md
 ```
 
-`retention`, `content-check-override`, `near-duplicate-override` and the writer's `agent` and `user` count for one write and are never kept. `source-trust` is kept until you remove it. If the replaced version cannot be read, nothing is published. `-force` is the bare verb: it touches no hub and replaces the whole metadata map with what you give.
+`retention`, `content-check-override`, `near-duplicate-override` and the writer's `agent` and `user` count for one write and are never kept. `source-trust` is kept until you remove it. If the replaced version cannot be read, nothing is published. `-replace-metadata` keeps the version check but stores exactly the `-meta` you give, so a token without read access can still update. `-force` is the bare verb: it touches no hub and replaces the whole metadata map with what you give.
 
 A write is sent once. If its response is lost, the CLI looks at the document and reports success when the write is there; when it cannot tell, the error says the write may have landed. Fetch the document before retrying, because a resend would conflict with the first attempt.
 
