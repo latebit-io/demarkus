@@ -174,7 +174,7 @@ func (a *audit) checkTainted() {
 		if from := strings.TrimSpace(d.meta[protocol.TaintFromKey]); from != "" {
 			detail += " (" + hiddentext.Reveal(from) + ")"
 		}
-		a.add(CheckTainted, p, detail, "review the text against those reads; once reviewed, re-publish from a session that read nothing untrusted, without "+protocol.TaintKey)
+		a.add(CheckTainted, p, detail, "review the text against those reads; once reviewed, re-publish from a session that read nothing untrusted, with "+protocol.TaintKey+" and "+protocol.TaintFromKey+" empty")
 	}
 }
 

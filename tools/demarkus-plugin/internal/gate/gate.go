@@ -96,42 +96,37 @@ func urlOf(args map[string]any) string {
 	return ""
 }
 
-// prunableRetention recognizes positive integers accepted by the server.
-// Rejected values cannot prune and must not trigger a destructive-write prompt.
 func prunableRetention(md map[string]any) (string, bool) {
-	if md == nil {
-		return "", false
-	}
-	v, ok := md["retention"]
-	if !ok || v == nil {
-		return "", false
-	}
+	n, ok := positiveInt(md["retention"])
+	return strconv.Itoa(n), ok
+}
+
+func positiveInt(v any) (int, bool) {
 	switch x := v.(type) {
 	case string:
-		if n, ok := storefmt.ParseRetention(strings.TrimSpace(x)); ok {
-			return strconv.Itoa(n), true
-		}
+		return storefmt.ParseRetention(strings.TrimSpace(x))
 	case json.Number:
-		if n, ok := storefmt.ParseRetention(x.String()); ok {
-			return strconv.Itoa(n), true
-		}
+		return storefmt.ParseRetention(x.String())
 	case float64:
-		if x == math.Trunc(x) && x >= 1 && x <= math.MaxInt32 {
-			return strconv.Itoa(int(x)), true
-		}
+		return int(x), x == math.Trunc(x) && x >= 1 && x <= math.MaxInt32
 	case int:
-		// Programmatic callers (not JSON decode) can hand the gate a native
-		// int; it reaches the server as its decimal string and prunes, so a
-		// missing case here would be a silent-allow hole, not a safe default.
-		if x >= 1 {
-			return strconv.Itoa(x), true
-		}
+		return x, x >= 1
 	case int64:
-		if x >= 1 {
-			return strconv.FormatInt(x, 10), true
-		}
+		return int(x), x >= 1
 	}
-	return "", false
+	return 0, false
+}
+
+func metadataResult(verb string, args map[string]any) publishpolicy.Result {
+	evaluate := publishpolicy.Evaluate
+	if _, update := positiveInt(args["expected_version"]); update || verb == "append" {
+		evaluate = publishpolicy.EvaluateOverrides
+	}
+	sent := maps.Clone(metadataOf(args))
+	if sent["importance"] == "" {
+		delete(sent, "importance")
+	}
+	return evaluate(publishpolicy.Policy{}, urlOf(args), sent)
 }
 
 // retentionDecision is the retention guard: a store write carrying a prunable
@@ -505,13 +500,8 @@ func evalMemory(pt toolname.Parsed, args map[string]any, cwd, memoryID, ambiguou
 		decisions = append(decisions, *sd)
 	}
 
-	// PUBLISH checks complete metadata; APPEND checks only explicit overrides.
 	if pt.Verb == "publish" || pt.Verb == "append" {
-		md := metadataOf(args)
-		result := publishpolicy.Evaluate(publishpolicy.Policy{}, urlOf(args), md)
-		if pt.Verb == "append" {
-			result = publishpolicy.EvaluateOverrides(publishpolicy.Policy{}, urlOf(args), md)
-		}
+		result := metadataResult(pt.Verb, args)
 		if !result.Compliant() {
 			var problems []string
 			if result.Has(publishpolicy.MissingTags) {
@@ -596,16 +586,8 @@ func evalKnowledge(pt toolname.Parsed, args map[string]any, slug string) (Decisi
 	return combine(decisions), nil
 }
 
-// knowledgeTagDecision checks tags and importance on complete publishes or
-// explicit append overrides; the server enforces the system's policy.
 func knowledgeTagDecision(args map[string]any, slug, verb string) *Decision {
-	md := metadataOf(args)
-	url := urlOf(args)
-	policy := publishpolicy.Policy{Strictness: knowledgeStrictness()}
-	result := publishpolicy.Evaluate(policy, url, md)
-	if verb == "append" {
-		result = publishpolicy.EvaluateOverrides(policy, url, md)
-	}
+	result := metadataResult(verb, args)
 	if result.Compliant() {
 		return nil
 	}
@@ -618,15 +600,12 @@ func knowledgeTagDecision(args map[string]any, slug, verb string) *Decision {
 		problems = append(problems, "metadata.importance outside [0,1]")
 	}
 	problems = append(problems, unpinnedProblem(result)...)
-	target := url
-	if target == "" {
-		target = "the document"
-	}
 	reason := fmt.Sprintf(
 		"demarkus %s to %s (knowledge system '%s') has %s. Re-issue mark_%s with a metadata object: "+
 			"tags (comma-separated subjects derived from the content) and, if set, importance in [0,1]. "+
 			"Tags are what make this document findable via mark_lookup across the shared catalog.",
-		verb, target, slug, strings.Join(problems, "; "), verb)
+		verb, urlOr(args, "the document"), slug, strings.Join(problems, "; "), verb)
+	policy := publishpolicy.Policy{Strictness: knowledgeStrictness()}
 	return &Decision{Decision: string(policy.EffectiveStrictness()), Reason: reason}
 }
 

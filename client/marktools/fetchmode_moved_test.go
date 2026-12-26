@@ -2,6 +2,7 @@ package marktools_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -392,46 +393,39 @@ func TestLookup_TagCapAndVerbose(t *testing.T) {
 	}
 }
 
-func TestPublish_NarrowingNote(t *testing.T) {
-	// A fresh backend per publish: it stores each publish as the new current
-	// version, which would otherwise conflict the next case.
-	publish := func(version int, meta map[string]string, onConflict string) string {
-		t.Helper()
-		current := fetch.Result{Response: protocol.Response{Status: protocol.StatusOK,
-			Metadata: map[string]string{"version": "3", "etag": "e", "tags": "a,b,c", "type": "Note", "title": "T"}, Body: "x"}}
-		backend := &fetchtest.Client{
-			Published: map[string]fetch.Result{
-				"example.com:6309/doc.md":                               current,
-				"example.com:6309" + protocol.VersionPath("/doc.md", 3): current,
-			},
-			PublishFn: func(_ context.Context, _ fetch.WriteRequest) (fetch.Result, error) {
-				return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Metadata: map[string]string{"version": "4"}}}, nil
-			},
+func TestPublishKeepsOmittedMetadata(t *testing.T) {
+	stored := map[string]string{"tags": "a,b,c", "type": "Note", "title": "T", "rel-depends-on": "/x.md"}
+	for name, tt := range map[string]struct {
+		version    int
+		sent, want map[string]string
+		note       string
+	}{
+		"none sent": {3, nil, stored, "\nnote: metadata kept from v3: rel-depends-on, tags, title, type\n"},
+		"one changed": {3, map[string]string{"tags": "a,d"}, map[string]string{"tags": "a,d", "type": "Note", "title": "T", "rel-depends-on": "/x.md"},
+			"\nnote: metadata kept from v3: rel-depends-on, title, type; tags of v3 dropped: b, c\n"},
+		"all sent":    {3, stored, stored, ""},
+		"one removed": {3, map[string]string{"tags": "a,b,c", "type": "Note", "title": "T", "rel-depends-on": ""}, map[string]string{"tags": "a,b,c", "type": "Note", "title": "T"}, ""},
+		"created":     {0, map[string]string{"tags": "a", "title": ""}, map[string]string{"tags": "a"}, ""},
+	} {
+		for _, mode := range []string{"fail", "merge"} {
+			backend := &fetchtest.Client{PublishFn: func(_ context.Context, r fetch.WriteRequest) (fetch.Result, error) {
+				return fetchtest.Created(r.ExpectedVersion + 1), nil
+			}}
+			if tt.version > 0 {
+				backend.Published = map[string]fetch.Result{"example.com:6309/doc.md": fetchtest.Head("# Doc\n", 3, stored), "example.com:6309/doc.md/v3": fetchtest.Head("# Doc\n", 3, stored)}
+			}
+			tools := (&clientSurface{DefaultHost: "mark://example.com", Token: "test"}).tools(t, backend)
+			got := tools.Publish(t.Context(), marktools.PublishArgs{URL: "mark://example.com/doc.md", Body: "# Doc\n", ExpectedVersion: &tt.version, Metadata: tt.sent, OnConflict: mode})
+			if got.IsError || len(backend.PublishCalls) != 1 {
+				t.Fatalf("%s, %s: publish = %+v", name, mode, got)
+			}
+			delete(backend.PublishCalls[0].Metadata, protocol.MetaAgent)
+			if sent := backend.PublishCalls[0].Metadata; !maps.Equal(sent, tt.want) {
+				t.Errorf("%s, %s: sent %v, want %v", name, mode, sent, tt.want)
+			}
+			if !strings.Contains(got.Text, tt.note) || strings.Contains(got.Text, "note: metadata") != (tt.note != "") {
+				t.Errorf("%s, %s: answer %q, want note %q", name, mode, got.Text, tt.note)
+			}
 		}
-		if version == 0 {
-			backend.Published = nil
-		}
-		tools := (&clientSurface{DefaultHost: "mark://example.com", Token: "test"}).tools(t, backend)
-		result := tools.Publish(context.Background(), marktools.PublishArgs{
-			URL: "mark://example.com/doc.md", Body: "# Doc\n", ExpectedVersion: &version,
-			Metadata: meta, OnConflict: onConflict,
-		})
-		if result.IsError {
-			t.Fatalf("publish failed: %v", result)
-		}
-		return result.Text
-	}
-	for _, mode := range []string{"fail", "merge"} {
-		narrowed := publish(3, map[string]string{"tags": "a", "title": "T"}, mode)
-		if !strings.HasPrefix(narrowed, "status: ok\nversion: 4\n") ||
-			!strings.Contains(narrowed, "\nnote: this publish dropped tags b, c and keys type=Note carried by v3;") {
-			t.Errorf("%s: narrowing note missing:\n%s", mode, narrowed)
-		}
-	}
-	if full := publish(3, map[string]string{"tags": "c,b,a", "title": "T", "type": "Note"}, "fail"); strings.Contains(full, "note:") {
-		t.Errorf("complete metadata noted:\n%s", full)
-	}
-	if created := publish(0, map[string]string{"tags": "a"}, "fail"); strings.Contains(created, "note:") {
-		t.Errorf("create noted:\n%s", created)
 	}
 }

@@ -160,7 +160,15 @@ demarkus -X PUBLISH -expected-version 4 -auth $TOKEN mark://host/doc.md < candid
 
 `has-markers=true` means both sides changed the same lines and the candidate holds conflict markers to resolve first. `-on-conflict fail` prints the bare `conflict` status instead of merging.
 
-A write lands the same from the CLI as from the MCP tools. A version-checked `PUBLISH` that creates a document adds its bullet to the nearest hub (`index.md`) above it, and an `ARCHIVE` drops the bullets that only linked the document; each hub edit, a document no hub reaches, style findings, and tags or keys an update dropped are reported on stderr as `demarkus: ...` lines. `-force` is the bare verb: it touches no hub.
+A write lands the same from the CLI as from the MCP tools. A version-checked `PUBLISH` that creates a document adds its bullet to the nearest hub (`index.md`) above it, and an `ARCHIVE` drops the bullets that only linked the document; each hub edit, a document no hub reaches, style findings, the metadata keys an update kept and the tags it dropped are reported on stderr as `demarkus: ...` lines.
+
+An update keeps the metadata you do not name. `-meta key=value` sets one key, `-meta key=` removes it:
+
+```bash
+demarkus -X PUBLISH -expected-version 4 -auth $TOKEN -meta importance=0.8 -meta description= -body "$(cat edited.md)" mark://host/doc.md
+```
+
+`retention`, `content-check-override`, `near-duplicate-override` and the writer's `agent` and `user` count for one write and are never kept. `source-trust` is kept until you remove it. If the replaced version cannot be read, nothing is published. `-force` is the bare verb: it touches no hub and replaces the whole metadata map with what you give.
 
 A write is sent once. If its response is lost, the CLI looks at the document and reports success when the write is there; when it cannot tell, the error says the write may have landed. Fetch the document before retrying, because a resend would conflict with the first attempt.
 

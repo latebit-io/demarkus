@@ -3,6 +3,7 @@ package marktools_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,9 +109,8 @@ func TestPublishBulletText(t *testing.T) {
 	}
 }
 
-// Only a first version of a linkable document is linked: an update, a hub,
-// a .well-known page and a dated journal entry read no hub at all.
 func TestPublishLinksOnlyNewLinkableDocuments(t *testing.T) {
+	readsHub := func(r fetch.FetchRequest) bool { return r.Path != protocol.VersionPath("/notes/quic.md", 4) }
 	for name, tt := range map[string]struct {
 		url     string
 		version int
@@ -125,7 +125,7 @@ func TestPublishLinksOnlyNewLinkableDocuments(t *testing.T) {
 				return fetchtest.Created(r.ExpectedVersion + 1), nil
 			}}
 			got := publishNote(t, backend, tt.url, "# Doc\n\nA summary.\n", tt.version)
-			if got.IsError || strings.Contains(got.Text, "hubs:") || strings.Contains(got.Text, "note:") || len(backend.FetchCalls) != 0 {
+			if got.IsError || strings.Contains(got.Text, "hubs:") || strings.Contains(got.Text, "note:") || slices.ContainsFunc(backend.FetchCalls, readsHub) {
 				t.Errorf("publish = %+v, fetches %+v", got, backend.FetchCalls)
 			}
 		})

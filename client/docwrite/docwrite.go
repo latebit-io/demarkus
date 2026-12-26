@@ -75,6 +75,7 @@ type Write struct {
 	Body            string
 	ExpectedVersion int
 	Metadata        map[string]string
+	Base            *Head // the replaced version, when already read
 }
 
 // ErrInvalidExpectedVersion refuses a negative version on any write.
@@ -140,7 +141,10 @@ func (d *Doc) candidate(ctx context.Context, w Write, conflict Result) (Result, 
 		return Result{}, errors.New("fetch current: missing or invalid version metadata")
 	}
 	base := ""
-	if w.ExpectedVersion > 0 {
+	switch {
+	case w.Base != nil:
+		base = w.Base.Body
+	case w.ExpectedVersion > 0:
 		baseDoc, err := d.head(ctx, protocol.VersionPath(d.Path, w.ExpectedVersion))
 		if err != nil {
 			return Result{}, fmt.Errorf("fetch base v%d: %w", w.ExpectedVersion, err)

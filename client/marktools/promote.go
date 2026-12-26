@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/docwrite"
@@ -11,6 +12,7 @@ import (
 	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/client/memory/audit"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"github.com/latebit-io/demarkus/client/memory/landing"
 	"github.com/latebit-io/demarkus/client/memory/promote"
 	"github.com/latebit-io/demarkus/client/memory/worldpolicy"
 	"github.com/latebit-io/demarkus/client/merge"
@@ -258,7 +260,7 @@ func (t *Tools) promoteDraft(ctx context.Context, target Target, args *PromoteAr
 		bad.Text = "status: not-permitted\n" + bad.Text
 		return *bad
 	}
-	draft := &promote.Draft{Path: target.Path, Body: args.Body, Metadata: callerMeta(args.Metadata), Source: strings.TrimSpace(args.Source)}
+	draft := &promote.Draft{Path: target.Path, Body: args.Body, Source: strings.TrimSpace(args.Source)}
 	doc := t.doc(ctx, target, write)
 	head, err := doc.Head(ctx)
 	if err != nil {
@@ -271,12 +273,19 @@ func (t *Tools) promoteDraft(ctx context.Context, target Target, args *PromoteAr
 	default:
 		return failure("%s refused: the target is %s", args.Phase, head.Status)
 	}
+	sent := map[string]string{promote.PromotedFrom: ""}
+	maps.Copy(sent, callerMeta(args.Metadata))
+	var kept landing.Kept
+	draft.Metadata, kept = landing.Complete(head, args.Body, sent)
 	policy, bad := t.effectivePolicy(ctx, target)
 	if bad != nil {
 		return *bad
 	}
 	identity := t.identityMeta(ctx)
 	check := promote.Examine(draft, identity, policy)
+	if note := kept.Note(); note != "" {
+		check.Notes = append(check.Notes, note)
+	}
 	if !apply {
 		return t.promoteDryRun(ctx, target, check, head)
 	}
@@ -361,7 +370,7 @@ func (t *Tools) promoteDryRun(ctx context.Context, target Target, check *promote
 // promoteApply publishes the write the dry run judged as mark_publish would;
 // the server's policy decides it as it does for every publish.
 func (t *Tools) promoteApply(ctx context.Context, target Target, doc *docwrite.Doc, w *docwrite.Write) Result {
-	result, notes, bad := t.landPublish(ctx, &publishAt{target: target, doc: doc, mode: merge.OnConflictFail}, w)
+	result, notes, bad := t.landPublish(ctx, &publishAt{target: target, doc: doc, mode: merge.OnConflictFail, whole: true}, w)
 	if bad != nil {
 		return *bad
 	}

@@ -127,6 +127,7 @@ type publishAt struct {
 	target Target
 	doc    *docwrite.Doc
 	mode   merge.OnConflict
+	whole  bool // the metadata was completed already
 }
 
 // landPublish is the write every publish tool makes after its own checks
@@ -134,28 +135,26 @@ type publishAt struct {
 // carries after its fields (hubs edited, then the notes).
 func (t *Tools) landPublish(ctx context.Context, at *publishAt, w *docwrite.Write) (result docwrite.Result, notes string, bad *Result) {
 	out, err := landing.Publish(ctx, landing.Beside(at.doc), &landing.PublishRequest{
-		Path: at.target.Path, Write: *w, Mode: at.mode, Style: t.stylePolicy(ctx, at.target), Stamp: t.identityMeta(ctx),
+		Path: at.target.Path, Write: *w, Mode: at.mode, Whole: at.whole, Style: t.stylePolicy(ctx, at.target), Stamp: t.identityMeta(ctx),
 	})
 	if refused, ok := errors.AsType[*landing.StyleRefusal](err); ok {
 		blocked := failure("publish refused, style problems: %s Fix the body and republish.", refused.Findings)
 		return docwrite.Result{}, "", &blocked
 	}
+	if unread, ok := errors.AsType[*landing.Unread](err); ok {
+		unsent := failure("%s", t.errText(SiteFetch, at.target.Host, unread))
+		return docwrite.Result{}, "", &unsent
+	}
 	if err != nil {
 		failed := t.failed(SitePublish, at.target.Host, err)
 		return docwrite.Result{}, "", &failed
 	}
-	if !out.Landed {
-		return out.Result, "", nil
-	}
-	t.observePublished(ctx, at.target, w, &out.Result)
-	if out.NarrowedErr != nil {
-		t.warnf("warning: publish metadata check mark://%s%s: %v", at.doc.Host, at.doc.Path, out.NarrowedErr)
+	if out.Landed {
+		t.observePublished(ctx, at.target, &out.Sent, &out.Result)
 	}
 	return out.Result, publishNotes(&out), nil
 }
 
-// publishNotes words what landed with a publish: the hub edited or why not,
-// what the update dropped, the style findings.
 func publishNotes(out *landing.Published) string {
 	notes := ""
 	switch {
@@ -164,11 +163,11 @@ func publishNotes(out *landing.Published) string {
 	case out.Hub.Problem != "":
 		notes = mcpfmt.Note(out.Hub.Problem)
 	}
-	if out.Narrowed != "" {
-		notes += mcpfmt.Note(out.Narrowed)
-	}
 	if out.StyleFindings != "" {
 		notes += mcpfmt.Note("style problems in this publish: " + out.StyleFindings)
+	}
+	if out.Kept != "" {
+		notes += mcpfmt.Note(out.Kept)
 	}
 	return notes
 }

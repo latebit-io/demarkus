@@ -227,6 +227,25 @@ func TestPromoteRefusesRetention(t *testing.T) {
 	}
 }
 
+func TestPromoteShowsAndKeepsTheTargetsMetadata(t *testing.T) {
+	backend := knowledgeBackend()
+	backend.Published["host:6309/docs/retries.md"] = fetchtest.Head("# Retry Rules\n\nOlder rules.\n", 2, map[string]string{"tags": "retry,domain:eng", "type": "Guide", "rel-depends-on": "/docs/hub.md", "promoted-from": "mark://soul/old.md"})
+	tools := newTools(t, backend, writingHooks())
+	draft := marktools.PromoteArgs{URL: "/docs/retries.md", Phase: "dry_run", Body: promoteSource, Metadata: map[string]string{"importance": "0.7"}}
+	got := tools.Promote(t.Context(), draft)
+	if got.IsError || strings.Contains(got.Text, "findings:") || !strings.Contains(got.Text, "note: metadata kept from v2: rel-depends-on, tags, type\n") {
+		t.Fatalf("dry run = %+v, want the kept keys judged and named", got)
+	}
+	draft.Phase, draft.Packet = "apply", packetOf(t, got)
+	if got := tools.Promote(t.Context(), draft); got.IsError {
+		t.Fatalf("apply = %+v", got)
+	}
+	want := "map[agent:test-agent importance:0.7 rel-depends-on:/docs/hub.md tags:retry,domain:eng type:Guide user:alice@example.com]"
+	if sent := fmt.Sprint(backend.PublishCalls[0].Metadata); sent != want {
+		t.Errorf("sent %s, want %s: an unnamed source leaves no origin", sent, want)
+	}
+}
+
 func TestPromoteApplyBindsToThePacketAndTheStyleGate(t *testing.T) {
 	backend := knowledgeBackend()
 	hooks := writingHooks()
