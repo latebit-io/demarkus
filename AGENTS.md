@@ -63,9 +63,9 @@ touches follows them strictly.
 
 ## Commit messages
 
-Write a single Conventional Commit line of **exactly five words total**.
-Count the `type(scope):` or `type:` prefix as one word, followed by four
-words separated by whitespace. Omit the body and trailers. For squash
+Write a single Conventional Commit line of **at most five words total**.
+Count the `type(scope):` or `type:` prefix as one word, followed by one
+to four words separated by whitespace. Omit the body and trailers. For squash
 merges, use this format for the PR title and put details in the description.
 
 For a breaking change, keep the release marker in the subject, as in

@@ -231,10 +231,10 @@ reviews:
     title:
       mode: warning
       requirements: >
-        For squash merges, use a Conventional Commit title of exactly
+        For squash merges, use a Conventional Commit title of at most
         five words. Count the prefix, including any scope and optional
-        exclamation mark, as one word followed by four whitespace-separated
-        words. Examples include "feat(client): unify browsing, add queries"
+        exclamation mark, as one word followed by one to four
+        whitespace-separated words. Examples include "feat(client): unify browsing, add queries"
         and "fix: preserve pending tab navigation".
 
 chat:
