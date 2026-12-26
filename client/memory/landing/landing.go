@@ -28,11 +28,10 @@ func (e *StyleRefusal) Error() string { return "style problems: " + e.Findings }
 
 // PublishRequest is one publish and what lands with it.
 type PublishRequest struct {
-	Path  string
-	Write docwrite.Write
-	Mode  merge.OnConflict
-	// Whole sends Write.Metadata as is; else omitted keys are kept.
-	Whole bool
+	Path             string
+	Write            docwrite.Write
+	Mode             merge.OnConflict
+	MetadataComplete bool
 	// Style is asked only when the body has style problems: a surface may
 	// read a policy document to answer. Nil warns and cites the baseline.
 	Style func() Style
@@ -43,12 +42,10 @@ type PublishRequest struct {
 // Published is a publish the server answered. Landed is false for a merge
 // candidate or a refusing status: nothing else was done then.
 type Published struct {
-	Result docwrite.Result
-	Landed bool
-	// Sent is the write with the metadata it kept.
-	Sent docwrite.Write
-	// Kept words what an update kept; "" for nothing.
-	Kept string
+	Result   docwrite.Result
+	Landed   bool
+	Sent     docwrite.Write
+	KeptNote string
 	// StyleFindings are the style problems a landed write carries; "" for none.
 	StyleFindings string
 	Hub           HubLink
@@ -82,7 +79,7 @@ func Landed(r *docwrite.Result) bool {
 func Publish(ctx context.Context, docs hub.Docs, req *PublishRequest) (Published, error) {
 	doc, out := docs(req.Path), Published{Sent: req.Write}
 	var kept Kept
-	if !req.Whole {
+	if !req.MetadataComplete {
 		var err error
 		if kept, err = keepMetadata(ctx, doc, &out.Sent); err != nil {
 			return Published{}, err
@@ -107,7 +104,7 @@ func Publish(ctx context.Context, docs hub.Docs, req *PublishRequest) (Published
 	}
 	out.Result, out.Landed = result, Landed(&result)
 	if out.Landed || result.Response.Status == protocol.StatusBadRequest {
-		out.Kept = kept.Note()
+		out.KeptNote = kept.Note()
 	}
 	if !out.Landed {
 		out.StyleFindings = ""

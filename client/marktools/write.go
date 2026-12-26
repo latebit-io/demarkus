@@ -124,10 +124,10 @@ func (t *Tools) Publish(ctx context.Context, args PublishArgs) Result { //nolint
 // publishAt is where a publish lands: the target, its bound document, and
 // the conflict mode.
 type publishAt struct {
-	target Target
-	doc    *docwrite.Doc
-	mode   merge.OnConflict
-	whole  bool // the metadata was completed already
+	target           Target
+	doc              *docwrite.Doc
+	mode             merge.OnConflict
+	metadataComplete bool
 }
 
 // landPublish is the write every publish tool makes after its own checks
@@ -135,7 +135,7 @@ type publishAt struct {
 // carries after its fields (hubs edited, then the notes).
 func (t *Tools) landPublish(ctx context.Context, at *publishAt, w *docwrite.Write) (result docwrite.Result, notes string, bad *Result) {
 	out, err := landing.Publish(ctx, landing.Beside(at.doc), &landing.PublishRequest{
-		Path: at.target.Path, Write: *w, Mode: at.mode, Whole: at.whole, Style: t.stylePolicy(ctx, at.target), Stamp: t.identityMeta(ctx),
+		Path: at.target.Path, Write: *w, Mode: at.mode, MetadataComplete: at.metadataComplete, Style: t.stylePolicy(ctx, at.target), Stamp: t.identityMeta(ctx),
 	})
 	if refused, ok := errors.AsType[*landing.StyleRefusal](err); ok {
 		blocked := failure("publish refused, style problems: %s Fix the body and republish.", refused.Findings)
@@ -166,8 +166,8 @@ func publishNotes(out *landing.Published) string {
 	if out.StyleFindings != "" {
 		notes += mcpfmt.Note("style problems in this publish: " + out.StyleFindings)
 	}
-	if out.Kept != "" {
-		notes += mcpfmt.Note(out.Kept)
+	if out.KeptNote != "" {
+		notes += mcpfmt.Note(out.KeptNote)
 	}
 	return notes
 }

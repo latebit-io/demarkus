@@ -103,7 +103,7 @@ func keepMetadata(ctx context.Context, doc *docwrite.Doc, w *docwrite.Write) (Ke
 		switch replaced.Response.Status {
 		case protocol.StatusOK:
 			base.Body, base.Metadata = replaced.Response.Body, replaced.Response.Metadata
-			w.Base = &base
+			w.FetchedBase = &base
 		case protocol.StatusNotFound:
 		case protocol.StatusUnauthorized, protocol.StatusNotPermitted:
 			return Kept{}, &Unread{Version: w.ExpectedVersion, Err: errors.New("an update needs read access: " + replaced.Response.Refusal())}

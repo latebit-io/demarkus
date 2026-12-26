@@ -370,7 +370,7 @@ func (t *Tools) promoteDryRun(ctx context.Context, target Target, check *promote
 // promoteApply publishes the write the dry run judged as mark_publish would;
 // the server's policy decides it as it does for every publish.
 func (t *Tools) promoteApply(ctx context.Context, target Target, doc *docwrite.Doc, w *docwrite.Write) Result {
-	result, notes, bad := t.landPublish(ctx, &publishAt{target: target, doc: doc, mode: merge.OnConflictFail, whole: true}, w)
+	result, notes, bad := t.landPublish(ctx, &publishAt{target: target, doc: doc, mode: merge.OnConflictFail, metadataComplete: true}, w)
 	if bad != nil {
 		return *bad
 	}

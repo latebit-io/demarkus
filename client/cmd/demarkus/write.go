@@ -99,8 +99,8 @@ func publishNotes(out *landing.Published) []string {
 	if out.StyleFindings != "" {
 		notes = append(notes, "note: style problems in this publish: "+out.StyleFindings)
 	}
-	if out.Kept != "" {
-		notes = append(notes, "note: "+out.Kept)
+	if out.KeptNote != "" {
+		notes = append(notes, "note: "+out.KeptNote)
 	}
 	return notes
 }
@@ -203,7 +203,7 @@ type editedDoc struct {
 // themselves on any other failure.
 func finishEdit(ctx context.Context, doc *docwrite.Doc, edited editedDoc) writeOutcome { //nolint:gocritic // one edit, passed once
 	out, err := landing.Publish(ctx, landing.Beside(doc), &landing.PublishRequest{
-		Path: doc.Path, Mode: merge.OnConflictMerge, Whole: true,
+		Path: doc.Path, Mode: merge.OnConflictMerge, MetadataComplete: true,
 		Write: docwrite.Write{Body: edited.body, ExpectedVersion: edited.fetchedVersion, Metadata: edited.meta},
 	})
 	if err != nil {
