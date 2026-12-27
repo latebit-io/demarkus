@@ -302,7 +302,9 @@ returns an error.
 The former name of the lookup across worlds, with `scope` (a path,
 default `/`) in place of `url`. It still answers released clients, is
 absent from `tools/list`, and logs `retired tool called` with the client
-name on every call. New callers use `mark_lookup`.
+name on every call. New callers use `mark_lookup`. Update the knowledge
+plugins before the gateway: older prompts name this tool, and an agent
+can call only listed tools.
 
 #### Template layout
 

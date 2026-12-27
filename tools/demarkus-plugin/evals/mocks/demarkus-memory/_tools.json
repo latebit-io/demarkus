@@ -299,7 +299,7 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "description": "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet). budget>0 appends sections.",
+      "description": "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet); budget>0 appends sections.",
       "inputSchema": {
         "properties": {
           "budget": {

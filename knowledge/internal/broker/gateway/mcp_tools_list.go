@@ -42,7 +42,7 @@ func markListTool() mcp.Tool { return mcpfmt.ListTool(mcpURLDesc, "") }
 func markVersionsTool() mcp.Tool { return mcpfmt.VersionsTool(mcpURLDesc, "") }
 
 func markLookupTool() mcp.Tool {
-	return lookupTool(" Across worlds: mark:// rows, one global limit, failed worlds listed.",
+	return lookupTool("; across worlds: mark:// rows, one global limit, failed worlds listed",
 		"mark://{worldName}/ or a directory; /docs/ for that directory in every world; omit for all readable worlds; docs: mark_fetch")
 }
 
@@ -52,7 +52,7 @@ func markLookupSelfTool() mcp.Tool {
 
 func lookupTool(reach, urlDesc string) mcp.Tool {
 	options := append([]mcp.ToolOption{
-		mcp.WithDescription(mcpfmt.LookupDescription + reach + " A world without body match answers from the catalog and says so."),
+		mcp.WithDescription(mcpfmt.LookupDescription + " A world without body match answers from the catalog and says so" + reach + "."),
 		mcp.WithString("url", mcp.Description(urlDesc)),
 	}, mcpfmt.LookupParams()...)
 	return mcpfmt.NewTool("mark_lookup", options...)

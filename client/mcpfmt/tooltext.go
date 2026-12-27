@@ -22,7 +22,7 @@ import (
 // Descriptions the surfaces still compose themselves (lookup, discover,
 // resolve, index) because their arguments differ by transport.
 const (
-	LookupDescription   = "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet). budget>0 appends sections."
+	LookupDescription   = "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet); budget>0 appends sections."
 	DiscoverDescription = "Fetch the agent manifest (/.well-known/agent-manifest.md): purpose, key paths, auth, usage. not-found if absent."
 	QueryDesc           = "subject matched against tags and titles (min 2 chars); '*' for all"
 	FilterDesc          = "comma-separated key=value: tag=, modified-after=, modified-before=, based-on="
