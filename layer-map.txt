@@ -60,6 +60,7 @@ tools/demarkus-plugin/internal/project/...      soul
 tools/demarkus-plugin/internal/provision/...    soul
 tools/demarkus-plugin/internal/registry/...     soul
 tools/demarkus-plugin/internal/semver           soul
+tools/devpins                                   soul
 
 knowledge/internal/broker/brokertest            knowledge
 knowledge/internal/broker/core                  knowledge

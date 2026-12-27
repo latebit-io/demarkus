@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-provision="tools/demarkus-plugin/internal/provision/release/release.go"
+devpins="tools/devpins/devpins.go"
 stage=$(mktemp -d)
 pending=()
 applying=""
@@ -112,11 +112,6 @@ if (( $# )); then
   exit 0
 fi
 
-latest() {
-  grep -oE "$1/v[0-9]+\.[0-9]+\.[0-9]+" "$stage/releases" \
-    | sed "s#$1/v##" | sort -V | tail -1
-}
-
 pin() {
   local value
   value=$(sed -nE "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "$2")
@@ -136,13 +131,9 @@ set_pin() {
   }
 }
 
-gh release list --repo "${GH_REPO:-latebit-io/demarkus}" --limit 200 >"$stage/releases"
-new_server=$(latest server) || { echo 'error: no server release' >&2; exit 1; }
-new_client=$(latest client) || { echo 'error: no client release' >&2; exit 1; }
-new_tools=$(latest tools) || { echo 'error: no tools release' >&2; exit 1; }
+new_tools=$(bash "${BASH_SOURCE[0]%/*}/latest-release.sh" tools)
+new_tools=${new_tools#tools=}
 
-cur_server=$(pin ServerVersion "$provision")
-cur_client=$(pin ClientVersion "$provision")
 bootstrap_pins=()
 for b in plugins/*/scripts/bootstrap.sh; do
   version=$(pin TOOLS_VERSION "$b")
@@ -150,30 +141,39 @@ for b in plugins/*/scripts/bootstrap.sh; do
 done
 cur_tools=$(printf '%s\n' "${bootstrap_pins[@]}" | sort -V | head -1)
 
-emit server "$new_server"
-emit client "$new_client"
 emit tools "$new_tools"
 
-if [[ "$new_server" == "$cur_server" && "$new_client" == "$cur_client" && "$new_tools" == "$cur_tools" ]]; then
+if [[ "$new_tools" == "$cur_tools" ]]; then
   emit changed false
-  echo "pins already current (server=$cur_server client=$cur_client tools=$cur_tools)"
+  echo "pins already current (tools=$cur_tools)"
   exit 0
 fi
 
-if [[ "$new_server" != "$cur_server" || "$new_client" != "$cur_client" ]]; then
-  set_pin "$provision" ServerVersion "$new_server"
-  set_pin "$provision" ClientVersion "$new_client"
-  set_pin "$provision" fallbackToolsVersion "$new_tools"
-fi
+notes=$(gh release view "tools/v$new_tools" --repo "${GH_REPO:-latebit-io/demarkus}" --json body --jq .body)
+installs() {
+  local version
+  version=$(sed -nE "s/^- demarkus-$1 ([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p" <<<"$notes")
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "error: tools/v$new_tools does not name the $1 it installs" >&2
+    exit 1
+  }
+  printf '%s\n' "$version"
+}
+new_server=$(installs server)
+new_client=$(installs client)
+emit server "$new_server"
+emit client "$new_client"
+
+set_pin "$devpins" Server "$new_server"
+set_pin "$devpins" Client "$new_client"
+set_pin "$devpins" Tools "$new_tools"
+for b in plugins/*/scripts/bootstrap.sh; do
+  set_pin "$b" TOOLS_VERSION "$new_tools"
+done
 bump_surface memory
-if [[ "$new_tools" != "$cur_tools" ]]; then
-  for b in plugins/*/scripts/bootstrap.sh; do
-    set_pin "$b" TOOLS_VERSION "$new_tools"
-  done
-  bump_surface knowledge
-fi
+bump_surface knowledge
 
 apply_updates
 emit changed true
-echo "bumped: server $cur_server->$new_server, client $cur_client->$new_client, tools $cur_tools->$new_tools"
+echo "bumped: tools $cur_tools->$new_tools (server $new_server, client $new_client)"
 applying=""

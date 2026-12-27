@@ -63,7 +63,16 @@ For an approved write test, check the broker's `published` response and fetch th
 
 ## Releasing a helper command
 
-1. Ship the backward-compatible Go command in a tools release. Keep the previous plugin bundles working on that release.
-2. Merge the [automated pin update](../.github/workflows/plugin-pin-bump.yml) and rebase the adapters. Verify that every bootstrap references the released helper.
+1. Ship the backward-compatible Go command in a tools release. Keep the previous plugin bundles working on that release. Every server or client release cuts one too: the release build pins the newest server and client and names them in its release notes, where the pin update reads them. If tests fail in a release run, start the [release workflow](../.github/workflows/release.yml) on `main` by hand once they pass: it releases every version that has no tag yet, and tools again if its last release did not finish.
+2. Wait for the [automated pin update](../.github/workflows/plugin-pin-bump.yml), which merges itself once CI passes, and rebase the adapters. To hold a release back, disable that workflow: closing its pull request only delays it. Verify that every bootstrap references the released helper.
 3. For a release across all hosts, run `bash .github/scripts/bump-plugin-pins.sh --versions-only` once from the repository root. It increments every plugin patch version and updates the marketplaces and npm lockfiles offline. Hosts need a fresh version to replace a cached package.
-4. Exercise both a clean install and an upgrade with the released archive before publishing adapters that call the new command.
+4. CI installs the pinned release and upgrades to it through the Claude Code Memory plugin. Exercise adapters that call a new command by hand before publishing them.
+
+### Automatic merge setup
+
+The pin update opens and merges its pull request as a GitHub App, because pull requests opened with the built-in token wait for approval before CI runs. The built-in token then gives the approving review. This needs:
+
+- A private GitHub App owned by the organization, installed on this repository only, with read and write access to contents and pull requests.
+- A [workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app) on that app for this repository, workflow `.github/workflows/plugin-pin-bump.yml`, branch `main`, events `schedule` and `workflow_dispatch`.
+- The app's client ID in the repository variable `RELEASE_APP_CLIENT_ID`.
+- **Allow GitHub Actions to create and approve pull requests** enabled in the repository's Actions settings.
