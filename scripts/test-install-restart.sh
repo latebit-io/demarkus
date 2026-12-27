@@ -41,13 +41,15 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # PATH (bare argv[0]), and a plugin managed one that must never be touched.
 mkdir -p "$TMP/plugin"
 if [ "$(uname -s)" = "Linux" ]; then
-  cp "$(command -v sleep)" "$INSTALL_DIR/demarkus-server"
-  cp "$(command -v sleep)" "$TMP/plugin/demarkus-server"
-  "$INSTALL_DIR/demarkus-server" 60 &
+  cp "$(command -v bash)" "$INSTALL_DIR/demarkus-server"
+  cp "$(command -v bash)" "$TMP/plugin/demarkus-server"
+  mkfifo "$TMP/block"
+  wait_forever=(-c 'read -r <>"$0"' "$TMP/block")
+  "$INSTALL_DIR/demarkus-server" "${wait_forever[@]}" &
   installed=$!
-  PATH="$INSTALL_DIR:$PATH" demarkus-server 60 &
+  PATH="$INSTALL_DIR:$PATH" demarkus-server "${wait_forever[@]}" &
   by_path=$!
-  "$TMP/plugin/demarkus-server" 60 &
+  "$TMP/plugin/demarkus-server" "${wait_forever[@]}" &
   plugin=$!
   # An update replaces the binary under a running server; /proc then reports
   # the path with " (deleted)" and the link dangles. It must still be found.
