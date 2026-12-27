@@ -35,7 +35,6 @@ func crawlFrom(url string, depth int) mcp.CallToolRequest {
 	return callToolReq("mark_explore", map[string]any{"url": url, "depth": float64(depth)})
 }
 
-// sharedWorldsConfig serves alice-w and bob-w on the knowledge gateway.
 func sharedWorldsConfig() *core.Config {
 	cfg := brokertest.NewMemoryConfig()
 	for i := range cfg.Worlds {

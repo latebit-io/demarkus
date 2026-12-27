@@ -71,7 +71,6 @@ const (
 
 // Hooks are what differs between surfaces. Resolve is required.
 type Hooks struct {
-	// Resolve errors follow "invalid URL: ".
 	Resolve func(ctx context.Context, raw string) (Target, error)
 	// ReadToken is the token a read sends to host; nil sends none.
 	ReadToken func(ctx context.Context, host string) string

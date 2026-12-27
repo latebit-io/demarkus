@@ -30,7 +30,6 @@ func TestMCPURLFormStatedOnceInInstructions(t *testing.T) {
 	}
 }
 
-// Wire bytes of tools/list; raise only with a measured offset.
 const (
 	knowledgeSchemaBudgetBytes = 11870
 	memorySchemaBudgetBytes    = 11630

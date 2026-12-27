@@ -131,7 +131,11 @@ func TestCrawlFailedPeers(t *testing.T) {
 			if !errors.Is(err, ErrIncomplete) || g.Outcome.Failures != 1 || g.EdgeCount() != 3 || g.NodeCount() != 3 {
 				t.Fatalf("failed peer lost valid neighborhood: %+v, %v", g.Outcome, err)
 			}
-			if status == "transport" && !strings.Contains(Summary(g, "mark://host/root.md", g.NodeCount()), "peer disconnected") {
+			summary := Summary(g, "mark://host/root.md", g.NodeCount())
+			if !strings.Contains(summary, "Not ok (1):") || !strings.Contains(summary, "mark://peer/bad.md") {
+				t.Fatalf("failed peer not named: %s", summary)
+			}
+			if status == "transport" && !strings.Contains(summary, "peer disconnected") {
 				t.Fatal("fetch error was swallowed")
 			}
 		})

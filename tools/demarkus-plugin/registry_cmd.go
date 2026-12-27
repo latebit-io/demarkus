@@ -550,6 +550,8 @@ const toolProviderEnv = "DEMARKUS_MCP_TOOL_PROVIDER"
 // the host tools without a flag an older plugin binary would reject.
 const hostToolsEnv = "DEMARKUS_HOST_TOOLS"
 
+const olderBinaryProfileEnv = "DEMARKUS_MCP_PROFILE"
+
 // mcpServeEnv builds the demarkus-mcp environment. An inherited DEMARKUS_AUTH
 // or provider is always dropped: it belongs to some other server, and exec
 // keeps the first duplicate.
@@ -561,7 +563,7 @@ func mcpServeEnv(base []string, token, provider string) []string {
 	if provider != "" {
 		env = append(env, toolProviderEnv+"="+provider)
 	}
-	// The plugin ships the soul prompts as commands.
+	env = setEnv(env, olderBinaryProfileEnv, "lean")
 	return setEnv(env, "DEMARKUS_MCP_SOUL_PROMPTS", "off")
 }
 

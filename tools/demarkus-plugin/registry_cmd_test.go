@@ -150,6 +150,18 @@ func TestMcpServeEnvScopesTheToolProvider(t *testing.T) {
 	}
 }
 
+func TestMcpServeEnvHidesRetiredToolsOfOlderBinaries(t *testing.T) {
+	var got []string
+	for _, entry := range mcpServeEnv([]string{"DEMARKUS_MCP_PROFILE=full"}, "", "") {
+		if strings.HasPrefix(entry, "DEMARKUS_MCP_PROFILE=") {
+			got = append(got, entry)
+		}
+	}
+	if !slices.Equal(got, []string{"DEMARKUS_MCP_PROFILE=lean"}) {
+		t.Fatalf("profile entries = %v, want one lean", got)
+	}
+}
+
 func TestMcpServeEnvScopesAuthToTheCatalogToken(t *testing.T) {
 	inherited := []string{"PATH=/bin", "DEMARKUS_AUTH=users-other-token", "DEMARKUS_MCP_SOUL_PROMPTS=on"}
 	tests := []struct {

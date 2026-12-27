@@ -153,7 +153,6 @@ type handler struct {
 	seen   map[string]fetchdedup.Doc
 }
 
-// Set by launchers; older binaries ignore an unknown variable.
 const (
 	soulPromptsEnv  = "DEMARKUS_MCP_SOUL_PROMPTS"
 	toolProviderEnv = "DEMARKUS_MCP_TOOL_PROVIDER"
@@ -174,7 +173,6 @@ const (
 	writesRequireToken = "Writes require -token."
 )
 
-// tools is the surface in registration order.
 func (h *handler) tools(host string) []mcpserver.ServerTool {
 	url := urlDesc(host)
 	return []mcpserver.ServerTool{

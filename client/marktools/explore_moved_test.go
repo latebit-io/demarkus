@@ -2,6 +2,7 @@ package marktools_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,7 +50,6 @@ func exStub() *fetchtest.Client {
 	}
 }
 
-// exRelations fills the defaults a tool call gets.
 func exRelations(opts graphstore.NeighborhoodOptions) *graphstore.NeighborhoodOptions {
 	if opts.Direction == "" {
 		opts.Direction = "both"
@@ -140,6 +140,29 @@ func TestExplore_BacklinksFromStore(t *testing.T) {
 	}
 	if strings.Contains(text, "## Relations") || strings.Contains(text, "[source](") {
 		t.Fatalf("default card expanded the relation neighborhood:\n%s", text)
+	}
+}
+
+func TestExploreUnreachableDocumentKeepsItsRecordedLinks(t *testing.T) {
+	backend := &fetchtest.Client{FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+		return fetch.Result{}, errors.New("peer unreachable")
+	}}
+	store := graphstore.New()
+	store.ObserveDocument("mark://host/hub.md", graph.FetchResult{Status: "ok", Body: "[gone](mark://down/gone.md)", Metadata: map[string]string{"version": "1"}})
+	tools := exTools(t, backend, store)
+	incoming := exRelations(graphstore.NeighborhoodOptions{Direction: "incoming"})
+
+	linked := tools.Explore(t.Context(), exArgs("mark://down/gone.md", incoming))
+	if linked.IsError || !strings.Contains(linked.Text, "peer unreachable") || !strings.Contains(linked.Text, "mark://host/hub.md") {
+		t.Errorf("recorded link lost: %+v", linked)
+	}
+	for name, args := range map[string]marktools.ExploreArgs{
+		"nothing recorded": exArgs("mark://down/other.md", incoming),
+		"card alone":       exArgs("mark://down/gone.md", nil),
+	} {
+		if res := tools.Explore(t.Context(), args); !res.IsError || !strings.Contains(res.Text, "peer unreachable") {
+			t.Errorf("%s: want the fetch error, got %+v", name, res)
+		}
 	}
 }
 

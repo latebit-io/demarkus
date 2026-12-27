@@ -39,7 +39,6 @@ func workflow(defaultHost string) *mcpfmt.Workflow {
 	}
 }
 
-// registerPrompts wires orient always, the others only with a host.
 func registerPrompts(s *mcpserver.MCPServer, defaultHost string, soulPrompts bool) {
 	prompts := workflow(defaultHost).Prompts()
 	if defaultHost == "" {

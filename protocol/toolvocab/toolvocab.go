@@ -8,8 +8,8 @@ const Prefix = "mark_"
 
 // Class says what a tool does to a store.
 type Class struct {
-	Write   bool // changes a store
-	Store   bool // changes a document store: the write gate's set
+	Write   bool
+	Store   bool
 	Consult bool
 }
 

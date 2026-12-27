@@ -358,6 +358,7 @@ func (r *crawlRun) classify(ctx context.Context, node *Node, res *crawlFetch) {
 	} else if observedStatus(node.Status) || (!res.fetched && node.Status == "external") {
 		return
 	}
+	node.failed = true
 	r.outcome.addReason(ReasonFetchFailure)
 	r.outcome.Failures++
 }

@@ -25,6 +25,9 @@ func TestExploreCrawlPartialResults(t *testing.T) {
 				if r.Path == "/root.md" {
 					return fetch.Result{Response: protocol.Response{Status: "ok", Body: "[child](/child.md)"}}, nil
 				}
+				if r.Path == "/child.md" {
+					return fetch.Result{Response: protocol.Response{Status: "ok", Body: "[grandchild](/grandchild.md)"}}, nil
+				}
 				if mode == "mid-fetch" {
 					close(started)
 					<-ctx.Done()
@@ -45,7 +48,7 @@ func TestExploreCrawlPartialResults(t *testing.T) {
 				case <-started:
 					cancel()
 				case <-time.After(time.Second):
-					t.Fatal("child fetch did not start")
+					t.Fatal("grandchild fetch did not start")
 				}
 			}
 			select {
@@ -66,8 +69,8 @@ func TestExploreCrawlPartialResults(t *testing.T) {
 					t.Errorf("missing %q: %s", want, text)
 				}
 			}
-			if len(h.graphStore.Backlinks("mark://host/child.md")) != 1 {
-				t.Fatal("valid edge not persisted")
+			if len(h.graphStore.Backlinks("mark://host/grandchild.md")) != 1 {
+				t.Fatal("crawled edge not persisted")
 			}
 		})
 	}
@@ -125,7 +128,9 @@ func TestExploreCrawlKeepsReadOrderDuringDirectoryProbe(t *testing.T) {
 		},
 		ListFn: func(_ context.Context, req fetch.ListRequest) (fetch.Result, error) {
 			listing := render.ListResponse(req.Path, []render.ListEntry{{Name: "new.md"}}, "")
-			store.ObserveDocument(root, graph.FetchResult{Status: "ok", Body: listing.Body, Metadata: listing.Metadata, Directory: true})
+			if req.Path == "/guide/" {
+				store.ObserveDocument(root, graph.FetchResult{Status: "ok", Body: listing.Body, Metadata: listing.Metadata, Directory: true})
+			}
 			return fetch.Result{Response: listing}, nil
 		},
 	}

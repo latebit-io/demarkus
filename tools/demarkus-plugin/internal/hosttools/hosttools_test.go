@@ -14,7 +14,6 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
 )
 
-// Wire bytes per session; raise only with a measured offset.
 const schemaBudgetBytes = 1600
 
 func TestHostToolsGolden(t *testing.T) {

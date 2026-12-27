@@ -7,7 +7,6 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-// Wire bytes of tools/list; raise only with a measured offset.
 const schemaBudgetBytes = 11250
 
 const exampleHost = "mark://example.com:6309"

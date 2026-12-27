@@ -1296,7 +1296,7 @@ Hubs are the entry points into the information graph:
 - TUI loads the stored graph instantly on `d`, then runs a live crawl in the background to discover new links
 - Graph as content: `Store.Export()` renders the graph as publishable markdown with `mark://` links (six-column Edges table: `From | To | Rel | Label | Anchor | Count`); `ParseExport()` parses it back; CLI `demarkus graph export`
 - Edge semantics: edges carry provenance (link label, source section anchor, occurrence count) and typed relations ingested from `rel-<predicate>` publisher metadata (ADR 0004)
-- Agent discovery: publish the export as `/graph.md`; other agents crawl the published document to inherit the topology without recrawling original servers
+- Agent discovery: publish the export as `/graph.md`; other agents seed their graph store from it, inheriting the topology without recrawling original servers
 - Atomic graph snapshots: the knowledge server's deriver publishes version-pinned per-world shards under `/graph/worlds/<world>/`, commits the manifest last, and then updates `/graph.md`; seeders verify the complete snapshot before applying it
 - Generated `/graph.md` and `/graph/` documents are never reinterpreted as authored edges or discovery links
 

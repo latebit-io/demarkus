@@ -20,7 +20,6 @@ type GraphScope struct {
 	Seed        func(ctx context.Context, target Target)
 }
 
-// graphScope returns the call's scope, or why there is none.
 func (t *Tools) graphScope(ctx context.Context) (*GraphScope, error) {
 	if t.hooks.Graph == nil {
 		return nil, errors.New("graph store not available")
@@ -34,10 +33,8 @@ func (s *GraphScope) seed(ctx context.Context, target Target) {
 	}
 }
 
-// maxCrawlNodes bounds one crawl.
 const maxCrawlNodes = 200
 
-// crawl follows the target's links and records what it finds.
 func (s *GraphScope) crawl(ctx context.Context, target *Target, depth int) (string, error) {
 	g, err := s.Store.CrawlAndPersist(ctx, target.NodeURL, s.Fetch, graphstore.CrawlOptions{
 		MaxDepth: min(depth, mcpfmt.MaxCrawlDepth),

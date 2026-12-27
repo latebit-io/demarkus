@@ -74,7 +74,7 @@ Fetches and displays the agent manifest. Exits with an error if no manifest is f
 
 ### MCP
 
-`mark_fetch` with `url: /.well-known/agent-manifest.md` returns it; on a knowledge system, `mark://{world}/.well-known/agent-manifest.md`.
+`mark_fetch` returns it. With `-host` set, use `url: /.well-known/agent-manifest.md`; without it, `mark://{host}/.well-known/agent-manifest.md`; on a knowledge system, `mark://{world}/.well-known/agent-manifest.md`.
 
 ## Publishing a Manifest
 

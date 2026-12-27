@@ -35,7 +35,7 @@ func (t *Tools) Explore(ctx context.Context, args ExploreArgs) Result { //nolint
 	doc := fetch.FetchRequest{Host: target.Host, Path: target.Path, Token: t.readToken(ctx, target.Host)}
 	result, err := t.backend.Fetch(ctx, doc)
 	if err != nil {
-		return t.failed(SiteExplore, target.Host, err)
+		return t.cachedRelations(ctx, target, args.Relations, t.failed(SiteExplore, target.Host, err))
 	}
 	body := result.Response.Body
 	binary := binaryBody(body)
@@ -84,7 +84,27 @@ func (t *Tools) Explore(ctx context.Context, args ExploreArgs) Result { //nolint
 	return text(mcpfmt.FullWith(result, b.String(), extra, mcpfmt.FetchKeys...))
 }
 
-// withRelations answers with the relations page and no card.
+func (t *Tools) cachedRelations(ctx context.Context, target Target, relations *graphstore.NeighborhoodOptions, unread Result) Result {
+	if relations == nil || ctx.Err() != nil {
+		return unread
+	}
+	scope, err := t.graphScope(ctx)
+	if err != nil {
+		unread.Text += fmt.Sprintf("; relations: %v", err)
+		return unread
+	}
+	scope.seed(ctx, target)
+	page, err := scope.Store.Neighborhood(target.NodeURL, *relations)
+	if err != nil {
+		unread.Text += fmt.Sprintf("; query relations: %v", err)
+		return unread
+	}
+	if page.TotalRows == 0 {
+		return unread
+	}
+	return t.withRelations(ctx, unread.Text+"\n", graphSection{scope: scope, target: target, relations: relations})
+}
+
 func (t *Tools) withRelations(ctx context.Context, out string, g graphSection) Result {
 	if g.relations == nil {
 		return text(out)
@@ -143,10 +163,9 @@ func writeDocumentSections(b *strings.Builder, body string) {
 	cappedList(b, out, exploreSectionCap, "links")
 }
 
-// graphSection is what the card's graph parts need.
 type graphSection struct {
 	scope       *GraphScope
-	unavailable error // why scope is nil
+	unavailable error
 	target      Target
 	relations   *graphstore.NeighborhoodOptions
 }
@@ -164,7 +183,6 @@ func (g *graphSection) writeCrawl(ctx context.Context, b *strings.Builder, depth
 	b.WriteString(found + "\n")
 }
 
-// writeGraphSection writes backlinks, or relations when asked for.
 func (t *Tools) writeGraphSection(ctx context.Context, b *strings.Builder, g graphSection) *Result {
 	if g.scope == nil {
 		section := "Backlinks"

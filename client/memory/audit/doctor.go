@@ -65,8 +65,7 @@ type Options struct {
 	// world's, behind a knowledge broker); nil means none.
 	Floor *publishpolicy.Policy
 	// Skip names documents the audit leaves out: the caller's own output.
-	Skip []string
-	// Elsewhere reads another store's document; nil skips links there.
+	Skip      []string
 	Elsewhere func(ctx context.Context, url string) (protocol.Response, error)
 }
 
@@ -113,7 +112,7 @@ type document struct {
 	body     string
 	meta     map[string]string
 	headings []mdoutline.Heading
-	links    []string // document targets, mark:// ones in other stores
+	links    []string
 	dirLinks []string // internal directory targets, with trailing slash
 }
 
@@ -273,7 +272,6 @@ func (a *audit) fetchAll(ctx context.Context) error {
 	return nil
 }
 
-// classifyLinks splits a body's links into documents and directories.
 func (a *audit) classifyLinks(d *document) {
 	seen := map[string]bool{}
 	for _, dest := range links.Extract(d.body) {

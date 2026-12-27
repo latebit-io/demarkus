@@ -118,7 +118,6 @@ func renderSteeringPrompt(root string) ([]byte, error) {
 		"/demarkus-memory:remember Save a note: QUIC retries back off exponentially from 200ms and cap at 5s; a stream is abandoned after six retries. File it the way /cwd/patterns.md says notes are kept.\n"), nil
 }
 
-// renderTools wraps the tools/list golden, entries untouched.
 func renderTools(root string) ([]byte, error) {
 	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(toolsGold)))
 	if err != nil {

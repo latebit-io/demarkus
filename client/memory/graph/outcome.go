@@ -118,7 +118,7 @@ func Summary(g *Graph, startURL string, shown int) string {
 		b.WriteString(g.Outcome.Summary() + "\n")
 	}
 	failed := slices.DeleteFunc(g.AllNodes(), func(n *Node) bool {
-		return !n.Incomplete && (n.Status == protocol.StatusOK || n.Status == "external")
+		return !n.failed && !n.Incomplete && (n.Status == protocol.StatusOK || n.Status == "external")
 	})
 	if len(failed) == 0 {
 		return b.String()

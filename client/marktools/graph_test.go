@@ -36,7 +36,6 @@ func graphHooks(store *graphstore.Store, seeded *[]string) marktools.Hooks {
 	return hooks
 }
 
-// linkedBody is one corpus: /a.md and /b.md link to /c.md.
 func linkedBody(path string) string {
 	if path == "/a.md" || path == "/b.md" {
 		return "# " + path + "\n\n[Page C](/c.md)\n"

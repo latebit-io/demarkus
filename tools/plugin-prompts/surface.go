@@ -14,7 +14,6 @@ import (
 
 var toolNamePattern = regexp.MustCompile(`\bmark_[a-z_]+\b`)
 
-// checkToolSurface fails when a prompt names a tool nobody serves.
 func checkToolSurface(root string) error {
 	var offenders []string
 	source := filepath.Join(root, "plugins", "prompt-source")

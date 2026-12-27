@@ -21,14 +21,20 @@ Every read is filtered to your identity: the report covers what you can read, ne
 
 ## Run (per world)
 
-1. **Audit.** `mark_doctor` with `url: mark://<world>/`, `deep: true` with `--deep`. Tool error: surface it verbatim, mark the world unaudited, continue with the next; never substitute a manual crawl.
-2. **Orphans.** The audit judges them inside one world. Before proposing a fix for one: `mark_explore` it with `direction: incoming`. A row from another world: linked from there, no fix needed. Tool error: links from other worlds unknown, propose no fix.
+Deadline: five minutes from the first `mark_doctor`, checked before every call below. On expiry start no more calls, keep completed results; each world left is **unaudited**, each orphan left **unresolved**.
+
+1. **Audit.** `mark_doctor` with `url: mark://<world>/`, `deep: true` with `--deep`. Tool error: surface it verbatim, the world is **unaudited**, continue with the next; never substitute a manual crawl.
+2. **Orphans.** The audit judges them inside one world. Check each with `mark_explore`, `direction: incoming`, before proposing a fix:
+   - a row from another world: **linked**, no fix needed
+   - no such row, but `next-cursor`: repeat with it as `cursor`
+   - tool error, failed fetch, Relations not available, or a warning: **unresolved**, propose no fix
+   - otherwise: **orphan**, propose the fix; say no link from another world is recorded, not that none exists
 
 ## Report
 
-One line per system first (`<system>: <W> worlds, <N> docs, <X> findings`), then per world `### mark://<world>/ (writable: yes/no)` with the audit's report verbatim. Below it, one line per orphan another world links to: `<path>: linked from <url>`.
+One line per system first (`<system>: <W> worlds, <N> docs, <X> findings`), then per world `### mark://<world>/ (writable: yes/no)` with the audit's report verbatim. Below it, one line per orphan that is linked (`<path>: linked from <url>`) or unresolved (`<path>: links from other worlds unknown: <why>`). An unaudited world gets its header and the reason.
 
-End with a short prioritized "what I'd fix first". "All clean" only when every world was audited with Coverage `complete` and nothing was found; otherwise name the gaps.
+End with a short prioritized "what I'd fix first". "All clean" only when every world was audited with Coverage `complete` and nothing was found; otherwise name the gaps, unaudited worlds and unresolved orphans included.
 
 ## Don't
 

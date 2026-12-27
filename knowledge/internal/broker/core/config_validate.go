@@ -235,7 +235,6 @@ func (s *ServerConfig) normalizePublicURLs() error {
 	return err
 }
 
-// validateGateways keeps the two gateways on different hostnames.
 func (s *ServerConfig) validateGateways() error {
 	if !s.Memory.Enabled() {
 		return nil

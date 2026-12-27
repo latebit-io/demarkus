@@ -26,8 +26,7 @@ type Deps struct {
 	Issuer string
 	// PublicURL is the authorization server the gateway names to clients.
 	PublicURL string
-	// Gateway carries the gateway's own URL.
-	Gateway core.GatewayConfig
+	Gateway   core.GatewayConfig
 	// Realm names the product in the 401 challenge; blank takes the profile's.
 	Realm string
 	// SharedDeps is the verifier, subject limiter, clock and log the

@@ -129,7 +129,6 @@ func metadataResult(verb string, args map[string]any) publishpolicy.Result {
 	return evaluate(publishpolicy.Policy{}, urlOf(args), sent)
 }
 
-// retentionDecision asks before a write that prunes older versions.
 func retentionDecision(pt toolname.Parsed, args map[string]any) (*Decision, error) {
 	if !writes(pt, args) {
 		return nil, nil
