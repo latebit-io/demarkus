@@ -82,8 +82,11 @@ jobs:
               - 'scripts/test-install-uninstall.sh'
             agent_plugins:
               - '.github/workflows/ci.yml'
-              - '.github/scripts/bump-plugin-pins.sh'
+              - '.github/scripts/**'
               - '.github/workflows/plugin-pin-bump.yml'
+              - '.github/workflows/release.yml'
+              - 'tools/.goreleaser.yml'
+              - 'tools/devpins/**'
               - '.claude-plugin/**'
               - 'plugins/prompt-source/**'
               - 'plugins/claude-code/**'
@@ -98,6 +101,7 @@ jobs:
               - 'scripts/test-codex-plugins.sh'
               - 'scripts/test-hook-commands.sh'
               - 'scripts/test-plugin-*.mjs'
+              - 'scripts/test-released-plugin.mjs'
               - 'scripts/build-codex-helper.sh'
               - '.agents/plugins/marketplace.json'
               - 'plugins/codex-memory/**'
@@ -464,6 +468,28 @@ jobs:
             npm run typecheck --prefix "$package"
             npm test --prefix "$package"
           done
+
+  test-released-plugin:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.agent_plugins == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install the pinned release
+        run: node scripts/test-released-plugin.mjs plugins/claude-code
+      - name: Upgrade to the pinned release
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/previous" HEAD^1
+          node scripts/test-released-plugin.mjs "$RUNNER_TEMP/previous/plugins/claude-code" plugins/claude-code
 
   # release.yml stages goreleaser build output by id; a rename on either side
   # would otherwise only surface at release time.

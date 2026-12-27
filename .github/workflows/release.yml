@@ -10,16 +10,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  queue: max
+
 jobs:
   detect-changes:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      protocol: ${{ steps.filter.outputs.protocol }}
-      server: ${{ steps.filter.outputs.server }}
-      client: ${{ steps.filter.outputs.client }}
-      tools: ${{ steps.filter.outputs.tools }}
-      knowledge: ${{ steps.filter.outputs.knowledge }}
-      knowledge_system: ${{ steps.filter.outputs.knowledge_system }}
+      protocol: ${{ steps.filter.outputs.protocol == 'true' || github.event_name == 'workflow_dispatch' }}
+      server: ${{ steps.filter.outputs.server == 'true' || github.event_name == 'workflow_dispatch' }}
+      client: ${{ steps.filter.outputs.client == 'true' || github.event_name == 'workflow_dispatch' }}
+      tools: ${{ steps.filter.outputs.tools == 'true' || github.event_name == 'workflow_dispatch' }}
+      knowledge: ${{ steps.filter.outputs.knowledge == 'true' || github.event_name == 'workflow_dispatch' }}
+      knowledge_system: ${{ steps.filter.outputs.knowledge_system == 'true' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
@@ -41,6 +46,9 @@ jobs:
               - 'tools/**'
               - 'protocol/**'
               - 'client/**'
+              - 'server/**'
+              - 'deploy/helm/demarkus-server/**'
+              - 'deploy/helm/demarkus-server-common/**'
             knowledge:
               - 'knowledge/**'
               - 'server/**'
@@ -215,11 +223,11 @@ jobs:
           echo "Version: ${{ steps.semver.outputs.version }}, Tag exists: $(git rev-parse --verify "$TAG" 2>/dev/null && echo yes || echo no)"
 
   semver-tools:
-    needs: test-tools
-    if: always() && needs.test-tools.result == 'success'
+    needs: [test-tools, semver-server, semver-client]
+    if: ${{ !cancelled() && needs.test-tools.result == 'success' }}
     runs-on: ubuntu-latest
     outputs:
-      new_version: ${{ steps.semver.outputs.version }}
+      new_version: ${{ steps.check.outputs.version }}
       should_release: ${{ steps.check.outputs.should_release }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -231,21 +239,17 @@ jobs:
           tag_prefix: "tools/v"
           major_pattern: "BREAKING CHANGE:"
           minor_pattern: '/^feat(\(.+\))?:/' # regex (slash-wrapped): also matches scoped feat(x):
-          # Enumerated (not tools/) so the ignored benchmark tree under
-          # tools/ never cuts a release; a new tool dir must be added here.
-          change_path: "tools/demarkus-token/ tools/demarkus-publish/ tools/demarkus-plugin/ tools/plugin-prompts/ tools/tools.go tools/go.mod tools/go.sum protocol/ client/ server/store/"
+          # Enumerated: benchmarks and devpins must not cut a release.
+          change_path: "tools/demarkus-token/ tools/demarkus-publish/ tools/demarkus-plugin/ tools/plugin-prompts/ tools/tools.go tools/go.mod tools/go.sum protocol/ client/ server/ deploy/helm/demarkus-server/ deploy/helm/demarkus-server-common/"
           bump_each_commit: false
           search_commit_body: true
       - name: Check if version changed
         id: check
-        run: |
-          TAG="tools/v${{ steps.semver.outputs.version }}"
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-          fi
-          echo "Version: ${{ steps.semver.outputs.version }}, Tag exists: $(git rev-parse --verify "$TAG" 2>/dev/null && echo yes || echo no)"
+        env:
+          VERSION: ${{ steps.semver.outputs.version }}
+          COMPANION_RELEASED: ${{ needs.semver-server.outputs.should_release == 'true' || needs.semver-client.outputs.should_release == 'true' }}
+        run: bash .github/scripts/tools-version.sh "$VERSION" "$COMPANION_RELEASED" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
 
   # The composed knowledge binary (server plus broker), its image and the
   # demarkus-knowledge-server chart release together on knowledge/v, so
@@ -521,8 +525,8 @@ jobs:
           GORELEASER_CURRENT_TAG: "client/v${{ needs.semver-client.outputs.new_version }}"
 
   release-tools:
-    needs: semver-tools
-    if: needs.semver-tools.outputs.should_release == 'true'
+    needs: [semver-tools, test-server, semver-server, release-server, test-client, semver-client, release-client]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.semver-tools.outputs.should_release == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -536,17 +540,26 @@ jobs:
         with:
           go-version: "1.27"
 
+      - name: Resolve the released server and client
+        id: pins
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/latest-release.sh server client | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
       - name: Create module tag
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const tag = 'tools/v${{ needs.semver-tools.outputs.new_version }}';
-            await github.rest.git.createRef({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              ref: `refs/tags/${tag}`,
-              sha: context.sha
-            });
+            const ref = `refs/tags/${tag}`;
+            const { data: tags } = await github.rest.git.listMatchingRefs({ ...context.repo, ref: `tags/${tag}` });
+            if (tags.some((found) => found.ref === ref && found.object.sha === context.sha)) {
+              console.log(`Tag exists: ${tag}`);
+              return;
+            }
+            await github.rest.git.createRef({ ...context.repo, ref, sha: context.sha });
             console.log(`Created tag: ${tag}`);
 
       - name: Fetch tags
@@ -563,6 +576,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
           GORELEASER_CURRENT_TAG: "tools/v${{ needs.semver-tools.outputs.new_version }}"
+          SERVER_VERSION: ${{ needs.release-server.result == 'success' && needs.semver-server.outputs.new_version || steps.pins.outputs.server }}
+          CLIENT_VERSION: ${{ needs.release-client.result == 'success' && needs.semver-client.outputs.new_version || steps.pins.outputs.client }}
 
   release-knowledge:
     needs: semver-knowledge
@@ -736,15 +751,10 @@ jobs:
             });
             console.log(`Created tag: ${tag}`);
 
-  # Dispatch the pin-bump workflow after any binary release. The bump
-  # workflow's own release trigger never fires: GoReleaser publishes with
-  # the default GITHUB_TOKEN, and GitHub suppresses workflow triggering
-  # from events that token creates. workflow_dispatch is the documented
-  # exception to that suppression, so an explicit dispatch here is what
-  # makes the pin chain release-driven instead of daily-cron-driven.
+  # GITHUB_TOKEN releases trigger no workflows, so dispatch the bump.
   dispatch-pin-bump:
-    needs: [release-server, release-client, release-tools]
-    if: ${{ !cancelled() && (needs.release-server.result == 'success' || needs.release-client.result == 'success' || needs.release-tools.result == 'success') }}
+    needs: release-tools
+    if: ${{ !cancelled() && needs.release-tools.result == 'success' }}
     runs-on: ubuntu-latest
     # Job-level permissions replace the workflow block: this job only
     # dispatches, so it gets exactly actions: write and nothing else.

@@ -57,6 +57,8 @@ builds:
       - "7"
     ldflags:
       - -s -w -X main.version={{ .Version }}
+      - -X github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/release.ServerVersion={{ .Env.SERVER_VERSION }}
+      - -X github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/release.ClientVersion={{ .Env.CLIENT_VERSION }}
 
 # Separate archives so operators (and plugins) pull only the binary they
 # need don't carry the full bundle. Same shape as client/.goreleaser.yml.

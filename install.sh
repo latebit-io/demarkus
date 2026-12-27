@@ -397,10 +397,15 @@ download_and_verify_asset() {
 # is per-process and beside dest, so the rename is atomic on one filesystem.
 install_binary_atomic() {
   local src="$1" dest="$2"
+  if [ -L "$dest" ]; then
+    dest=$(readlink -f "$dest" 2>/dev/null) || dest="$2"
+  fi
   local stage="${dest}.new.$$"
 
-  $SUDO install -m 755 "$src" "$stage" || return 1
-  $SUDO mv -f "$stage" "$dest" || { $SUDO rm -f "$stage"; return 1; }
+  if ! $SUDO install -m 755 "$src" "$stage" || ! $SUDO mv -f "$stage" "$dest"; then
+    $SUDO rm -f "$stage"
+    return 1
+  fi
 }
 
 install_binaries() {
@@ -410,8 +415,7 @@ install_binaries() {
 
   for bin in "${binaries[@]}"; do
     if [ -f "${tmpdir}/${bin}" ]; then
-      $SUDO cp "${tmpdir}/${bin}" "${INSTALL_DIR}/${bin}"
-      $SUDO chmod 755 "${INSTALL_DIR}/${bin}"
+      install_binary_atomic "${tmpdir}/${bin}" "${INSTALL_DIR}/${bin}"
       log_info "Installed ${INSTALL_DIR}/${bin}"
     else
       log_warn "Binary ${bin} not found in archive"

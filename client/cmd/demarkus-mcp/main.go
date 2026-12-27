@@ -39,6 +39,10 @@ var version = "dev"
 const providerPatience = 3 * time.Second
 
 func main() {
+	self, err := runningBinary()
+	if err != nil {
+		log.Printf("cannot switch to newer releases: %v", err)
+	}
 	defaultHost := flag.String("host", "", "default Mark server (e.g. mark://localhost:6309)")
 	dialAddress := flag.String("dial-address", "", "network address for the default host; preserves logical URL identity")
 	token := flag.String("token", "", "auth token for capability-based authentication")
@@ -48,6 +52,7 @@ func main() {
 	profile := flag.String("profile", profileDefault(), "tool profile: lean (plugin surface) or full; default from DEMARKUS_MCP_PROFILE")
 	toolProvider := flag.String("tool-provider", os.Getenv(toolProviderEnv), "binary whose `mcp tools` and `mcp call <name>` add tools to the list; default from "+toolProviderEnv)
 	showVersion := flag.Bool("version", false, "print version and exit")
+	showHandover := flag.Bool("handover-format", false, "print the session handover format and exit")
 	flag.Parse()
 
 	if *showVersion {
@@ -61,6 +66,14 @@ func main() {
 	opts := fetch.Options{Insecure: *insecure}
 	if err := routeDefaultHost(&opts, *defaultHost, *dialAddress); err != nil {
 		log.Fatal(err)
+	}
+	if *showHandover {
+		fmt.Println(handoverFormat)
+		return
+	}
+	resumed, err := receiveHandover()
+	if err != nil {
+		log.Fatalf("resume session: %v", err)
 	}
 	if !*noCache {
 		opts.Cache = cache.New(*cacheDir)
@@ -99,7 +112,7 @@ func main() {
 		go registerListedResources(context.Background(), s, h, *defaultHost)
 	}
 
-	if err := mcpserver.ServeStdio(s); err != nil {
+	if err := serve(s, self, resumed); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -21,15 +21,13 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/config"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/progress"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/semver"
+	"github.com/latebit-io/demarkus/tools/devpins"
 )
 
-// Pins for the server and client modules, which release on their own cadence;
-// the bump workflow tracks their latest releases. fallbackToolsVersion serves
-// dev builds only: a real release derives the tools pin from its own Version.
-const (
-	ServerVersion        = "0.102.0"
-	ClientVersion        = "0.91.0"
-	fallbackToolsVersion = "0.107.0"
+// Pinned releases, set by the release build's ldflags.
+var (
+	ServerVersion = devpins.Server
+	ClientVersion = devpins.Client
 )
 
 // PluginVersion is the binary's own release, injected from main's ldflags. It
@@ -51,7 +49,7 @@ func ToolsRef() string {
 	if _, ok := semver.Parse(PluginVersion); ok {
 		return PluginVersion
 	}
-	return fallbackToolsVersion
+	return devpins.Tools
 }
 
 // detectPlatform maps GOOS/GOARCH onto the release artifact suffix, e.g.

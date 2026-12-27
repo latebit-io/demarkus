@@ -12,11 +12,29 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/provision/provisiontest"
+	"github.com/latebit-io/demarkus/tools/devpins"
 )
+
+func TestReleaseBuildSetsThePins(t *testing.T) {
+	config, err := os.ReadFile("../../../../.goreleaser.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := reflect.TypeFor[artifact]().PkgPath()
+	for flag, pin := range map[string]*string{
+		".ServerVersion={{ .Env.SERVER_VERSION }}\n": &ServerVersion,
+		".ClientVersion={{ .Env.CLIENT_VERSION }}\n": &ClientVersion,
+	} {
+		if !bytes.Contains(config, []byte("- -X "+pkg+flag)) {
+			t.Errorf("release build leaves %s%s at the dev pin %s", pkg, flag, *pin)
+		}
+	}
+}
 
 // TestDetectPlatform checks the OS_arch mapping produces a sane release suffix on
 // the host (we can't easily override runtime.GOOS/GOARCH, so just assert shape).
@@ -45,9 +63,8 @@ func TestVersionDriftFormatting(t *testing.T) {
 	old := PluginVersion
 	t.Cleanup(func() { PluginVersion = old })
 
-	// A dev build (no real ldflags version) falls back to fallbackToolsVersion.
 	PluginVersion = "dev"
-	want := "server=" + ServerVersion + ",client=" + ClientVersion + ",tools=" + fallbackToolsVersion
+	want := "server=" + ServerVersion + ",client=" + ClientVersion + ",tools=" + devpins.Tools
 	if got := DesiredVersions(); got != want {
 		t.Errorf("desiredVersions() [dev] = %q, want %q", got, want)
 	}

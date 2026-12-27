@@ -14,6 +14,15 @@ import (
 // silently leave the binary reporting "dev".
 func buildAndVersion(t *testing.T, ldVersion string, args ...string) string {
 	t.Helper()
+	out, err := exec.Command(buildBinary(t, ldVersion), args...).Output()
+	if err != nil {
+		t.Fatalf("run %v failed: %v", args, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func buildBinary(t *testing.T, ldVersion string) string {
+	t.Helper()
 	bin := filepath.Join(t.TempDir(), "demarkus-mcp")
 	buildArgs := []string{"build", "-o", bin}
 	if ldVersion != "" {
@@ -23,11 +32,7 @@ func buildAndVersion(t *testing.T, ldVersion string, args ...string) string {
 	if out, err := exec.Command("go", buildArgs...).CombinedOutput(); err != nil {
 		t.Fatalf("build failed: %v\n%s", err, out)
 	}
-	out, err := exec.Command(bin, args...).Output()
-	if err != nil {
-		t.Fatalf("run %v failed: %v", args, err)
-	}
-	return strings.TrimSpace(string(out))
+	return bin
 }
 
 func TestVersionFlag(t *testing.T) {

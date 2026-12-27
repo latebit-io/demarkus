@@ -131,4 +131,39 @@ grep -q "^new$" "$DEST" || fail "new content not in place"
 [ -x "$DEST" ] || fail "replacement is not executable"
 [ -z "$(find "$TMP/bin" -name 'demarkus-fake.new.*' 2>/dev/null)" ] || fail "staging file left behind"
 
+eval "$(awk '/^install_binaries\(\)/,/^\}$/' "$SRC")"
+mkdir "$TMP/archive"
+for binary in demarkus-server demarkus-mcp; do
+  printf 'old\n' > "$INSTALL_DIR/$binary"
+  printf 'new\n' > "$TMP/archive/$binary"
+done
+SERVER_BEFORE=$(inode_of "$INSTALL_DIR/demarkus-server")
+MCP_BEFORE=$(inode_of "$INSTALL_DIR/demarkus-mcp")
+install_binaries "$TMP/archive" demarkus-server demarkus-mcp demarkus-absent
+[ "$SERVER_BEFORE" != "$(inode_of "$INSTALL_DIR/demarkus-server")" ] || fail "demarkus-server was written in place"
+[ "$MCP_BEFORE" != "$(inode_of "$INSTALL_DIR/demarkus-mcp")" ] || fail "demarkus-mcp was written in place"
+for binary in demarkus-server demarkus-mcp; do
+  grep -q "^new$" "$INSTALL_DIR/$binary" || fail "$binary was not updated"
+  [ -x "$INSTALL_DIR/$binary" ] || fail "$binary is not executable"
+done
+[ ! -e "$INSTALL_DIR/demarkus-absent" ] || fail "a binary missing from the archive was installed"
+
+set +e
+(set -e; install_binary_atomic() { return 1; }; install_binaries "$TMP/archive" demarkus-server demarkus-mcp)
+STATUS=$?
+set -e
+[ "$STATUS" -ne 0 ] || fail "a failed install was reported as success"
+
+TARGET="$TMP/elsewhere"
+printf 'old\n' > "$TARGET"
+ln -s "$TARGET" "$TMP/bin/demarkus-linked"
+install_binary_atomic "$TMP/new-binary" "$TMP/bin/demarkus-linked" || fail "linked replace failed"
+[ -L "$TMP/bin/demarkus-linked" ] || fail "the link was replaced by a file"
+grep -q "^new$" "$TARGET" || fail "the linked binary was not updated"
+
+if (install() { command install "$@"; return 1; }; install_binary_atomic "$TMP/new-binary" "$DEST"); then
+  fail "a failed copy was reported as success"
+fi
+[ -z "$(find "$TMP/bin" -name '*.new.*')" ] || fail "a failed copy left its staging file"
+
 echo "PASS: update_stack_component"
