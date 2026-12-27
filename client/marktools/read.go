@@ -102,6 +102,9 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 	if bad != nil {
 		return *bad
 	}
+	if args.URL == "" {
+		target = target.at("/")
+	}
 	if refusal := mcpfmt.DocumentScope(args.URL, target.Path); refusal != "" {
 		return failure("%s", refusal)
 	}

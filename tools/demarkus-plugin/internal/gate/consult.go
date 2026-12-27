@@ -45,7 +45,7 @@ func ConsultFirst(in *Input) (Decision, error) {
 		return allow(), err
 	}
 	return Decision{Decision: "block", Reason: fmt.Sprintf(
-		"%s: check the knowledge system first, mark_lookup_all on this subject, then retry this call for what changed since. No knowledge tool in this session: retry now.",
+		"%s: check the knowledge system first, mark_lookup on this subject, then retry this call for what changed since. No knowledge tool in this session: retry now.",
 		source)}, nil
 }
 

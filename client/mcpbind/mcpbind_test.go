@@ -39,7 +39,9 @@ func TestRequiredArgumentsAreNamed(t *testing.T) {
 		{"fetch", func(r *mcp.CallToolRequest) error { _, err := Fetch(r); return err }, nil, "url is required"},
 		{"explore", func(r *mcp.CallToolRequest) error { _, err := Explore(r); return err }, nil, "url is required"},
 		{"list", func(r *mcp.CallToolRequest) error { _, err := List(r); return err }, nil, "url is required"},
-		{"lookup url", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"query": "q"}, "url is required"},
+		{"lookup url", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"url": 3, "query": "q"}, "url must be a string"},
+		{"lookup scope", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"url": " ", "scope": "/docs/", "query": "q"}, `unknown argument "scope": name where to look in url`},
+		{"lookup limit", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"limit": -1, "query": "q"}, "limit must be at least 1"},
 		{"lookup query", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"url": "/"}, "query is required"},
 		{"publish url", func(r *mcp.CallToolRequest) error { _, err := Publish(r); return err }, map[string]any{"body": "b"}, "url is required"},
 		{"publish body", func(r *mcp.CallToolRequest) error { _, err := Publish(r); return err }, map[string]any{"url": "/x"}, "body is required"},
@@ -126,6 +128,12 @@ func TestDefaults(t *testing.T) {
 	explore, err := Explore(call(map[string]any{"url": "/d.md"}))
 	if err != nil || explore.Relations != nil {
 		t.Errorf("Explore = %+v, %v; want no relations page unless asked", explore, err)
+	}
+	for _, url := range []any{nil, "", "  "} {
+		lookup, err := Lookup(call(map[string]any{"url": url, "query": "q"}))
+		if err != nil || lookup.URL != "" {
+			t.Errorf("Lookup(url %q) = %+v, %v; want no url for the surface to default", url, lookup, err)
+		}
 	}
 	lookup, err := Lookup(call(map[string]any{"url": "/", "query": "q", "limit": float64(4), "match": "body", "budget": float64(1)}))
 	if err != nil || lookup.Limit != 4 || lookup.Match != "body" || lookup.Budget <= 0 {

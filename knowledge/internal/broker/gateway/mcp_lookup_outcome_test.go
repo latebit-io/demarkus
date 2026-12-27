@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"strings"
 	"testing"
 
@@ -28,10 +26,7 @@ func TestLookupOutcomesLogWholeWorldSubjectsOnly(t *testing.T) {
 		return fetchtest.Lookup(r.Query, r.Scope, echo, rows...), nil
 	}}
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
-	var logs bytes.Buffer
-	deps := *g.deps
-	deps.Log = slog.New(slog.NewJSONHandler(&logs, nil))
-	g.deps = &deps
+	logs := captureLogs(g)
 
 	ctx := withAliceClaims(context.Background())
 	for _, args := range []map[string]any{
@@ -47,8 +42,8 @@ func TestLookupOutcomesLogWholeWorldSubjectsOnly(t *testing.T) {
 			t.Fatalf("mark_lookup %v: err %v res %+v", args, err, res)
 		}
 	}
-	if res, err := g.handleMarkLookupAll(ctx, callToolReq("mark_lookup_all", map[string]any{"query": "kafka retention"})); err != nil || res.IsError {
-		t.Fatalf("mark_lookup_all: err %v res %+v", err, res)
+	if res, err := g.handleMarkLookup(ctx, callToolReq("mark_lookup", map[string]any{"query": "kafka retention"})); err != nil || res.IsError {
+		t.Fatalf("mark_lookup across worlds: err %v res %+v", err, res)
 	}
 
 	got := logs.String()
@@ -56,7 +51,7 @@ func TestLookupOutcomesLogWholeWorldSubjectsOnly(t *testing.T) {
 		`"msg":"lookup outcome","tool":"mark_lookup","world":"team-a","found":false,"partial":false`,
 		`"msg":"lookup outcome","tool":"mark_lookup","world":"team-a","found":false,"partial":true`,
 		`"msg":"lookup outcome","tool":"mark_lookup","world":"team-a","found":true`,
-		`"msg":"lookup outcome","tool":"mark_lookup_all","worlds":1,"found":false`,
+		`"msg":"lookup outcome","tool":"mark_lookup","worlds":1,"found":false`,
 	} {
 		if strings.Count(got, want) != 1 {
 			t.Errorf("want one %s in:\n%s", want, got)

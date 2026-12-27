@@ -42,7 +42,7 @@ func TestGatewayOrientPrompt(t *testing.T) {
 
 func TestGatewayRecallPromptLooksUpAllWorlds(t *testing.T) {
 	text := mcpfmttest.PromptText(t, recallPrompt, map[string]string{"subject": "escrow rules"})
-	for _, want := range []string{"mark_lookup_all", `"escrow rules"`, `mark://<world>/<path>`, "status: partial response is not that error case", "disclose failed worlds", "never invent organizational memory", "top-level error envelope", "aggregate, transport, authorization, or dispatch failure", "stop without claiming the catalog is empty"} {
+	for _, want := range []string{"mark_lookup", "no url", `"escrow rules"`, `mark://<world>/<path>`, "status: partial response is not that error case", "disclose failed worlds", "never invent organizational memory", "top-level error envelope", "aggregate, transport, authorization, or dispatch failure", "stop without claiming the catalog is empty"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("recall prompt missing %q in:\n%s", want, text)
 		}
@@ -63,7 +63,7 @@ func TestGatewayRecallPromptLooksUpAllWorlds(t *testing.T) {
 func TestGatewayWhatsNewPrompt(t *testing.T) {
 	t.Run("universe-wide default", func(t *testing.T) {
 		text := mcpfmttest.PromptText(t, whatsNewPrompt, nil)
-		for _, want := range []string{"7 days before today", "mark_lookup_all", `query "*"`, "modified-after=", "status: partial response is not that error case", "disclose failed worlds", "modified timestamp", "not exhaustive", "partial lookup with no matches is inconclusive", "top-level error envelope", "aggregate, transport, authorization, or dispatch failure", "stop without claiming nothing changed", `mark://<world>/<path>#<anchor>`} {
+		for _, want := range []string{"7 days before today", "mark_lookup with no url", `query "*"`, "modified-after=", "status: partial response is not that error case", "disclose failed worlds", "modified timestamp", "not exhaustive", "partial lookup with no matches is inconclusive", "top-level error envelope", "aggregate, transport, authorization, or dispatch failure", "stop without claiming nothing changed", `mark://<world>/<path>#<anchor>`} {
 			if !strings.Contains(text, want) {
 				t.Errorf("whats-new prompt missing %q in:\n%s", want, text)
 			}
@@ -84,7 +84,7 @@ func TestGatewayWhatsNewPrompt(t *testing.T) {
 				t.Errorf("scoped whats-new missing %q in:\n%s", want, text)
 			}
 		}
-		if strings.Contains(text, "mark_lookup_all") {
+		if strings.Contains(text, "no url") {
 			t.Error("world-scoped whats-new should use targeted lookup")
 		}
 		if !strings.Contains(text, "successful empty targeted lookup") {

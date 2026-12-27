@@ -320,7 +320,7 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet). budget>0 appends sections. A world without body match answers from the catalog and says so.",
+    "description": "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet); budget>0 appends sections. A world without body match answers from the catalog and says so.",
     "inputSchema": {
       "properties": {
         "budget": {
@@ -344,7 +344,7 @@
           "type": "string"
         },
         "url": {
-          "description": "mark://{worldName}/ or a directory; docs: mark_fetch",
+          "description": "mark://{worldName}/ (default) or a directory; docs: mark_fetch",
           "type": "string"
         },
         "verbose": {
@@ -353,7 +353,6 @@
         }
       },
       "required": [
-        "url",
         "query"
       ],
       "type": "object"

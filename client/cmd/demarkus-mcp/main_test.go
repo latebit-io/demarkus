@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -261,6 +262,32 @@ func TestHandlerMarkLookup(t *testing.T) {
 	}
 	if gotOpts.Filter != "project=broker" || gotOpts.Limit != 5 {
 		t.Errorf("opts = %+v, want {Filter:project=broker Limit:5}", gotOpts)
+	}
+}
+
+func TestHandlerMarkLookupDefaultsToTheWholeHost(t *testing.T) {
+	var scopes []string
+	sc := &stubClient{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+		scopes = append(scopes, r.Host+r.Scope)
+		return fetchtest.Golden(t, "lookup"), nil
+	}}
+	call := newCallToolRequest(map[string]any{"query": "auth"})
+
+	hosted := &handler{client: sc, defaultHost: "mark://example.com"}
+	if res, err := hosted.markLookup(t.Context(), call); err != nil || res.IsError {
+		t.Fatalf("with -host: err %v res %+v", err, res)
+	}
+	if want := []string{"example.com:6309/"}; !slices.Equal(scopes, want) {
+		t.Errorf("searched %v, want %v", scopes, want)
+	}
+
+	res, err := (&handler{client: sc}).markLookup(t.Context(), call)
+	if err != nil {
+		t.Fatalf("without -host: %v", err)
+	}
+	assertIsToolError(t, res, "no server specified")
+	if len(scopes) != 1 {
+		t.Errorf("searched %v without a host", scopes)
 	}
 }
 

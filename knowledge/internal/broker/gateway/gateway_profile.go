@@ -33,7 +33,8 @@ type Profile struct {
 	// baseline rules.
 	StyleGuide string
 	// Tools is the tool surface this profile registers.
-	Tools []mcp.Tool
+	Tools   []mcp.Tool
+	Retired []string
 	// PromotePhases are the mark_promote phases this profile serves: the
 	// knowledge side checks and publishes, the memory side stages and stamps.
 	PromotePhases []string
@@ -48,13 +49,12 @@ func KnowledgeProfile() *Profile {
 		Instructions:  knowledgeInstructions,
 		StyleGuide:    gate.KnowledgeGuide,
 		Tools:         mcpTools(),
+		Retired:       []string{retiredLookupAll},
 		PromotePhases: promote.KnowledgePhases,
 	}
 }
 
-// MemoryProfile is the demarkus-memory-broker surface: mark_* minus
-// multi-world lookup (mark_lookup_all) and minus whole-store graph exports,
-// which would leak cross-tenant edges.
+// MemoryProfile is the memory broker surface: one world per caller.
 func MemoryProfile() *Profile {
 	return &Profile{
 		Name:         core.ProfileMemory,
@@ -67,7 +67,7 @@ func MemoryProfile() *Profile {
 			markExploreTool(),
 			markListTool(),
 			markVersionsTool(),
-			markLookupTool(false),
+			markLookupSelfTool(),
 			markPublishTool(),
 			markAppendTool(),
 			markArchiveTool(),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -250,6 +251,7 @@ func New(deps *Deps, version string, dispatcher dispatch.WorldDispatcher, profil
 		fetchSeen:      fetchSeen,
 	}
 	g.forgetDrops = deps.Worlds.OnDrop(g.dropWorld)
+	hooks.AddAfterListTools(g.hideRetired)
 	if !profile.TenantScoped {
 		g.present = presence.New(deps.PresenceWindow, deps.Clock)
 		hooks.AddBeforeAny(g.markPresent)
@@ -329,6 +331,15 @@ func (g *Gateway) registerTools() {
 		}
 		g.mcpServer.AddTool(tools[i], h)
 	}
+	for _, name := range g.profile.Retired {
+		g.mcpServer.AddTool(mcp.NewTool(name), handlers[name])
+	}
+}
+
+func (g *Gateway) hideRetired(_ context.Context, _ any, _ *mcp.ListToolsRequest, listed *mcp.ListToolsResult) {
+	listed.Tools = slices.DeleteFunc(listed.Tools, func(tool mcp.Tool) bool {
+		return slices.Contains(g.profile.Retired, tool.Name)
+	})
 }
 
 // toolHandlers maps tools to implementations; registerTools wires only
@@ -339,7 +350,7 @@ func (g *Gateway) toolHandlers() map[string]mcpserver.ToolHandlerFunc {
 		"mark_explore":      g.handleMarkExplore,
 		"mark_list":         g.handleMarkList,
 		"mark_lookup":       g.handleMarkLookup,
-		"mark_lookup_all":   g.handleMarkLookupAll,
+		retiredLookupAll:    g.handleMarkLookupAll,
 		"mark_versions":     g.handleMarkVersions,
 		"mark_publish":      g.handleMarkPublish,
 		"mark_append":       g.handleMarkAppend,

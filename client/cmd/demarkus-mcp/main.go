@@ -319,15 +319,19 @@ func scopeDesc(host string) string {
 
 func lookupScopeDesc(host string) string {
 	if host != "" {
-		return mcpfmt.LookupScopeDesc("/")
+		return mcpfmt.LookupScopeDesc("/ (default)")
 	}
 	return mcpfmt.LookupScopeDesc("mark://host/")
 }
 
 func markLookupTool(host string) mcp.Tool {
+	url := []mcp.PropertyOption{mcp.Description(lookupScopeDesc(host))}
+	if host == "" {
+		url = append(url, mcp.Required())
+	}
 	options := append([]mcp.ToolOption{
 		mcp.WithDescription(mcpfmt.LookupDescription),
-		mcp.WithString("url", mcp.Required(), mcp.Description(lookupScopeDesc(host))),
+		mcp.WithString("url", url...),
 	}, mcpfmt.LookupParams()...)
 	return mcpfmt.NewTool("mark_lookup", options...)
 }
