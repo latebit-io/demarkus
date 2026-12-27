@@ -131,11 +131,8 @@ set_pin() {
   }
 }
 
-bash "${BASH_SOURCE[0]%/*}/latest-release.sh" server client tools >"$stage/releases"
-latest() { sed -n "s/^$1=//p" "$stage/releases"; }
-new_server=$(latest server)
-new_client=$(latest client)
-new_tools=$(latest tools)
+new_tools=$(bash "${BASH_SOURCE[0]%/*}/latest-release.sh" tools)
+new_tools=${new_tools#tools=}
 
 bootstrap_pins=()
 for b in plugins/*/scripts/bootstrap.sh; do
@@ -144,8 +141,6 @@ for b in plugins/*/scripts/bootstrap.sh; do
 done
 cur_tools=$(printf '%s\n' "${bootstrap_pins[@]}" | sort -V | head -1)
 
-emit server "$new_server"
-emit client "$new_client"
 emit tools "$new_tools"
 
 if [[ "$new_tools" == "$cur_tools" ]]; then
@@ -153,6 +148,21 @@ if [[ "$new_tools" == "$cur_tools" ]]; then
   echo "pins already current (tools=$cur_tools)"
   exit 0
 fi
+
+notes=$(gh release view "tools/v$new_tools" --repo "${GH_REPO:-latebit-io/demarkus}" --json body --jq .body)
+installs() {
+  local version
+  version=$(sed -nE "s/^- demarkus-$1 ([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$/\1/p" <<<"$notes")
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "error: tools/v$new_tools does not name the $1 it installs" >&2
+    exit 1
+  }
+  printf '%s\n' "$version"
+}
+new_server=$(installs server)
+new_client=$(installs client)
+emit server "$new_server"
+emit client "$new_client"
 
 set_pin "$devpins" Server "$new_server"
 set_pin "$devpins" Client "$new_client"

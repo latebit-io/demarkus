@@ -161,6 +161,12 @@ install_binary_atomic "$TMP/new-binary" "$TMP/bin/demarkus-linked" || fail "link
 [ -L "$TMP/bin/demarkus-linked" ] || fail "the link was replaced by a file"
 grep -q "^new$" "$TARGET" || fail "the linked binary was not updated"
 
+ln -s "$TMP/missing/demarkus" "$TMP/bin/demarkus-dangling"
+if install_binary_atomic "$TMP/new-binary" "$TMP/bin/demarkus-dangling" 2>/dev/null; then
+  fail "a link that cannot be resolved was reported as installed"
+fi
+[ -L "$TMP/bin/demarkus-dangling" ] || fail "the dangling link was replaced by a file"
+
 if (install() { command install "$@"; return 1; }; install_binary_atomic "$TMP/new-binary" "$DEST"); then
   fail "a failed copy was reported as success"
 fi

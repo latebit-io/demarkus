@@ -83,3 +83,9 @@ checksum:
 
 changelog:
   use: github-native
+
+release:
+  footer: |
+    Installs:
+    - demarkus-server {{ .Env.SERVER_VERSION }}
+    - demarkus-client {{ .Env.CLIENT_VERSION }}

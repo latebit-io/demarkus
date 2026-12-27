@@ -39,7 +39,7 @@ const (
 
 type moves struct{ taken []handover }
 
-func (m *moves) record(h handover, _ string) error {
+func (m *moves) record(h handover, _ binary) error {
 	m.taken = append(m.taken, h)
 	return errors.New("recorded")
 }
@@ -142,6 +142,26 @@ func TestSessionWaitsForOutput(t *testing.T) {
 	s.outMu.Unlock()
 	if len(m.taken) != 0 {
 		t.Fatal("moved during a write")
+	}
+}
+
+type onWrite func()
+
+func (f onWrite) Write(p []byte) (int, error) {
+	f()
+	return len(p), nil
+}
+
+func TestSessionTracksAnIDReusedOnItsResponse(t *testing.T) {
+	ping := fmt.Sprintf(pingLine, 1)
+	s, m, _ := testSession(t, ping+ping+fmt.Sprintf(pingLine, 2), handover{})
+	s.out = onWrite(func() { readLine(t, s) })
+	readLine(t, s)
+	answer(t, s, 1)
+	install(t, s.self.path, "new")
+	readLine(t, s)
+	if len(m.taken) != 0 {
+		t.Fatal("moved during a running call")
 	}
 }
 
@@ -538,13 +558,20 @@ func TestHandoverRefusesAnUnsupportedBinary(t *testing.T) {
 		"older release": "#!/bin/sh\necho 'flag provided but not defined' >&2\nexit 2\n",
 		"other format":  "#!/bin/sh\necho 999\n",
 		"dropped flag":  "#!/bin/sh\n[ $# = 1 ] && echo 1 || exit 2\n",
+		"swapped file":  "#!/bin/sh\nmv \"$0.next\" \"$0\"\necho 1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "demarkus-mcp")
-			if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // executable stub
+			for file, content := range map[string]string{path: script, path + ".next": "#!/bin/sh\nexit 3\n"} {
+				if err := os.WriteFile(file, []byte(content), 0o700); err != nil { //nolint:gosec // executable stub
+					t.Fatal(err)
+				}
+			}
+			file, err := os.Stat(path)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := (handover{}).exec(t.Context(), path); err == nil {
+			if err := (handover{}).exec(t.Context(), binary{path: path, file: file}); err == nil {
 				t.Fatal("handed over to a binary that cannot resume")
 			}
 		})

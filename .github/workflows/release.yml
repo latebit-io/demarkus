@@ -239,7 +239,6 @@ jobs:
           tag_prefix: "tools/v"
           major_pattern: "BREAKING CHANGE:"
           minor_pattern: '/^feat(\(.+\))?:/' # regex (slash-wrapped): also matches scoped feat(x):
-          # Enumerated: benchmarks and devpins must not cut a release.
           change_path: "tools/demarkus-token/ tools/demarkus-publish/ tools/demarkus-plugin/ tools/plugin-prompts/ tools/tools.go tools/go.mod tools/go.sum protocol/ client/ server/ deploy/helm/demarkus-server/ deploy/helm/demarkus-server-common/"
           bump_each_commit: false
           search_commit_body: true
@@ -751,7 +750,6 @@ jobs:
             });
             console.log(`Created tag: ${tag}`);
 
-  # GITHUB_TOKEN releases trigger no workflows, so dispatch the bump.
   dispatch-pin-bump:
     needs: release-tools
     if: ${{ !cancelled() && needs.release-tools.result == 'success' }}

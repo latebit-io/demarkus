@@ -77,10 +77,10 @@ func (h handover) store() (fd int, err error) {
 	return syscall.Dup(int(f.Fd()))
 }
 
-func (h handover) exec(ctx context.Context, exe string) error {
+func (h handover) exec(ctx context.Context, next binary) error {
 	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	probe := exec.CommandContext(probeCtx, exe, append([]string{"-handover-format"}, os.Args[1:]...)...) //nolint:gosec // this process's own installed path
+	probe := exec.CommandContext(probeCtx, next.path, append([]string{"-handover-format"}, os.Args[1:]...)...) //nolint:gosec // this process's own installed path
 	probe.WaitDelay = time.Second
 	out, err := probe.Output()
 	if err != nil {
@@ -93,10 +93,10 @@ func (h handover) exec(ctx context.Context, exe string) error {
 	if err != nil {
 		return fmt.Errorf("store session: %w", err)
 	}
-	if err := ctx.Err(); err != nil {
+	if err := errors.Join(ctx.Err(), next.unchanged()); err != nil {
 		return errors.Join(err, syscall.Close(fd))
 	}
-	err = syscall.Exec(exe, os.Args, append(os.Environ(), handoverEnv+"="+strconv.Itoa(fd))) //nolint:gosec // this process's own installed path
+	err = syscall.Exec(next.path, os.Args, append(os.Environ(), handoverEnv+"="+strconv.Itoa(fd))) //nolint:gosec // this process's own installed path
 	return errors.Join(fmt.Errorf("exec: %w", err), syscall.Close(fd))
 }
 
@@ -185,6 +185,14 @@ func runningBinary() (binary, error) {
 	return binary{path: path, file: file}, err
 }
 
+func (b binary) unchanged() error {
+	file, err := os.Stat(b.path)
+	if err == nil && !os.SameFile(file, b.file) {
+		err = errors.New("installed binary changed after the probe")
+	}
+	return err
+}
+
 type openRequest struct {
 	listen    []byte
 	listening bool
@@ -197,7 +205,7 @@ type replay struct {
 
 type session struct {
 	self binary
-	move func(h handover, exe string) error
+	move func(h handover, next binary) error
 
 	replays []replay
 	pending *bytes.Reader
@@ -354,7 +362,7 @@ func (s *session) handOver(line []byte) {
 	s.self.file = installed
 	unread, err := s.in.Peek(s.in.Buffered())
 	if err == nil {
-		err = s.move(handover{Initialize: s.initialize, Listens: listens, Pending: slices.Concat(s.initialized, line, unread)}, s.self.path)
+		err = s.move(handover{Initialize: s.initialize, Listens: listens, Pending: slices.Concat(s.initialized, line, unread)}, s.self)
 	}
 	if err != nil {
 		log.Printf("staying on version %s, reconnect to use the installed binary: %v", version, err)
@@ -377,13 +385,13 @@ func (s *session) Write(p []byte) (int, error) {
 	case replayed && s.awaited.Method == "initialize":
 		line = []byte(toolsChanged)
 	}
+	if !m.settles.IsNil() {
+		s.settle(m.settles, m.listening)
+	}
 	if len(line) > 0 {
 		if _, err := s.out.Write(line); err != nil {
 			return 0, err
 		}
-	}
-	if !m.settles.IsNil() {
-		s.settle(m.settles, m.listening)
 	}
 	if replayed {
 		s.awaited = envelope{}
@@ -411,6 +419,6 @@ func serve(server *mcpserver.MCPServer, self binary, h handover) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	s.move = func(h handover, exe string) error { return h.exec(ctx, exe) }
+	s.move = func(h handover, next binary) error { return h.exec(ctx, next) }
 	return mcpserver.NewStdioServer(server).Listen(ctx, s, s)
 }

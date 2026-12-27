@@ -398,7 +398,10 @@ download_and_verify_asset() {
 install_binary_atomic() {
   local src="$1" dest="$2"
   if [ -L "$dest" ]; then
-    dest=$(readlink -f "$dest" 2>/dev/null) || dest="$2"
+    dest=$(readlink -f "$dest") || {
+      log_error "Cannot resolve the link $2"
+      return 1
+    }
   fi
   local stage="${dest}.new.$$"
 

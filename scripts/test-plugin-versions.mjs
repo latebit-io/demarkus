@@ -12,6 +12,8 @@ const listings = [".claude-plugin/marketplace.json", ".cursor-plugin/marketplace
 const manifests = globSync(["plugins/*/plugin.json", "plugins/*/.*-plugin/plugin.json", "plugins/*/package.json"], { cwd: repo });
 const pins = globSync("plugins/*/scripts/bootstrap.sh", { cwd: repo });
 const locks = globSync("plugins/*/package-lock.json", { cwd: repo });
+const footer = readFileSync(join(repo, "tools/.goreleaser.yml"), "utf8").match(/\nrelease:\n {2}footer: \|\n((?: {4}.*\n)+)/)[1].replace(/^ {4}/gm, "");
+const releaseNotes = (server, client) => "* fix: x\n\n" + footer.replace("{{ .Env.SERVER_VERSION }}", server).replace("{{ .Env.CLIENT_VERSION }}", client);
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "plugin release "));
@@ -21,13 +23,13 @@ function fixture(t) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     copyFileSync(join(repo, file), join(cwd, file));
   }
-  writeFileSync(join(cwd, "gh"), '#!/bin/sh\nset -eu\nprintf "%s\\n" "$RELEASES"\n', { mode: 0o755 });
+  writeFileSync(join(cwd, "gh"), '#!/bin/sh\nset -eu\nif [ "$1" = release ]; then printf "%s\\n" "$NOTES"; else printf "%s\\n" "$RELEASES"; fi\n', { mode: 0o755 });
   const read = (file) => readFileSync(join(cwd, file), "utf8");
   const json = (file) => JSON.parse(read(file));
   const snapshot = () => files.map(read);
-  const run = (args, releases, output) => execFileSync("bash", [script, ...args], {
+  const run = (args, releases, output, notes = releaseNotes("899.0.0", "900.0.0")) => execFileSync("bash", [script, ...args], {
     cwd, encoding: "utf8", stdio: "pipe",
-    env: { PATH: cwd + ":" + process.env.PATH, RELEASES: releases, GITHUB_OUTPUT: output },
+    env: { PATH: cwd + ":" + process.env.PATH, RELEASES: releases, NOTES: notes, GITHUB_OUTPUT: output },
   });
   return { cwd, read, json, run, snapshot };
 }
@@ -115,7 +117,7 @@ test("a failed final release output leaves the same update available", (t) => {
 
 test("a tools release advances both plugin families once with the versions it installs", (t) => {
   const { read, json, run, snapshot } = fixture(t);
-  const releases = "server/v899.0.0\nclient/v900.0.0\ntools/v900.0.0\ntools/v899.0.1\nother-tools/v999.0.0";
+  const releases = "server/v901.0.0\nclient/v901.0.0\ntools/v900.0.0\ntools/v899.0.1\nother-tools/v999.0.0";
   assert.match(run([], releases), /changed=true/);
   checkVersions(json, () => true);
   assert.match(read(devpins), /Server\s*=\s*"899\.0\.0"/);
@@ -135,11 +137,23 @@ test("a server or client release waits for the tools release that installs it", 
   assert.deepEqual(snapshot(), before);
 });
 
-test("a missing component release stops the bump", (t) => {
+test("a missing or unlabelled tools release stops the bump", (t) => {
   const { run, snapshot } = fixture(t);
   const before = snapshot();
-  assert.throws(() => run([], "server/v899.0.0\ntools/v900.0.0"), /no client release/);
+  assert.throws(() => run([], "server/v899.0.0\nclient/v900.0.0"), /no tools release/);
+  assert.throws(() => run([], "tools/v900.0.0", undefined, "* fix: x"), /tools\/v900\.0\.0 does not name the server/);
+  assert.throws(() => run([], "tools/v900.0.0", undefined, releaseNotes("899.0.0", "")), /does not name the client/);
   assert.deepEqual(snapshot(), before);
+});
+
+test("the release lookup reads every page and skips drafts", (t) => {
+  const { cwd } = fixture(t);
+  writeFileSync(join(cwd, "gh"), '#!/bin/sh\necho "$@" >&2\necho server/v1.2.10\necho server/v1.2.9\necho server/v2.0.0-rc1\n', { mode: 0o755 });
+  const { stdout, stderr } = spawnSync("bash", [join(repo, ".github/scripts/latest-release.sh"), "server"], {
+    cwd, encoding: "utf8", env: { PATH: cwd + ":" + process.env.PATH },
+  });
+  assert.equal(stdout, "server=1.2.10\n");
+  assert.match(stderr, /^api --paginate repos\/latebit-io\/demarkus\/releases\?per_page=100 .*select\(\.draft \| not\)/);
 });
 
 const release = readFileSync(join(repo, ".github/workflows/release.yml"), "utf8");
