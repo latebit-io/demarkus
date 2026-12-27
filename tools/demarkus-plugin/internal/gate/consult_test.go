@@ -56,7 +56,7 @@ func TestConsultFirstRefusesBeforeARead(t *testing.T) {
 	if d.Decision != "block" {
 		t.Fatalf("first call with no read = %q, want block", d.Decision)
 	}
-	for _, want := range []string{"Incident tracker", "knowledge system first", "mark_lookup_all"} {
+	for _, want := range []string{"Incident tracker", "knowledge system first", "mark_lookup on this subject"} {
 		if !strings.Contains(d.Reason, want) {
 			t.Errorf("reason %q lacks %q", d.Reason, want)
 		}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -125,7 +126,7 @@ func List(req *mcp.CallToolRequest) (marktools.ListArgs, error) {
 
 // Lookup binds mark_lookup.
 func Lookup(req *mcp.CallToolRequest) (marktools.LookupArgs, error) {
-	url, err := Required(req, "url")
+	url, err := lookupURL(req)
 	if err != nil {
 		return marktools.LookupArgs{}, err
 	}
@@ -133,15 +134,38 @@ func Lookup(req *mcp.CallToolRequest) (marktools.LookupArgs, error) {
 	if err != nil {
 		return marktools.LookupArgs{}, err
 	}
+	limit := req.GetInt("limit", 0)
+	if limit < 0 {
+		return marktools.LookupArgs{}, errors.New("limit must be at least 1")
+	}
 	return marktools.LookupArgs{
 		URL:    url,
 		Query:  query,
 		Filter: req.GetString("filter", ""),
-		Limit:  req.GetInt("limit", 0),
+		Limit:  limit,
 		Match:  req.GetString("match", ""),
 		Budget: mcpfmt.Budget(req),
 		Render: mcpfmt.Lookup.Options(req),
 	}, nil
+}
+
+var lookupParams = mcp.NewTool("mark_lookup", mcpfmt.LookupParams()...).InputSchema.Properties
+
+func lookupURL(req *mcp.CallToolRequest) (string, error) {
+	args := req.GetArguments()
+	raw, ok := args["url"].(string)
+	if !ok && args["url"] != nil {
+		return "", errors.New("url must be a string")
+	}
+	if url := strings.TrimSpace(raw); url != "" {
+		return url, nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(args)) {
+		if _, known := lookupParams[name]; !known && name != "url" {
+			return "", fmt.Errorf("unknown argument %q: name where to look in url", name)
+		}
+	}
+	return "", nil
 }
 
 // Publish binds mark_publish. A missing or mistyped expected_version stays

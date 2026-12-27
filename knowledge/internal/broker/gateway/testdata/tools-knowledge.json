@@ -335,7 +335,7 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet). budget>0 appends sections. A world without body match answers from the catalog and says so; system-wide: mark_lookup_all.",
+    "description": "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet). budget>0 appends sections. Across worlds: mark:// rows, one global limit, failed worlds listed. A world without body match answers from the catalog and says so.",
     "inputSchema": {
       "properties": {
         "budget": {
@@ -359,7 +359,7 @@
           "type": "string"
         },
         "url": {
-          "description": "mark://{worldName}/ or a directory; docs: mark_fetch",
+          "description": "mark://{worldName}/ or a directory; /docs/ for that directory in every world; omit for all readable worlds; docs: mark_fetch",
           "type": "string"
         },
         "verbose": {
@@ -368,58 +368,11 @@
         }
       },
       "required": [
-        "url",
         "query"
       ],
       "type": "object"
     },
     "name": "mark_lookup"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": "Catalog lookup by subject across all readable worlds. One globally limited table of mark://{worldName}/{path} rows; partial world failures reported with matches. match=body also matches section text; budget>0 appends sections.",
-    "inputSchema": {
-      "properties": {
-        "budget": {
-          "description": "result tokens for the whole result: matched sections follow the table in rank order, then related documents of the strongest match, under '>>> path/vN#anchor' lines, whole sections, until spent (default 0: table only)",
-          "type": "number"
-        },
-        "filter": {
-          "description": "comma-separated key=value: tag=, modified-after=, modified-before=, based-on=",
-          "type": "string"
-        },
-        "limit": {
-          "description": "global max results (default 10, cap 1000)",
-          "type": "number"
-        },
-        "match": {
-          "description": "catalog (default) or body; worlds without body match are listed",
-          "type": "string"
-        },
-        "query": {
-          "description": "subject matched against tags and titles (min 2 chars); '*' for all",
-          "type": "string"
-        },
-        "scope": {
-          "description": "path applied to every world, e.g. / or /docs/ (default /)",
-          "type": "string"
-        },
-        "verbose": {
-          "description": "full tag lists per row (default false)",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "query"
-      ],
-      "type": "object"
-    },
-    "name": "mark_lookup_all"
   },
   {
     "annotations": {

@@ -32,8 +32,8 @@ func TestMCPURLFormStatedOnceInInstructions(t *testing.T) {
 // Wire bytes of tools/list per profile with five percent headroom; o200k is
 // about 4.1 bytes per token (2026-10-12). Raise only with a measured offset.
 const (
-	knowledgeFullSchemaBudgetBytes = 14734
-	knowledgeLeanSchemaBudgetBytes = 13514
+	knowledgeFullSchemaBudgetBytes = 13491
+	knowledgeLeanSchemaBudgetBytes = 12751
 	memoryFullSchemaBudgetBytes    = 12410
 	memoryLeanSchemaBudgetBytes    = 11980
 )

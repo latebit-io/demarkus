@@ -42,22 +42,23 @@ func parseToolURL(raw string) (worldName, path string, err error) {
 	if u.User != nil {
 		return "", "", fmt.Errorf("invalid URL %q: world host must not carry userinfo", raw)
 	}
-	// Query strings and fragments are not part of the demarkus
-	// protocol's address shape. Forwarding only u.Path would
-	// silently strip them — the agent would see a success
-	// response for a different target than it requested. Reject
-	// so a typo'd `mark://team-a/foo.md?rev=1` surfaces the
-	// shape error instead of pretending to succeed.
-	if u.RawQuery != "" {
-		return "", "", fmt.Errorf("invalid URL %q: query parameters are not supported", raw)
-	}
-	if u.Fragment != "" {
-		return "", "", fmt.Errorf("invalid URL %q: fragments are not supported", raw)
+	if err := pathOnly(u, raw); err != nil {
+		return "", "", err
 	}
 	if path == "" {
 		path = "/"
 	}
 	return worldName, path, nil
+}
+
+func pathOnly(u *url.URL, raw string) error {
+	if u.RawQuery != "" {
+		return fmt.Errorf("invalid URL %q: query parameters are not supported", raw)
+	}
+	if u.Fragment != "" {
+		return fmt.Errorf("invalid URL %q: fragments are not supported", raw)
+	}
+	return nil
 }
 
 // writeContext is ctx carrying the grant the caller's identity earns on the
@@ -99,5 +100,36 @@ func (g *Gateway) handleMarkLookup(ctx context.Context, req mcp.CallToolRequest)
 	if err != nil {
 		return mcpbind.Refused(err), nil
 	}
+	scope, worldless, err := worldlessScope(args.URL)
+	if err != nil {
+		return mcpbind.Refused(err), nil
+	}
+	if worldless && !g.profile.TenantScoped {
+		return g.lookupWorlds(ctx, scope, &args)
+	}
+	if worldless {
+		own, err := g.tenantWorld(ctx)
+		if err != nil {
+			return mcpbind.Refused(err), nil
+		}
+		args.URL = qualifiedLookupURL(own.Name, scope)
+	}
 	return g.run(func(t *marktools.Tools) marktools.Result { return t.Lookup(ctx, args) })
+}
+
+func worldlessScope(raw string) (scope string, worldless bool, err error) {
+	if raw == "" {
+		return "/", true, nil
+	}
+	if !strings.HasPrefix(raw, "/") {
+		return "", false, nil
+	}
+	if strings.HasPrefix(raw, "//") {
+		return "", false, fmt.Errorf("invalid URL %q: name a world as mark://{worldName}/{path}", raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", false, fmt.Errorf("invalid URL: %w", err)
+	}
+	return u.Path, true, pathOnly(u, raw)
 }

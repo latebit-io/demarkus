@@ -197,7 +197,7 @@ of those:
 | Addition | Kind | Description |
 |----------|------|-------------|
 | `mark_worlds` | MCP tool | List the system's worlds: name, URL, address, and whether you can write to each. Broker-only, since the local MCP's universe is its one world |
-| `mark_lookup_all` | MCP tool | Universe-wide catalog lookup: one query fanned out to every readable world, merged into a single globally limited table with `partial` status on per-world failures. Broker-only |
+| Lookup across worlds | MCP tool mode | `mark_lookup` with no world in `url`: one query fanned out to every readable world, merged into a single globally limited table with `partial` status on per-world failures. Broker-only |
 | `/knowledge-join` | command | Validate an org broker URL and register it as a user-scope MCP server; the server enforces its write policy on every write. Claude Code itself runs the OAuth flow on the first tool call; the command handles no tokens |
 | `/knowledge` | command | List joined systems and show each `root` hub index |
 | `/knowledge-doctor` | command | Read-only hygiene audit: orphans, broken links, untagged and policy-noncompliant docs, ADR gaps, duplicates |

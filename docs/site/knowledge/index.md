@@ -45,7 +45,7 @@ Try it against the live system: `/knowledge-join https://knowledge.demarkus.io`
 
 ## Work
 
-- **Consult.** `mark_lookup_all` searches every world you can read in one call. Partial failures stay visible.
+- **Consult.** `mark_lookup` without a `url` searches every world you can read in one call. Partial failures stay visible.
 - **Navigate.** `/knowledge` lists joined systems and their hubs.
 - **Promote.** `/promote <path>` distills a memory note, strips personal framing and secrets, checks for duplicates, tags it to your taxonomy, picks a writable world, and shows a dry run. You approve before it lands; each world sets how much an agent may do alone.
 - **Refresh.** `/soul-refresh` pulls the shared copy back down. The knowledge base stays authoritative.

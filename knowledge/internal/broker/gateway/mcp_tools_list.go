@@ -11,17 +11,13 @@ import (
 // host mode; the URL form is stated once in the server instructions.
 const mcpURLDesc = "mark:// URL, e.g. mark://team-a/index.md"
 
-// mcpTools is the direct-MCP parity tools plus the broker-only system tools:
-// mark_worlds, mark_lookup_all and mark_presence. mark_graph_publish is left
-// to demarkus-mcp: federation derives a world's graph.
 func mcpTools() []mcp.Tool {
 	return []mcp.Tool{
 		markFetchTool(),
 		markExploreTool(),
 		markListTool(),
 		markVersionsTool(),
-		markLookupTool(true),
-		markLookupAllTool(),
+		markLookupTool(),
 		markPublishTool(),
 		markAppendTool(),
 		markArchiveTool(),
@@ -45,32 +41,21 @@ func markListTool() mcp.Tool { return mcpfmt.ListTool(mcpURLDesc, "") }
 
 func markVersionsTool() mcp.Tool { return mcpfmt.VersionsTool(mcpURLDesc, "") }
 
-// markLookupTool points at mark_lookup_all only where the surface serves it.
-func markLookupTool(lookupAll bool) mcp.Tool {
-	desc := mcpfmt.LookupDescription + " A world without body match answers from the catalog and says so"
-	if lookupAll {
-		desc += "; system-wide: mark_lookup_all"
-	}
-	options := append([]mcp.ToolOption{
-		mcp.WithDescription(desc + "."),
-		mcp.WithString("url", mcp.Required(), mcp.Description(mcpfmt.LookupScopeDesc("mark://{worldName}/"))),
-	}, mcpfmt.LookupParams()...)
-	return mcpfmt.NewTool("mark_lookup", options...)
+func markLookupTool() mcp.Tool {
+	return lookupTool(" Across worlds: mark:// rows, one global limit, failed worlds listed.",
+		"mark://{worldName}/ or a directory; /docs/ for that directory in every world; omit for all readable worlds; docs: mark_fetch")
 }
 
-func markLookupAllTool() mcp.Tool {
-	return mcpfmt.NewTool("mark_lookup_all",
-		mcp.WithDescription(
-			"Catalog lookup by subject across all readable worlds. One globally limited table of mark://{worldName}/{path} rows; partial world failures reported with matches. match=body also matches section text; budget>0 appends sections.",
-		),
-		mcp.WithString("query", mcp.Required(), mcp.Description(mcpfmt.QueryDesc)),
-		mcp.WithString("scope", mcp.Description("path applied to every world, e.g. / or /docs/ (default /)")),
-		mcp.WithString("filter", mcp.Description(mcpfmt.FilterDesc)),
-		mcp.WithNumber("limit", mcp.Description("global "+mcpfmt.LimitDesc)),
-		mcp.WithString("match", mcp.Description(mcpfmt.MatchDesc+"; worlds without body match are listed")),
-		mcpfmt.BudgetParam(),
-		mcpfmt.LookupAll.Param(),
-	)
+func markLookupSelfTool() mcp.Tool {
+	return lookupTool("", mcpfmt.LookupScopeDesc("mark://{worldName}/ (default)"))
+}
+
+func lookupTool(reach, urlDesc string) mcp.Tool {
+	options := append([]mcp.ToolOption{
+		mcp.WithDescription(mcpfmt.LookupDescription + reach + " A world without body match answers from the catalog and says so."),
+		mcp.WithString("url", mcp.Description(urlDesc)),
+	}, mcpfmt.LookupParams()...)
+	return mcpfmt.NewTool("mark_lookup", options...)
 }
 
 func markPublishTool() mcp.Tool { return mcpfmt.PublishTool(mcpURLDesc, "") }

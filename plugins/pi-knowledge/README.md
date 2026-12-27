@@ -5,7 +5,7 @@ Join an organizational [demarkus](https://github.com/latebit-io/demarkus) **know
 ## What it does
 
 - **Join over OAuth.** `/knowledge-join <broker-url>` validates the broker (RFC 9728 metadata), derives a slug, and records it as an HTTP MCP server (`{url, auth: "oauth"}`) in `~/.config/mcp/mcp.json`. Pi's built-in MCP support connects it and runs the OAuth sign-in (with `pi-mcp-adapter` installed, the adapter does); the plugin stores no token.
-- **Consult-first guidance.** Names the joined systems and injects "check the shared catalog first, navigate via the `root` hub, record durable shared knowledge there" guidance, once per session. Catalog recall prefers the broker-wide `mark_lookup_all`, one lookup across every readable world, with a per-world fallback for older brokers and plain endpoints.
+- **Consult-first guidance.** Names the joined systems and injects "check the shared catalog first, navigate via the `root` hub, record durable shared knowledge there" guidance, once per session. Catalog recall prefers `mark_lookup` with no `url`, one lookup across every readable world, with a per-world fallback for older brokers and plain endpoints.
 - **Publish tag-gate.** Enforces `tags` + `importance` on writes to a joined system before the call leaves the session; the server enforces the system's policy (required tag axes, allowed values, required fields, strictness) on every write.
 - **Recall nudge.** On recall-shaped prompts about shared/org knowledge, reminds the agent to look in the system first.
 - **Slash commands.** `/knowledge`, `/knowledge-join`, `/knowledge-doctor`, plus the `knowledge-promote` cascade skill.

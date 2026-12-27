@@ -1,10 +1,10 @@
 # Broker MCP API
 
-Operator + developer reference for the 18-tool MCP surface exposed by
+Operator + developer reference for the 17-tool MCP surface exposed by
 the knowledge gateway's `/mcp` endpoint in demarkus-knowledge, the process
 that also serves the worlds. Fifteen tools mirror the local
-`client/cmd/demarkus-mcp` stdio server; `mark_worlds`,
-`mark_lookup_all` and `mark_presence` are broker-only system operations. A document
+`client/cmd/demarkus-mcp` stdio server; `mark_worlds` and
+`mark_presence` are broker-only system operations. A document
 fetched via the broker and the same document fetched direct-QUIC
 produce identical body bytes, version, modified timestamp, etag, and
 content-hash. The broker is a wire-shape adapter
@@ -154,7 +154,7 @@ identical in both profiles.
 Twelve tools below have semantic parity with the local
 `client/cmd/demarkus-mcp` stdio server. Both surfaces render tool text
 through one package, `client/mcpfmt`, so their output is byte-identical
-by construction; `mark_lookup` and `mark_lookup_all` take `verbose: true`
+by construction; `mark_lookup` takes `verbose: true`
 for full tag lists per row. The broker does not serve
 `mark_graph_publish`: federation derives a federated world's graph.
 
@@ -277,30 +277,32 @@ unauthenticated like the other reads.
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `url` | string | yes | Scope: `mark://{worldName}/` for the whole world, or a directory like `mark://{worldName}/adr/`. A document URL is refused with a pointer to `mark_fetch` and its directory. |
+| `url` | string | no | Scope: `mark://{worldName}/` for the whole world, or a directory like `mark://{worldName}/adr/`. A bare path like `/adr/` is that directory in every readable world; omitted, everything in every readable world. A document URL is refused with a pointer to `mark_fetch` and its directory. |
 | `query` | string | yes | Subject; matched against tags and titles (min 2 chars). |
 | `filter` | string | no | Comma-separated `key=value`; built-ins `tag=`, `modified-after=`, `modified-before=`, `based-on=` (documents whose `rel-based-on` pins a document, directory, repository URL or GitHub tree/blob path, any version). With `based-on=` the rows gain a `Pins` column: the pins it matched. A server that predates it sends none, and a note says so. |
 | `limit` | number | no | Max results (server default 10, cap 1000). |
 | `match` | string | no | `catalog` (default) or `body`. |
 
-#### `mark_lookup_all`
+##### Lookup across worlds
 
-Look up a subject across every readable world. The broker performs
-bounded concurrent LOOKUP calls, qualifies each path as
-`mark://{worldName}/{path}`, and applies one global result limit.
-Results are ordered by per-world rank, then importance, world, and
-path; with `match: body`, rows holding every term come first. Successful
-matches remain available when some worlds fail;
-those failures are listed in a `status: partial` response. If every
-world fails, the tool returns an error.
+With no world in `url` the broker performs bounded concurrent LOOKUP
+calls, qualifies each path as `mark://{worldName}/{path}`, and applies
+one global result limit. Results are ordered by per-world rank, then
+importance, world, and path; with `match: body`, rows holding every term
+come first, then partial rows, and a note marks the partial ones.
+Worlds that answered from their catalog, sent no `Pins` column, or lack
+the directory are listed in a note. Words that matched nothing are named
+only when every world reports them. Successful matches remain available
+when some worlds fail; those failures are listed in a `status: partial`
+response. If every world fails, or none has the directory, the tool
+returns an error.
 
-| Param | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `query` | string | yes | Subject; matched against tags and titles (min 2 chars), or `*`. |
-| `scope` | string | no | Server-relative directory scope applied to every world (default `/`); a document path is refused. |
-| `filter` | string | no | Comma-separated `key=value` predicates applied in every world. With `based-on=` the rows gain a `Pins` column as in `mark_lookup`; worlds that sent none are listed in a note. |
-| `limit` | number | no | Global max results (default 10, cap 1000). |
-| `match` | string | no | `catalog` (default) or `body`. Body rows holding every term merge first, then partial rows, each by the same ordinal rule; a note marks the partial ones. They carry a `Snippet` column; worlds that answered from their catalog are listed in a note. Words that matched nothing are named in a note only when every world reports them. |
+##### Retired: `mark_lookup_all`
+
+The former name of the lookup across worlds, with `scope` (a path,
+default `/`) in place of `url`. It still answers released clients, is
+absent from `tools/list`, and logs `retired tool called` with the client
+name on every call. New callers use `mark_lookup`.
 
 #### Template layout
 
@@ -635,8 +637,8 @@ Returns an empty hint if the store is empty.
 The broker returns errors via the MCP tool-error envelope (`isError:
 true` in the `CallToolResult`) for genuine tool failures: malformed
 URL, unknown world, transport failure to the world, or failure of
-every world in `mark_lookup_all`.
-Partial `mark_lookup_all` failures return `status: partial` with the
+every world in a `mark_lookup` across worlds.
+Partial failures there return `status: partial` with the
 successful matches and an explicit failure table. World-side `conflict`, `archived`, and
 `not-permitted` responses are forwarded **verbatim** with `isError:
 false`; they are first-class outcomes the agent acts on (re-fetch

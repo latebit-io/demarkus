@@ -130,7 +130,7 @@ func TestMCPGatewayEveryAdvertisedToolHasAHandler(t *testing.T) {
 	}
 	// A handler with no advertised tool was wired but never listed.
 	for name := range handlers {
-		if !slices.Contains(knowledgeToolNames(), name) {
+		if !slices.Contains(append(knowledgeToolNames(), KnowledgeProfile().Retired...), name) {
 			t.Errorf("toolHandlers() has %q but no advertised tool definition by that name", name)
 		}
 	}

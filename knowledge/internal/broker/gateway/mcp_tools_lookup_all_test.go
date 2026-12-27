@@ -18,7 +18,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-func TestHandleMarkLookupAllMergesReadableWorlds(t *testing.T) {
+func TestLookupWorldsMergesReadableWorlds(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds,
 		core.WorldConfig{Name: "team-b", Namespace: "team-b"},
@@ -45,14 +45,14 @@ func TestHandleMarkLookupAllMergesReadableWorlds(t *testing.T) {
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
 
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{
 		"query":  "auth",
-		"scope":  "/docs/",
+		"url":    "/docs/",
 		"filter": "tag=auth",
 		"limit":  float64(3),
 	}))
 	if err != nil {
-		t.Fatalf("handleMarkLookupAll: %v", err)
+		t.Fatalf("handleMarkLookup: %v", err)
 	}
 	if res.IsError {
 		t.Fatalf("isError = true: %+v", res.Content)
@@ -100,7 +100,7 @@ func TestHandleMarkLookupAllMergesReadableWorlds(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllReportsTotalFailure(t *testing.T) {
+func TestLookupWorldsReportsTotalFailure(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	d := &fakeDispatcher{
@@ -111,11 +111,11 @@ func TestHandleMarkLookupAllReportsTotalFailure(t *testing.T) {
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
 
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{
 		"query": "auth",
 	}))
 	if err != nil {
-		t.Fatalf("handleMarkLookupAll: %v", err)
+		t.Fatalf("handleMarkLookup: %v", err)
 	}
 	if !res.IsError {
 		t.Fatal("expected tool error when every world fails")
@@ -126,34 +126,15 @@ func TestHandleMarkLookupAllReportsTotalFailure(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllRejectsInvalidArguments(t *testing.T) {
+func TestLookupWorldsRequiresIdentity(t *testing.T) {
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), &fakeDispatcher{})
-	tests := []struct {
-		name string
-		ctx  context.Context
-		args map[string]any
-	}{
-		{name: "missing identity", ctx: context.Background(), args: map[string]any{"query": "auth"}},
-		{name: "missing query", ctx: withAliceClaims(context.Background()), args: map[string]any{}},
-		{name: "relative scope", ctx: withAliceClaims(context.Background()), args: map[string]any{"query": "auth", "scope": "docs/"}},
-		{name: "control in scope", ctx: withAliceClaims(context.Background()), args: map[string]any{"query": "auth", "scope": "/docs/\nlimit: 1000"}},
-		{name: "zero limit", ctx: withAliceClaims(context.Background()), args: map[string]any{"query": "auth", "limit": float64(0)}},
-		{name: "document scope", ctx: withAliceClaims(context.Background()), args: map[string]any{"query": "auth", "scope": "/docs/a.md"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			res, err := g.handleMarkLookupAll(tt.ctx, callToolReq("mark_lookup_all", tt.args))
-			if err != nil {
-				t.Fatalf("handleMarkLookupAll: %v", err)
-			}
-			if !res.IsError {
-				t.Fatal("expected tool error")
-			}
-		})
+	res, err := g.handleMarkLookup(context.Background(), callToolReq("mark_lookup", map[string]any{"query": "auth"}))
+	if err != nil || !res.IsError {
+		t.Fatalf("err %v res %+v, want a refusal", err, res)
 	}
 }
 
-func TestHandleMarkLookupAllReturnsOnCancellation(t *testing.T) {
+func TestLookupWorldsReturnsOnCancellation(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	d := &fakeDispatcher{
@@ -175,7 +156,7 @@ func TestHandleMarkLookupAllReturnsOnCancellation(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := g.handleMarkLookupAll(ctx, callToolReq("mark_lookup_all", map[string]any{"query": "auth"}))
+		result, err := g.handleMarkLookup(ctx, callToolReq("mark_lookup", map[string]any{"query": "auth"}))
 		done <- outcome{result: result, err: err}
 	}()
 	<-started
@@ -183,7 +164,7 @@ func TestHandleMarkLookupAllReturnsOnCancellation(t *testing.T) {
 	select {
 	case got := <-done:
 		if got.err != nil {
-			t.Fatalf("handleMarkLookupAll: %v", got.err)
+			t.Fatalf("handleMarkLookup: %v", got.err)
 		}
 		if !got.result.IsError {
 			t.Fatal("expected canceled all-world lookup to return a tool error")
@@ -194,7 +175,7 @@ func TestHandleMarkLookupAllReturnsOnCancellation(t *testing.T) {
 	close(release)
 }
 
-func TestHandleMarkLookupAllBoundsFanout(t *testing.T) {
+func TestLookupWorldsBoundsFanout(t *testing.T) {
 	cfg := mcpTestConfig()
 	for i := 1; i < lookupAllWorkers+4; i++ {
 		cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-" + strconv.Itoa(i), Namespace: "team"})
@@ -215,7 +196,7 @@ func TestHandleMarkLookupAllBoundsFanout(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{"query": "auth"}))
+		result, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{"query": "auth"}))
 		done <- outcome{result: result, err: err}
 	}()
 
@@ -235,7 +216,7 @@ func TestHandleMarkLookupAllBoundsFanout(t *testing.T) {
 	select {
 	case got := <-done:
 		if got.err != nil {
-			t.Fatalf("handleMarkLookupAll: %v", got.err)
+			t.Fatalf("handleMarkLookup: %v", got.err)
 		}
 		if got.result.IsError {
 			t.Fatalf("isError = true: %+v", got.result.Content)
@@ -245,7 +226,7 @@ func TestHandleMarkLookupAllBoundsFanout(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllAppliesGlobalLimitBounds(t *testing.T) {
+func TestLookupWorldsAppliesGlobalLimitBounds(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		args  map[string]any
@@ -263,9 +244,9 @@ func TestHandleMarkLookupAllAppliesGlobalLimitBounds(t *testing.T) {
 				},
 			}
 			g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
-			result, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", tt.args))
+			result, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", tt.args))
 			if err != nil || result.IsError {
-				t.Fatalf("handleMarkLookupAll: result=%+v err=%v", result, err)
+				t.Fatalf("handleMarkLookup: result=%+v err=%v", result, err)
 			}
 			if got != tt.limit {
 				t.Errorf("world limit = %d, want %d", got, tt.limit)
@@ -274,10 +255,7 @@ func TestHandleMarkLookupAllAppliesGlobalLimitBounds(t *testing.T) {
 	}
 }
 
-// TestHandleMarkLookupAllTiebreaksOnStandingWeightedImportance pins the
-// cross-world tiebreak at equal rank: importance scaled by the status: tag,
-// as each world ranks its own rows.
-func TestHandleMarkLookupAllTiebreaksOnStandingWeightedImportance(t *testing.T) {
+func TestLookupWorldsTiebreaksOnStandingWeightedImportance(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	d := &fakeDispatcher{
@@ -289,9 +267,9 @@ func TestHandleMarkLookupAllTiebreaksOnStandingWeightedImportance(t *testing.T) 
 		},
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{"query": "auth"}))
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{"query": "auth"}))
 	if err != nil || res.IsError {
-		t.Fatalf("handleMarkLookupAll: %v %+v", err, res)
+		t.Fatalf("handleMarkLookup: %v %+v", err, res)
 	}
 	text := toolResultText(t, res)
 	newAt, oldAt := strings.Index(text, "mark://team-b/new.md"), strings.Index(text, "mark://team-a/old.md")
@@ -338,10 +316,10 @@ func bodyLookupResult(rows ...render.LookupRow) fetch.Result {
 	return fetchtest.Lookup("q", "/", protocol.MatchBody, rows...)
 }
 
-func TestHandleMarkLookupAllRejectsUnknownMatchBeforeFanOut(t *testing.T) {
+func TestLookupWorldsRejectsUnknownMatchBeforeFanOut(t *testing.T) {
 	d := &fakeDispatcher{}
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{
 		"query": "hairpin", "match": "bogus",
 	}))
 	if err != nil || !res.IsError {
@@ -352,7 +330,7 @@ func TestHandleMarkLookupAllRejectsUnknownMatchBeforeFanOut(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllBodyMatchMergesAndFlagsCatalogWorlds(t *testing.T) {
+func TestLookupWorldsBodyMatchMergesAndFlagsCatalogWorlds(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	var mu sync.Mutex
@@ -374,11 +352,11 @@ func TestHandleMarkLookupAllBodyMatchMergesAndFlagsCatalogWorlds(t *testing.T) {
 		},
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{
 		"query": "hairpin", "match": "body",
 	}))
 	if err != nil || res.IsError {
-		t.Fatalf("handleMarkLookupAll: err %v res %+v", err, res)
+		t.Fatalf("handleMarkLookup: err %v res %+v", err, res)
 	}
 	text := toolResultText(t, res)
 	for _, want := range []string{
@@ -401,7 +379,7 @@ func TestHandleMarkLookupAllBodyMatchMergesAndFlagsCatalogWorlds(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllBasedOnCarriesPinsAndFlagsPinlessWorlds(t *testing.T) {
+func TestLookupWorldsBasedOnCarriesPinsAndFlagsPinlessWorlds(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	d := &fakeDispatcher{
@@ -418,11 +396,11 @@ func TestHandleMarkLookupAllBasedOnCarriesPinsAndFlagsPinlessWorlds(t *testing.T
 		},
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{
 		"query": "*", "filter": "tag=auth, based-on=https://github.com/o/r",
 	}))
 	if err != nil || res.IsError {
-		t.Fatalf("handleMarkLookupAll: err %v res %+v", err, res)
+		t.Fatalf("handleMarkLookup: err %v res %+v", err, res)
 	}
 	text := toolResultText(t, res)
 	for _, want := range []string{
@@ -437,7 +415,7 @@ func TestHandleMarkLookupAllBasedOnCarriesPinsAndFlagsPinlessWorlds(t *testing.T
 	}
 }
 
-func TestHandleMarkLookupAllWithoutBasedOnShowsNoPins(t *testing.T) {
+func TestLookupWorldsWithoutBasedOnShowsNoPins(t *testing.T) {
 	d := &fakeDispatcher{
 		LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
 			if r.Pins {
@@ -447,18 +425,18 @@ func TestHandleMarkLookupAllWithoutBasedOnShowsNoPins(t *testing.T) {
 		},
 	}
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{
 		"query": "auth", "filter": "tag=based-on",
 	}))
 	if err != nil || res.IsError {
-		t.Fatalf("handleMarkLookupAll: err %v res %+v", err, res)
+		t.Fatalf("handleMarkLookup: err %v res %+v", err, res)
 	}
 	if text := toolResultText(t, res); strings.Contains(text, "Pins") {
 		t.Errorf("Pins column without a based-on filter:\n%s", text)
 	}
 }
 
-func TestHandleMarkLookupAllCapsTagsUnlessVerbose(t *testing.T) {
+func TestLookupWorldsCapsTagsUnlessVerbose(t *testing.T) {
 	cfg := mcpTestConfig()
 	many := []string{"t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11", "t12"}
 	d := &fakeDispatcher{
@@ -469,9 +447,9 @@ func TestHandleMarkLookupAllCapsTagsUnlessVerbose(t *testing.T) {
 	g := newGatewayWithDispatcher(t, cfg, d)
 	call := func(args map[string]any) string {
 		t.Helper()
-		res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", args))
+		res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", args))
 		if err != nil || res.IsError {
-			t.Fatalf("handleMarkLookupAll: err %v res %+v", err, res)
+			t.Fatalf("handleMarkLookup: err %v res %+v", err, res)
 		}
 		return toolResultText(t, res)
 	}
@@ -487,7 +465,7 @@ func TestHandleMarkLookupAllCapsTagsUnlessVerbose(t *testing.T) {
 
 // A budget expands rows and their typed relations inside the matched world,
 // counting the merged table against it.
-func TestHandleMarkLookupAllBudgetExpandsWithinTheWorld(t *testing.T) {
+func TestLookupWorldsBudgetExpandsWithinTheWorld(t *testing.T) {
 	cfg := mcpTestConfig()
 	bodies := map[string]protocol.Response{
 		"/debugging.md": {Status: protocol.StatusOK, Body: "# Debugging\n\n## Hairpin NAT\n\nsame host hairpin\n", Metadata: map[string]string{"version": "4", "rel-supersedes": "/old.md"}},
@@ -504,9 +482,9 @@ func TestHandleMarkLookupAllBudgetExpandsWithinTheWorld(t *testing.T) {
 		},
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{"query": "hairpin", "match": "body", "budget": float64(1500)}))
+	res, err := g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{"query": "hairpin", "match": "body", "budget": float64(1500)}))
 	if err != nil || res.IsError {
-		t.Fatalf("handleMarkLookupAll: err %v res %+v", err, res)
+		t.Fatalf("handleMarkLookup: err %v res %+v", err, res)
 	}
 	text := toolResultText(t, res)
 	for _, want := range []string{
@@ -522,16 +500,16 @@ func TestHandleMarkLookupAllBudgetExpandsWithinTheWorld(t *testing.T) {
 		t.Errorf("fetches = %+v, want the row then its relation, both in team-a", fetched)
 	}
 	fetched = nil
-	res, err = g.handleMarkLookupAll(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{"query": "hairpin", "match": "body", "budget": float64(10)}))
+	res, err = g.handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{"query": "hairpin", "match": "body", "budget": float64(10)}))
 	if err != nil || res.IsError {
-		t.Fatalf("handleMarkLookupAll: err %v res %+v", err, res)
+		t.Fatalf("handleMarkLookup: err %v res %+v", err, res)
 	}
 	if text := toolResultText(t, res); len(fetched) != 0 || !strings.Contains(text, ">>> note: the table alone used") {
 		t.Errorf("a budget the table fills must fetch nothing; fetches %+v\n%s", fetched, text)
 	}
 }
 
-func TestHandleMarkLookupAllExpandsPartialRowsLast(t *testing.T) {
+func TestLookupWorldsExpandsPartialRowsLast(t *testing.T) {
 	var fetched []string
 	d := &fakeDispatcher{
 		LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
@@ -547,7 +525,7 @@ func TestHandleMarkLookupAllExpandsPartialRowsLast(t *testing.T) {
 		},
 	}
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "alpha beta gamma", "match": "body", "budget": float64(1500)}))
+	res, err := g.handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "alpha beta gamma", "match": "body", "budget": float64(1500)}))
 	if err != nil || res.IsError || strings.Join(fetched, " ") != "/full.md /old.md /lead.md" {
 		t.Errorf("err %v, fetches %v; want the full match, its relation, then the partial row", err, fetched)
 	}
@@ -568,7 +546,7 @@ func TestLookupAllReportBodyAndPinsColumns(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllRanksFullMatchesFirst(t *testing.T) {
+func TestLookupWorldsRanksFullMatchesFirst(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	partial := make([]render.LookupRow, 0, 9)
@@ -586,7 +564,7 @@ func TestHandleMarkLookupAllRanksFullMatchesFirst(t *testing.T) {
 	g := newGatewayWithDispatcher(t, cfg, d)
 	ask := func() string {
 		t.Helper()
-		res, err := g.handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "wire transfer approval", "match": "body", "limit": float64(limit), "verbose": true}))
+		res, err := g.handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "wire transfer approval", "match": "body", "limit": float64(limit), "verbose": true}))
 		if err != nil || res.IsError {
 			t.Fatalf("err %v res %+v", err, res)
 		}
@@ -612,7 +590,7 @@ func TestHandleMarkLookupAllRanksFullMatchesFirst(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllJudgesCatalogFallbackRows(t *testing.T) {
+func TestLookupWorldsJudgesCatalogFallbackRows(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
@@ -624,7 +602,7 @@ func TestHandleMarkLookupAllJudgesCatalogFallbackRows(t *testing.T) {
 		return fetchtest.PartialLookup(r.Query, r.Scope, 0, render.LookupRow{Path: "/bank.md", Anchor: "files", Importance: 0.5, Title: "Bank"}), nil
 	}}
 	g := newGatewayWithDispatcher(t, cfg, d)
-	res, err := g.handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "wire transfer approval limits", "match": "body"}))
+	res, err := g.handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "wire transfer approval limits", "match": "body"}))
 	if err != nil || res.IsError {
 		t.Fatalf("err %v res %+v", err, res)
 	}
@@ -635,7 +613,7 @@ func TestHandleMarkLookupAllJudgesCatalogFallbackRows(t *testing.T) {
 	}
 }
 
-func TestHandleMarkLookupAllNamesTermsNoWorldMatches(t *testing.T) {
+func TestLookupWorldsNamesTermsNoWorldMatches(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	body := func(unmatched string) fetch.Result {
@@ -668,7 +646,7 @@ func TestHandleMarkLookupAllNamesTermsNoWorldMatches(t *testing.T) {
 				}
 				return body("payroll approval rules"), nil
 			}}
-			res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "payroll transfer approval", "match": "body", "verbose": true}))
+			res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "payroll transfer approval", "match": "body", "verbose": true}))
 			if err != nil || res.IsError {
 				t.Fatalf("err %v res %+v", err, res)
 			}

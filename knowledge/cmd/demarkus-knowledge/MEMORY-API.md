@@ -44,10 +44,10 @@ Broker-only: `mark_worlds` returns a one-row table naming the
 caller's world (call it once to learn the `{worldName}` every other
 tool addresses as `mark://{worldName}/{path}`).
 
-Deliberately absent: `mark_lookup_all` (multi-world aggregation has
-no meaning for a single-world tenant) and `mark_graph_export`
-(whole-store reads of the shared per-pod graph store would leak
-cross-tenant edges).
+`mark_lookup` without a world in `url` searches the caller's own world.
+
+Deliberately absent: `mark_graph_export` (whole-store reads of the
+shared per-pod graph store would leak cross-tenant edges).
 
 ## Resource subscriptions
 

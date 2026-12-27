@@ -1,9 +1,11 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -25,6 +27,7 @@ import (
 )
 
 const (
+	retiredLookupAll      = "mark_lookup_all"
 	defaultLookupAllLimit = 10
 	maxLookupAllResults   = 1000
 	lookupAllWorkers      = 8
@@ -56,51 +59,44 @@ type lookupAllWorldResult struct {
 	unmatched []string
 	catalog   bool // body match requested, world answered from its catalog
 	pins      bool // the world's table had a Pins column
+	lacking   bool
 	err       error
 }
 
 func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
+	g.deps.Log.Info("retired tool called", "tool", req.Params.Name, "client", toolAgent(ctx))
+	scope := url.URL{Path: req.GetString("scope", "/")}
+	args := map[string]any{}
+	maps.Copy(args, req.GetArguments())
+	args["url"] = scope.String()
+	req.Params.Arguments = args
+	return g.handleMarkLookup(ctx, req)
+}
+
+func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktools.LookupArgs) (*mcp.CallToolResult, error) {
 	if _, ok := core.ClaimsFromCtx(ctx); !ok {
 		return mcp.NewToolResultError("internal: missing identity on tool-call context"), nil
 	}
-	query, err := mcpbind.Required(&req, "query")
-	if err != nil {
-		return mcpbind.Refused(err), nil
-	}
-	scope := req.GetString("scope", "/")
 	if err := protocol.ValidateRequestPath(scope); err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("invalid scope: %v", err)), nil
 	}
 	if refusal := mcpfmt.DocumentScope(scope, scope); refusal != "" {
 		return mcp.NewToolResultError("invalid scope: " + refusal), nil
 	}
-	limit := req.GetInt("limit", defaultLookupAllLimit)
-	if limit < 1 {
-		return mcp.NewToolResultError("limit must be at least 1"), nil
-	}
-	if limit > maxLookupAllResults {
-		limit = maxLookupAllResults
-	}
+	limit := min(cmp.Or(args.Limit, defaultLookupAllLimit), maxLookupAllResults)
 
-	// The tenant gate already refuses this tool in tenant mode; scoping here
-	// too means a gate mistake cannot turn it into a cross-tenant search.
 	worlds := g.scopedWorlds(ctx)
-	lookup := fetch.LookupRequest{
-		Scope: scope, Query: query,
-		Filter: req.GetString("filter", ""),
-		Limit:  limit,
-		Match:  req.GetString("match", ""),
-	}
+	lookup := fetch.LookupRequest{Scope: scope, Query: args.Query, Filter: args.Filter, Limit: limit, Match: args.Match}
 	lookup.Pins = fetch.BasedOn(lookup.Filter)
 	// The client validates per request, which never runs with no readable
 	// worlds and would otherwise surface as an all-worlds failure.
 	if _, err := protocol.ParseMatch(lookup.Match); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	report := lookupAllReport{query: query, worlds: len(worlds), columns: render.Columns{Snippet: lookup.Match == fetch.MatchBody, Pins: lookup.Pins}}
+	report := lookupAllReport{query: args.Query, scope: scope, worlds: len(worlds), columns: render.Columns{Snippet: lookup.Match == fetch.MatchBody, Pins: lookup.Pins}}
 	report.collect(g.lookupAllWorlds(ctx, worlds, lookup))
-	if len(report.failures) == len(worlds) && len(worlds) > 0 {
-		return mcp.NewToolResultError("lookup failed in all worlds: " + formatLookupAllFailureList(report.failures)), nil
+	if len(worlds) > 0 && len(report.failures)+len(report.lackingWorlds) == len(worlds) {
+		return mcp.NewToolResultError(report.unanswered()), nil
 	}
 
 	matches := report.matches
@@ -119,13 +115,13 @@ func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolReque
 		}
 		return matches[i].path < matches[j].path
 	})
-	g.logLookupAll(&report, &lookup)
+	g.logLookupWorlds(&report, &lookup)
 	report.matches = matches[:min(limit, len(matches))]
 	merged := report.result()
-	text := mcpfmt.Format(merged, mcpfmt.LookupAll.Options(&req))
-	if budget := mcpfmt.Budget(&req); budget > 0 {
+	text := mcpfmt.Format(merged, mcpfmt.Options{Envelope: &mcpfmt.LookupAll, Verbose: args.Render.Verbose})
+	if args.Budget > 0 {
 		text += lookupexpand.Expand(ctx, lookupexpand.Input{
-			Table: merged.Response.Body, Query: query, Full: report.shownFull(), Budget: budget, Spent: len(text),
+			Table: merged.Response.Body, Query: args.Query, Full: report.shownFull(), Budget: args.Budget, Spent: len(text),
 			Fetch: func(ctx context.Context, loc string) (lookupexpand.Document, error) {
 				worldName, path, err := parseToolURL(loc)
 				if err != nil {
@@ -141,6 +137,7 @@ func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolReque
 // lookupAllReport is everything the merged table renders.
 type lookupAllReport struct {
 	query         string
+	scope         string
 	worlds        int
 	matches       []lookupAllMatch
 	allTerms      int
@@ -149,6 +146,7 @@ type lookupAllReport struct {
 	columns       render.Columns // Snippet: body match requested; Pins: pins requested
 	catalogWorlds []string       // worlds that answered a body request from the catalog
 	pinlessWorlds []string       // worlds whose table had no Pins column
+	lackingWorlds []string
 }
 
 // lookupAllWorlds sends lookup to every world; Host is filled in per world.
@@ -170,11 +168,14 @@ func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig
 				perWorld := lookup
 				perWorld.Host = world.Name
 				result, err := g.dispatcher.Lookup(ctx, perWorld)
-				if err == nil && result.Response.Status != protocol.StatusOK {
-					err = fmt.Errorf("status %s%s", result.Response.Status, lookupFailureDetail(result.Response.Body))
-				}
 				var answer lookupAllWorldResult
-				if err == nil {
+				switch {
+				case err != nil:
+				case result.Response.Status == protocol.StatusNotFound && lookup.Scope != "/":
+					answer.lacking = true
+				case result.Response.Status != protocol.StatusOK:
+					err = fmt.Errorf("status %s%s", result.Response.Status, lookupFailureDetail(result.Response.Body))
+				default:
 					answer, err = parseLookupAllMatches(world.Name, lookup.Query, result)
 				}
 				answer.world, answer.err = world.Name, err
@@ -238,7 +239,13 @@ func completeCanceledLookupResults(out []lookupAllWorldResult, worlds []core.Wor
 
 // collect files each world's matches, failure and notes into the report.
 func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
+	asked := make([]lookupAllWorldResult, 0, len(results))
 	for _, result := range results {
+		if result.lacking {
+			r.lackingWorlds = append(r.lackingWorlds, result.world)
+			continue
+		}
+		asked = append(asked, result)
 		if result.err != nil {
 			r.failures = append(r.failures, lookupAllFailure{world: result.world, err: result.err})
 			continue
@@ -260,8 +267,9 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 		r.matches = append(r.matches, result.matches...)
 		r.allTerms += result.full
 	}
-	r.unmatched = unmatchedEverywhere(results)
+	r.unmatched = unmatchedEverywhere(asked)
 	sort.Slice(r.failures, func(i, j int) bool { return r.failures[i].world < r.failures[j].world })
+	sort.Strings(r.lackingWorlds)
 	sort.Strings(r.catalogWorlds)
 	sort.Strings(r.pinlessWorlds)
 }
@@ -385,6 +393,9 @@ func (r *lookupAllReport) table() string {
 	if len(r.pinlessWorlds) > 0 {
 		b.WriteString(mcpfmt.Note(mcpfmt.PinsMissingNote + ": " + strings.Join(r.pinlessWorlds, ", ")))
 	}
+	if len(r.lackingWorlds) > 0 {
+		b.WriteString(mcpfmt.Note(r.lacking()))
+	}
 	if len(r.failures) > 0 {
 		b.WriteString("\n## World failures\n\n| World | Error |\n|-------|-------|\n")
 		for _, failure := range r.failures {
@@ -392,6 +403,21 @@ func (r *lookupAllReport) table() string {
 		}
 	}
 	return b.String()
+}
+
+func (r *lookupAllReport) lacking() string {
+	return "no " + r.scope + " in: " + strings.Join(r.lackingWorlds, ", ")
+}
+
+func (r *lookupAllReport) unanswered() string {
+	if len(r.failures) == 0 {
+		return "no readable world has " + r.scope
+	}
+	refusal := "lookup failed in all worlds: " + formatLookupAllFailureList(r.failures)
+	if len(r.lackingWorlds) > 0 {
+		refusal += "; " + r.lacking()
+	}
+	return refusal
 }
 
 func qualifiedLookupURL(world, path string) string {

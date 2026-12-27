@@ -38,10 +38,9 @@ func (g *Gateway) lookedUp(req fetch.LookupRequest, r fetch.Result) {
 	g.deps.Log.Info("lookup outcome", "tool", "mark_lookup", "world", req.Host, "found", full > 0, "partial", full == 0 && matches > 0)
 }
 
-// logLookupAll logs a mark_lookup_all outcome; a partial answer is not.
-func (g *Gateway) logLookupAll(report *lookupAllReport, lookup *fetch.LookupRequest) {
+func (g *Gateway) logLookupWorlds(report *lookupAllReport, lookup *fetch.LookupRequest) {
 	if !wholeWorldSubject(lookup) || report.worlds == 0 || len(report.failures) > 0 || len(report.catalogWorlds) > 0 {
 		return
 	}
-	g.deps.Log.Info("lookup outcome", "tool", "mark_lookup_all", "worlds", report.worlds, "found", report.allTerms > 0, "partial", report.allTerms == 0 && len(report.matches) > 0)
+	g.deps.Log.Info("lookup outcome", "tool", "mark_lookup", "worlds", report.worlds, "found", report.allTerms > 0, "partial", report.allTerms == 0 && len(report.matches) > 0)
 }

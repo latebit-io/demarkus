@@ -322,7 +322,7 @@
           "type": "string"
         },
         "url": {
-          "description": "/ or a directory; docs: mark_fetch",
+          "description": "/ (default) or a directory; docs: mark_fetch",
           "type": "string"
         },
         "verbose": {
@@ -331,7 +331,6 @@
         }
       },
       "required": [
-        "url",
         "query"
       ],
       "type": "object"

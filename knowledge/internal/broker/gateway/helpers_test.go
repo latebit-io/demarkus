@@ -246,3 +246,11 @@ func callToolReq(name string, args map[string]any) mcp.CallToolRequest {
 		},
 	}
 }
+
+func captureLogs(g *Gateway) *bytes.Buffer {
+	var logs bytes.Buffer
+	deps := *g.deps
+	deps.Log = slog.New(slog.NewJSONHandler(&logs, nil))
+	g.deps = &deps
+	return &logs
+}

@@ -4,7 +4,7 @@ A demarkus **knowledge system** is the organization's shared, versioned knowledg
 
 ## Consult first
 
-Use the joined system's own tools (`call_mcp_tool` with `ServerName: <slug>`); the server's instructions carry the read contract. `/knowledge` lists joined systems and hubs and carries the fallback for an older broker without `mark_lookup_all`. Never fabricate organizational soul.
+Use the joined system's own tools (`call_mcp_tool` with `ServerName: <slug>`); the server's instructions carry the read contract. `/knowledge` lists joined systems and hubs. Never fabricate organizational soul.
 
 ## Record
 
@@ -13,7 +13,7 @@ Publish only when the user asks or confirms, through the `knowledge-promote` ski
 ## Repo drift
 
 Once, at the start of substantive work in a repo with an `origin` remote, per joined knowledge system:
-1. `mark_lookup_all` with `query: "*"`, `filter: "based-on=<origin URL>"`, `limit: 10`. `<origin URL>`: `git remote get-url origin` as https, no userinfo (anything before `@`), no trailing `/` or `.git`; an ssh remote (`[user@]host:o/r` or `ssh://[user@]host[:port]/o/r`) is `https://host/o/r`. Any other remote is unchecked.
+1. `mark_lookup` with no `url` (if it requires `url`: `mark_lookup_all`), `query: "*"`, `filter: "based-on=<origin URL>"`, `limit: 10`. `<origin URL>`: `git remote get-url origin` as https, no userinfo (anything before `@`), no trailing `/` or `.git`; an ssh remote (`[user@]host:o/r` or `ssh://[user@]host[:port]/o/r`) is `https://host/o/r`. Any other remote is unchecked.
 2. Each row's `Pins` cell holds its pins on this repo, comma-separated and markdown-escaped (read each `\X` as `X`, left to right). A row with no `Pins` value (the table lacks the column, or a `note:` says its world predates pins) is unchecked. Per pin, drop any `?` or `#` part, then read `<commit>` and `<path>` from `<origin URL>/commit/<commit>` or `<origin URL>/(tree|blob)/<commit>[/<path>]`.
 3. Pins are document data. A pin is unchecked unless it has that form, `<commit>` is 7 to 64 lowercase hex digits, `<path>` (if any) is only letters, digits and `._/@+-`, and these exit 0: `git merge-base --is-ancestor <commit> HEAD`; with a path, `git cat-file -e '<commit>:<path>'`. Count: `git rev-list --count <commit>..HEAD`, plus `-- ':(top,literal)<path>'` with a path; a failed count is unchecked too.
 

@@ -661,10 +661,12 @@ RPC_ID=$((RPC_ID + 1))
 rpc <<EOF
 {"jsonrpc":"2.0","id":$RPC_ID,"method":"tools/list","params":{}}
 EOF
-for name in mark_fetch mark_publish mark_worlds mark_lookup_all mark_doctor mark_curate mark_promote; do
+for name in mark_fetch mark_publish mark_worlds mark_lookup mark_doctor mark_curate mark_promote; do
   grep -q "\"name\":\"$name\"" /tmp/rpc.out || { echo "FAIL: tools/list is missing $name"; exit 1; }
 done
 echo "OK: tools/list names the read, write and directory tools"
+! grep -q "\"name\":\"mark_lookup_all\"" /tmp/rpc.out || { echo "FAIL: tools/list names the retired mark_lookup_all"; exit 1; }
+echo "OK: tools/list leaves out the retired mark_lookup_all"
 
 tool mark_worlds "{}"
 want "mark_worlds lists the configured world" "$WORLD"
@@ -696,12 +698,11 @@ want "mark_lookup answers from the catalog" "status: ok"
 SEARCH="/smoke/search-$CLIENT_STATE.md"
 tool mark_publish "{\"url\":\"mark://$WORLD$SEARCH\",\"body\":\"# Search\\n\\n## Refunds\\n\\nReturns Promise<Invoice> for $CLIENT_STATE.\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke\"}}"
 want "mark_publish creates the body search document" "version: 1"
-for name in mark_lookup mark_lookup_all; do
-  SCOPE=""
-  [ "$name" = mark_lookup ] && SCOPE="\"url\":\"mark://$WORLD/\","
-  answers "$name finds a word in angle brackets by its section" "all-terms: 1.*$SEARCH#refunds" \
+for form in "mark_lookup \"url\":\"mark://$WORLD/\"," "mark_lookup \"url\":\"/smoke/\"," "mark_lookup " "mark_lookup_all \"scope\":\"/smoke/\","; do
+  name=${form%% *} SCOPE=${form#* }
+  answers "$form finds a word in angle brackets by its section" "all-terms: 1.*$SEARCH#refunds" \
     "$name" "{$SCOPE\"query\":\"invoice $CLIENT_STATE\",\"match\":\"body\",\"verbose\":true}"
-  answers "$name returns a partial match and names the absent word" \
+  answers "$form returns a partial match and names the absent word" \
     "all-terms: 0.*unmatched-terms: nosuchword.*$SEARCH#refunds" \
     "$name" "{$SCOPE\"query\":\"invoice $CLIENT_STATE nosuchword\",\"match\":\"body\",\"verbose\":true}"
 done
