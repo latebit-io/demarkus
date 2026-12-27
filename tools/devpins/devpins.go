@@ -2,7 +2,7 @@ package devpins
 
 // Releases that development builds install.
 const (
-	Server = "0.102.1"
-	Client = "0.91.1"
-	Tools  = "0.107.2"
+	Server = "0.103.0"
+	Client = "0.92.0"
+	Tools  = "0.108.0"
 )
