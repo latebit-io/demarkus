@@ -20,7 +20,7 @@ import (
 // toolBodies binds the shared tool bodies to the gateway: a url names a world,
 // reads carry no token, and errors are worded for an agent behind the broker.
 func (g *Gateway) toolBodies() (*marktools.Tools, error) {
-	return marktools.New(g.dispatcher, marktools.Hooks{
+	tools, err := marktools.New(g.dispatcher, marktools.Hooks{
 		Resolve: resolveToolTarget,
 		Seen:    g.fetchSeen,
 		Looked:  g.lookedUp,
@@ -34,6 +34,13 @@ func (g *Gateway) toolBodies() (*marktools.Tools, error) {
 		ErrText: toolSiteErrorText,
 		System:  g.system(),
 	})
+	if err != nil {
+		return nil, err
+	}
+	if !g.profile.TenantScoped {
+		tools.CheckOtherStores()
+	}
+	return tools, nil
 }
 
 // toolStyle holds every publish to the style rules at warn: the finding rides
@@ -88,9 +95,6 @@ func (g *Gateway) toolWriter(ctx context.Context, target marktools.Target, _ str
 	}, nil
 }
 
-// emptyGraphHint follows "No backlinks found".
-const emptyGraphHint = "Run mark_graph to populate the broker's graph store. (Note: the broker's graph store is ephemeral; it resets on broker restart.)"
-
 // toolGraph is the caller's graph scope, resolved once per call. Seed closes
 // over that scope: a second resolution could land in a scope created after
 // this one was retired, and fill it with this call's data.
@@ -106,8 +110,7 @@ func (g *Gateway) toolGraph(ctx context.Context) (*marktools.GraphScope, error) 
 			source, _ := g.worldSource(target.Host, target.Path) // unknown world: the fetch already failed
 			return source
 		},
-		Seed:      func(ctx context.Context, _ marktools.Target) { g.seedGraphStore(ctx, state) },
-		EmptyHint: emptyGraphHint,
+		Seed: func(ctx context.Context, _ marktools.Target) { g.seedGraphStore(ctx, state) },
 	}, nil
 }
 

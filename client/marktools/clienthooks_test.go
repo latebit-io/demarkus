@@ -53,8 +53,7 @@ func (c *clientSurface) tools(t *testing.T, backend marktools.Backend) *marktool
 					r, err := backend.Fetch(ctx, fetch.FetchRequest{Host: target.DialHost(), Path: target.Path, Token: c.Token})
 					return graph.FetchResult{Status: r.Response.Status, Body: r.Response.Body, Metadata: r.Response.Metadata}, err
 				},
-				Seed:      func(_ context.Context, target marktools.Target) { c.Seeded = append(c.Seeded, target.Host) },
-				EmptyHint: "Run mark_graph to populate the graph store.",
+				Seed: func(_ context.Context, target marktools.Target) { c.Seeded = append(c.Seeded, target.Host) },
 			}, nil
 		},
 	}
@@ -64,11 +63,8 @@ func (c *clientSurface) tools(t *testing.T, backend marktools.Backend) *marktool
 // resolve is the stdio server's rule: a bare path needs -host, identity omits
 // the default port.
 func (c *clientSurface) resolve(_ context.Context, raw string) (marktools.Target, error) {
-	if raw == "" || raw[0] == '/' {
+	if raw[0] == '/' {
 		if c.DefaultHost == "" {
-			if raw == "" {
-				return marktools.Target{}, marktools.Verbatim("no server specified: provide a URL or set -host")
-			}
 			return marktools.Target{}, errors.New("bare path \"" + raw + "\" requires -host flag")
 		}
 		raw = c.DefaultHost + raw

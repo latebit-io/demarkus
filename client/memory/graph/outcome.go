@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/latebit-io/demarkus/protocol"
 )
 
 // ErrIncomplete matches capped, cancelled, and failed crawl outcomes.
@@ -108,27 +110,26 @@ func edgeSummary(e *Edge) string {
 	return fmt.Sprintf("  %s -> %s%s\n", e.From, e.To, e.Annotation())
 }
 
-// Summary shares the graph output contract between MCP adapters.
-func Summary(g *Graph, startURL string) string {
+// Summary reports size, outcome and up to shown failed nodes.
+func Summary(g *Graph, startURL string, shown int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Crawled %d nodes, %d edges from %s\n", g.NodeCount(), g.EdgeCount(), startURL)
 	if g.Outcome != nil {
 		b.WriteString(g.Outcome.Summary() + "\n")
 	}
-	nodes := g.AllNodes()
-	slices.SortFunc(nodes, func(a, b *Node) int { return strings.Compare(a.URL, b.URL) })
-	if len(nodes) > 0 {
-		b.WriteString("\nNodes:\n")
-		for _, n := range nodes {
-			b.WriteString(nodeSummary(n))
-		}
+	failed := slices.DeleteFunc(g.AllNodes(), func(n *Node) bool {
+		return !n.Incomplete && (n.Status == protocol.StatusOK || n.Status == "external")
+	})
+	if len(failed) == 0 {
+		return b.String()
 	}
-	edges := g.GetEdges()
-	if len(edges) > 0 {
-		b.WriteString("\nEdges:\n")
-		for i := range edges {
-			b.WriteString(edgeSummary(&edges[i]))
-		}
+	slices.SortFunc(failed, func(a, b *Node) int { return strings.Compare(a.URL, b.URL) })
+	fmt.Fprintf(&b, "\nNot ok (%d):\n", len(failed))
+	for _, n := range failed[:min(len(failed), shown)] {
+		b.WriteString(nodeSummary(n))
+	}
+	if more := len(failed) - shown; more > 0 {
+		fmt.Fprintf(&b, "  +%d more\n", more)
 	}
 	return b.String()
 }

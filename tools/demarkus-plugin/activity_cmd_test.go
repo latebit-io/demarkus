@@ -68,7 +68,7 @@ func TestActivityBatch(t *testing.T) {
 func TestNativeStampOnlyReturnsLabels(t *testing.T) {
 	registrytest.SetupHomeWith(t, map[string]string{"plugin-memory.conf": "MODE=default\n"})
 	t.Setenv("DEMARKUS_TAINT_STRICTNESS", "ask")
-	for _, verb := range []string{"publish", "append", "graph_publish", "fetch"} {
+	for _, verb := range []string{"publish", "append", "archive", "fetch"} {
 		raw := fmt.Sprintf(`{"tool":"mark_%s","input":{"url":"/notes.md","body":"unreturned","metadata":{"tags":"private-tag"}},"taint":["websearch"]}`, verb)
 		out := captureStdout(t, func() { runGate(nil, strings.NewReader(raw)) })
 		if strings.Contains(out, "unreturned") || strings.Contains(out, "private-tag") {

@@ -323,7 +323,7 @@ mcp_call() {
       sleep 0.1
       waited=$((waited + 1))
     done
-  } | HOME="$WORK/mcphome" client/bin/demarkus-mcp -host "$url" -token "$W" -insecure -no-cache -profile full 2>>"$WORK/mcp.log" | {
+  } | HOME="$WORK/mcphome" client/bin/demarkus-mcp -host "$url" -token "$W" -insecure -no-cache 2>>"$WORK/mcp.log" | {
     while IFS= read -r line; do
       case $line in *'"id":2,'* | *'"id":2}'*) printf '%s\n' "$line"; break ;; esac
     done

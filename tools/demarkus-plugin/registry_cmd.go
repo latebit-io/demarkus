@@ -561,9 +561,8 @@ func mcpServeEnv(base []string, token, provider string) []string {
 	if provider != "" {
 		env = append(env, toolProviderEnv+"="+provider)
 	}
-	// Plugin prompts are checked against the lean profile. The environment
-	// carries the choice so an older demarkus-mcp still starts.
-	return setEnv(env, "DEMARKUS_MCP_PROFILE", "lean")
+	// The plugin ships the soul prompts as commands.
+	return setEnv(env, "DEMARKUS_MCP_SOUL_PROMPTS", "off")
 }
 
 func cmdMcpServe(command string, args []string) {

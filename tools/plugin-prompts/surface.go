@@ -9,13 +9,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/latebit-io/demarkus/client/mcpfmt"
+	"github.com/latebit-io/demarkus/protocol/toolvocab"
 )
 
 var toolNamePattern = regexp.MustCompile(`\bmark_[a-z_]+\b`)
 
-// checkToolSurface fails when a prompt template references a tool no surface
-// serves, or one outside the lean profile the plugin launcher exposes.
+// checkToolSurface fails when a prompt names a tool nobody serves.
 func checkToolSurface(root string) error {
 	var offenders []string
 	source := filepath.Join(root, "plugins", "prompt-source")
@@ -36,11 +35,8 @@ func checkToolSurface(root string) error {
 		}
 		for i, line := range strings.Split(string(raw), "\n") {
 			for _, name := range toolNamePattern.FindAllString(line, -1) {
-				switch {
-				case !mcpfmt.KnownTools[name]:
+				if !toolvocab.Known[name] {
 					offenders = append(offenders, fmt.Sprintf("%s:%d references unknown %s", filepath.ToSlash(rel), i+1, name))
-				case mcpfmt.AdvancedTools[name]:
-					offenders = append(offenders, fmt.Sprintf("%s:%d references %s", filepath.ToSlash(rel), i+1, name))
 				}
 			}
 		}
@@ -51,7 +47,7 @@ func checkToolSurface(root string) error {
 	}
 	if len(offenders) > 0 {
 		sort.Strings(offenders)
-		return fmt.Errorf("prompt templates reference tools no plugin surface serves:\n  %s\nclassify the tool in mcpfmt toolClasses (not advanced), or drop the reference", strings.Join(offenders, "\n  "))
+		return fmt.Errorf("prompt templates reference tools no surface serves:\n  %s\nclassify the tool in protocol/toolvocab, or drop the reference", strings.Join(offenders, "\n  "))
 	}
 	return nil
 }

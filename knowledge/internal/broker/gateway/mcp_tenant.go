@@ -22,21 +22,18 @@ import (
 // whose world must equal the caller's tenant world. An absent tool is
 // denied closed: classify a new tool here before it can serve traffic.
 var tenantWorldArgs = map[string][]string{
-	"mark_fetch":     {"url"},
-	"mark_explore":   {"url"},
-	"mark_list":      {"url"},
-	"mark_versions":  {"url"},
-	"mark_lookup":    {"url"},
-	"mark_publish":   {"url"},
-	"mark_append":    {"url"},
-	"mark_archive":   {"url"},
-	"mark_discover":  {"url"},
-	"mark_backlinks": {"url"},
-	"mark_graph":     {"url"},
-	"mark_worlds":    {},
-	"mark_doctor":    {"url"},
-	"mark_curate":    {"url"},
-	"mark_promote":   {"url"},
+	"mark_fetch":    {"url"},
+	"mark_explore":  {"url"},
+	"mark_list":     {"url"},
+	"mark_versions": {"url"},
+	"mark_lookup":   {"url"},
+	"mark_publish":  {"url"},
+	"mark_append":   {"url"},
+	"mark_archive":  {"url"},
+	"mark_worlds":   {},
+	"mark_doctor":   {"url"},
+	"mark_curate":   {"url"},
+	"mark_promote":  {"url"},
 }
 
 // tenantWorldCtxKey carries the world tenantGate already resolved, so

@@ -49,7 +49,6 @@ func main() {
 	insecure := flag.Bool("insecure", false, "skip TLS certificate verification")
 	noCache := flag.Bool("no-cache", false, "disable response caching")
 	cacheDir := flag.String("cache-dir", cache.DefaultDir(), "cache directory")
-	profile := flag.String("profile", profileDefault(), "tool profile: lean (plugin surface) or full; default from DEMARKUS_MCP_PROFILE")
 	toolProvider := flag.String("tool-provider", os.Getenv(toolProviderEnv), "binary whose `mcp tools` and `mcp call <name>` add tools to the list; default from "+toolProviderEnv)
 	showVersion := flag.Bool("version", false, "print version and exit")
 	showHandover := flag.Bool("handover-format", false, "print the session handover format and exit")
@@ -58,9 +57,6 @@ func main() {
 	if *showVersion {
 		fmt.Println(version)
 		return
-	}
-	if err := mcpfmt.ValidProfile(*profile); err != nil {
-		log.Fatal(err)
 	}
 
 	opts := fetch.Options{Insecure: *insecure}
@@ -97,7 +93,7 @@ func main() {
 		log.Printf("warning: -token and DEMARKUS_AUTH apply to the -host server only; none is set, so they are unused")
 	}
 	h := &handler{client: client, defaultHost: *defaultHost, token: *token, graphStore: gs}
-	served := h.profileTools(*defaultHost, *profile)
+	served := h.tools(*defaultHost)
 	s.AddTools(served...)
 	if *toolProvider != "" {
 		// A broken or hung provider costs its tools, never the store's.
@@ -105,7 +101,7 @@ func main() {
 	}
 
 	registerResources(s, h, *defaultHost)
-	registerPrompts(s, *defaultHost, *profile)
+	registerPrompts(s, *defaultHost, os.Getenv(soulPromptsEnv) != "off")
 	if *defaultHost != "" {
 		// Best-effort picker population; never blocks or fails startup.
 		// Best effort for the life of the process; each LIST has the client's own timeout.
@@ -157,10 +153,9 @@ type handler struct {
 	seen   map[string]fetchdedup.Doc
 }
 
-// profileEnv and toolProviderEnv let a launcher choose without a flag an
-// older binary would reject; a flag still wins when given.
+// Set by launchers; older binaries ignore an unknown variable.
 const (
-	profileEnv      = "DEMARKUS_MCP_PROFILE"
+	soulPromptsEnv  = "DEMARKUS_MCP_SOUL_PROMPTS"
 	toolProviderEnv = "DEMARKUS_MCP_TOOL_PROVIDER"
 )
 
@@ -173,52 +168,28 @@ func servedNames(tools []mcpserver.ServerTool) map[string]bool {
 	return names
 }
 
-func profileDefault() string {
-	if profile := os.Getenv(profileEnv); profile != "" {
-		return profile
-	}
-	return mcpfmt.ProfileFull
-}
-
 // Write notes on the stdio surface, which authenticates by flag.
 const (
 	requiresToken      = "Requires -token."
 	writesRequireToken = "Writes require -token."
 )
 
-// tools is the full surface in registration order.
+// tools is the surface in registration order.
 func (h *handler) tools(host string) []mcpserver.ServerTool {
 	url := urlDesc(host)
 	return []mcpserver.ServerTool{
 		{Tool: mcpfmt.FetchTool(url, ""), Handler: h.markFetch},
 		{Tool: mcpfmt.ExploreTool(url, ""), Handler: h.markExplore},
 		{Tool: mcpfmt.ListTool(url, ""), Handler: h.markList},
-		{Tool: mcpfmt.GraphTool(url, ""), Handler: h.markGraph},
 		{Tool: mcpfmt.VersionsTool(url, ""), Handler: h.markVersions},
 		{Tool: markLookupTool(host), Handler: h.markLookup},
 		{Tool: mcpfmt.PublishTool(url, requiresToken), Handler: h.markPublish},
 		{Tool: mcpfmt.ArchiveTool(url, requiresToken), Handler: h.markArchive},
 		{Tool: mcpfmt.AppendTool(url, requiresToken), Handler: h.markAppend},
-		{Tool: markDiscoverTool(), Handler: h.markDiscover},
-		{Tool: mcpfmt.BacklinksTool(url, ""), Handler: h.markBacklinks},
-		{Tool: mcpfmt.GraphExportTool(""), Handler: h.markGraphExport},
-		{Tool: mcpfmt.GraphPublishTool(graphTargetDesc(host), requiresToken), Handler: h.markGraphPublish},
 		{Tool: mcpfmt.DoctorTool(scopeDesc(host), ""), Handler: h.markDoctor},
 		{Tool: mcpfmt.CurateTool(url, writesRequireToken), Handler: h.markCurate},
 		{Tool: mcpfmt.PromoteTool(url, writesRequireToken, promote.AllPhases), Handler: h.markPromote},
 	}
-}
-
-// profileTools is the surface main registers; tests measure the same list.
-func (h *handler) profileTools(host, profile string) []mcpserver.ServerTool {
-	all := h.tools(host)
-	selected := make([]mcpserver.ServerTool, 0, len(all))
-	for i := range all {
-		if mcpfmt.ProfileIncludes(profile, all[i].Tool.Name) {
-			selected = append(selected, all[i])
-		}
-	}
-	return selected
 }
 
 // seenLookup returns the recorded identity for key, if any.
@@ -301,14 +272,6 @@ func urlDesc(host string) string {
 	return "mark:// URL, e.g. mark://host/index.md"
 }
 
-// graphTargetDesc describes the mark_graph_publish target in the surface's URL form.
-func graphTargetDesc(host string) string {
-	if host != "" {
-		return "the graph document, /graph.md"
-	}
-	return "the graph document, mark://{host}/graph.md"
-}
-
 // scopeDesc describes a directory scope argument in the surface's URL form.
 func scopeDesc(host string) string {
 	if host != "" {
@@ -334,13 +297,6 @@ func markLookupTool(host string) mcp.Tool {
 		mcp.WithString("url", url...),
 	}, mcpfmt.LookupParams()...)
 	return mcpfmt.NewTool("mark_lookup", options...)
-}
-
-func markDiscoverTool() mcp.Tool {
-	return mcpfmt.NewTool("mark_discover",
-		mcp.WithDescription(mcpfmt.DiscoverDescription),
-		mcp.WithString("url", mcp.Description("server mark:// URL (optional with -host)")),
-	)
 }
 
 // Tool handlers bind a call to a shared body; mcpbind reads the arguments.
@@ -374,6 +330,12 @@ func (h *handler) markLookup(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	args, err := mcpbind.Lookup(&req)
 	if err != nil {
 		return mcpbind.Refused(err), nil
+	}
+	if args.URL == "" {
+		if h.defaultHost == "" {
+			return mcp.NewToolResultError("no server specified: provide a URL or set -host"), nil
+		}
+		args.URL = "/"
 	}
 	return h.run(func(t *marktools.Tools) marktools.Result { return t.Lookup(ctx, args) })
 }
@@ -410,28 +372,6 @@ func (h *handler) markAppend(ctx context.Context, req mcp.CallToolRequest) (*mcp
 	return h.run(func(t *marktools.Tools) marktools.Result { return t.Append(ctx, args) })
 }
 
-func (h *handler) markDiscover(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	// url is optional: without one the tool reads the -host server's manifest.
-	rawURL := mcpbind.OptionalURL(&req)
-	return h.run(func(t *marktools.Tools) marktools.Result { return t.Discover(ctx, rawURL) })
-}
-
-func (h *handler) markGraph(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	args, err := mcpbind.Graph(&req)
-	if err != nil {
-		return mcpbind.Refused(err), nil
-	}
-	return h.run(func(t *marktools.Tools) marktools.Result { return t.Graph(ctx, args) })
-}
-
-func (h *handler) markBacklinks(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	rawURL, err := mcpbind.URL(&req)
-	if err != nil {
-		return mcpbind.Refused(err), nil
-	}
-	return h.run(func(t *marktools.Tools) marktools.Result { return t.Backlinks(ctx, rawURL) })
-}
-
 func (h *handler) markPromote(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
 	args, err := mcpbind.Promote(&req, promote.AllPhases)
 	if err != nil {
@@ -446,13 +386,4 @@ func (h *handler) markDoctor(ctx context.Context, req mcp.CallToolRequest) (*mcp
 		return mcpbind.Refused(err), nil
 	}
 	return h.run(func(t *marktools.Tools) marktools.Result { return t.Doctor(ctx, args) })
-}
-
-func (h *handler) markGraphExport(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	return h.run(func(t *marktools.Tools) marktools.Result { return t.GraphExport(ctx) })
-}
-
-func (h *handler) markGraphPublish(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	args := mcpbind.GraphPublish(&req)
-	return h.run(func(t *marktools.Tools) marktools.Result { return t.GraphPublish(ctx, args) })
 }

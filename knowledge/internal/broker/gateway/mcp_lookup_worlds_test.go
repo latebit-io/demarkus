@@ -364,7 +364,7 @@ func TestLookupWorldsBodyMatchMergesAndFlagsCatalogWorlds(t *testing.T) {
 		"| Path | Importance | Title | Tags | Snippet |",
 		"| mark://team-a/debugging.md#hairpin-nat | 0.70 | Debugging › Hairpin NAT | net | same host \\| hairpin |",
 		"| mark://team-b/legacy.md | 0.90 | Legacy | net |  |",
-		"note: answered from the catalog (no body match): team-b",
+		"note: answered from the catalog (no body match): team-b; an empty table is not evidence of absence",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("response missing %q\nfull:\n%s", want, text)
@@ -376,6 +376,39 @@ func TestLookupWorldsBodyMatchMergesAndFlagsCatalogWorlds(t *testing.T) {
 		if opts.Match != fetch.MatchBody {
 			t.Errorf("dispatcher saw match %q, want body", opts.Match)
 		}
+	}
+}
+
+func TestLookupWorldsSaysWhenEmptyProvesNothing(t *testing.T) {
+	twoWorlds := mcpTestConfig()
+	twoWorlds.Worlds = append(twoWorlds.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
+	noWorlds := mcpTestConfig()
+	noWorlds.Worlds = nil
+	for name, tt := range map[string]struct {
+		cfg    *core.Config
+		failed string
+		note   string
+	}{
+		"every world answered": {cfg: twoWorlds},
+		"a world failed":       {cfg: twoWorlds, failed: "team-b", note: "note: an empty table is not evidence of absence"},
+		"no readable worlds":   {cfg: noWorlds, note: "note: no readable worlds, nothing was searched"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+				if r.Host == tt.failed {
+					return fetch.Result{}, errors.New("dial timeout")
+				}
+				return lookupResult(), nil
+			}}
+			res, err := newGatewayWithDispatcher(t, tt.cfg, d).handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "hairpin"}))
+			if err != nil || res.IsError {
+				t.Fatalf("err %v res %+v", err, res)
+			}
+			text := toolResultText(t, res)
+			if tt.note == "" && strings.Contains(text, "note:") || !strings.Contains(text, tt.note) {
+				t.Errorf("want note %q in:\n%s", tt.note, text)
+			}
+		})
 	}
 }
 

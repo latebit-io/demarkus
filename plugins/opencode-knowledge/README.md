@@ -12,8 +12,9 @@ Package installation requires OpenCode V2 with `opencode plugin add` and Git pac
 - `/knowledge` navigates joined systems and root hubs.
 - `/knowledge-doctor` audits multi-world catalog health without writing.
 - `knowledge-promote` curates staged material into a writable destination.
+- `knowledge-drift` reports knowledge system documents this repository's commits have outdated.
 - Session guidance and recall nudges consult shared knowledge first.
-- Catalog recall prefers `mark_lookup` with no `url`, one lookup across every readable world, with a per-world fallback for older brokers and plain endpoints.
+- Catalog recall prefers `mark_lookup` with no `url`, one lookup across every readable world; it needs a gateway at 0.107.0 or later.
 - Publish and append gates enforce tags, retention confirmation, and style rules; the server enforces the system's write policy.
 - Co-installation with the memory plugin uses one gate owner, preventing duplicate blocks and warnings.
 

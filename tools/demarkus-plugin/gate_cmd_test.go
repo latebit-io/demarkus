@@ -75,7 +75,7 @@ func TestRunGateConsultFirst(t *testing.T) {
 
 	const (
 		claudeLive   = `{"session_id":"s1","prompt_id":"p1","tool_name":"mcp__incident_io__list_incidents","tool_input":{}}`
-		claudeRead   = `{"session_id":"s1","prompt_id":"p2","tool_name":"mcp__knowledge__mark_lookup_all","tool_input":{"query":"incidents"}}`
+		claudeRead   = `{"session_id":"s1","prompt_id":"p2","tool_name":"mcp__knowledge__mark_lookup","tool_input":{"query":"incidents"}}`
 		claudeLater  = `{"session_id":"s1","prompt_id":"p2","tool_name":"mcp__incident_io__list_incidents","tool_input":{}}`
 		cursorLive   = `{"conversation_id":"c1","generation_id":"g1","tool_name":"list_incidents","mcp_server_name":"incident-io","tool_input":"{}"}`
 		claudeNoTurn = `{"session_id":"s9","tool_name":"mcp__incident_io__list_incidents","tool_input":{}}`

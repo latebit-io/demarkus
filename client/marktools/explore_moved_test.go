@@ -49,20 +49,18 @@ func exStub() *fetchtest.Client {
 	}
 }
 
-// exRelations builds the relations arguments as the surface does from a tool
-// call: direction defaults to both, page size to ten, and only a query that
-// reads incoming edges pays for revalidation.
-func exRelations(opts graphstore.NeighborhoodOptions) *marktools.RelationsArgs {
+// exRelations fills the defaults a tool call gets.
+func exRelations(opts graphstore.NeighborhoodOptions) *graphstore.NeighborhoodOptions {
 	if opts.Direction == "" {
 		opts.Direction = "both"
 	}
 	if opts.PageSize == 0 {
 		opts.PageSize = 10
 	}
-	return &marktools.RelationsArgs{Options: opts, Revalidate: opts.Direction != graphstore.NeighborhoodOutgoing}
+	return &opts
 }
 
-func exArgs(url string, relations *marktools.RelationsArgs) marktools.ExploreArgs {
+func exArgs(url string, relations *graphstore.NeighborhoodOptions) marktools.ExploreArgs {
 	return marktools.ExploreArgs{URL: url, Relations: relations}
 }
 
@@ -96,7 +94,7 @@ func TestExplore_Card(t *testing.T) {
 		"- [Alpha](/alpha.md)",
 		"- [Beta](/docs/beta.md)",
 		"## Backlinks",
-		"(graph store unavailable)",
+		"(graph store not available)",
 		"## Siblings in / (3)",
 		"- alpha.md",
 		"- notes.md",

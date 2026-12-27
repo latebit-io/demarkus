@@ -61,7 +61,7 @@ function registerCommands(pi: ExtensionAPI, name: string): void {
 }
 
 const NAMESPACE = "mcp__";
-const STORE_TOOL = /(?:^|_)(mark_(?:append|archive|backlinks|curate|discover|doctor|explore|fetch|graph|graph_export|graph_publish|host|host_setup|list|lookup|lookup_all|presence|promote|publish|versions|worlds))$/;
+const STORE_TOOL = /(?:^|_)(mark_(?:append|archive|curate|doctor|explore|fetch|host|host_setup|list|lookup|presence|promote|publish|versions|worlds))$/;
 
 function storeName(server: string): string {
   const decoded = server.startsWith("_mcpns_")

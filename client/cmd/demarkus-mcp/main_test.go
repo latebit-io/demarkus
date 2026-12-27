@@ -154,28 +154,6 @@ func TestHandlerMarkPublish_NoToken(t *testing.T) {
 	assertIsToolError(t, result, "requires a token")
 }
 
-func TestHandlerMarkDiscover_NoHostNoURL(t *testing.T) {
-	h := &handler{client: &stubClient{}} // no default host
-	ctx := context.Background()
-
-	result, err := h.markDiscover(ctx, newCallToolRequest(map[string]any{}))
-	if err != nil {
-		t.Fatalf("unexpected Go error: %v", err)
-	}
-	assertIsToolError(t, result, "no server specified")
-}
-
-func TestHandlerMarkDiscover_InvalidURL(t *testing.T) {
-	h := &handler{client: &stubClient{}}
-	ctx := context.Background()
-
-	result, err := h.markDiscover(ctx, newCallToolRequest(map[string]any{"url": "/bare-path"}))
-	if err != nil {
-		t.Fatalf("unexpected Go error: %v", err)
-	}
-	assertIsToolError(t, result, "requires -host flag")
-}
-
 func TestHandlerMarkAppend_NoToken(t *testing.T) {
 	h := &handler{client: &stubClient{}}
 	ctx := context.Background()
@@ -324,18 +302,7 @@ func TestHandlerMarkAppend_ExplicitVersion(t *testing.T) {
 	}
 }
 
-func TestHandlerMarkBacklinks_BarePathWithoutHost(t *testing.T) {
-	h := &handler{client: &stubClient{}}
-	ctx := context.Background()
-
-	result, err := h.markBacklinks(ctx, newCallToolRequest(map[string]any{"url": "/some/path.md"}))
-	if err != nil {
-		t.Fatalf("unexpected Go error: %v", err)
-	}
-	assertIsToolError(t, result, "requires -host flag")
-}
-
-func TestHandlerMarkBacklinks_HappyPath(t *testing.T) {
+func TestHandlerMarkExplore_Backlinks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.json")
 	gs, err := graphstore.Load(path)
 	if err != nil {
@@ -352,7 +319,7 @@ func TestHandlerMarkBacklinks_HappyPath(t *testing.T) {
 
 	// The freshness pass re-reads each source, so the sources still hold their links.
 	sources := &stubClient{FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
-		title := map[string]string{"/a.md": "Page A", "/b.md": "Page B"}[r.Path]
+		title := map[string]string{"/a.md": "Page A", "/b.md": "Page B", "/c.md": "Page C"}[r.Path]
 		if title == "" {
 			return fetch.Result{Response: protocol.Response{Status: protocol.StatusNotFound}}, nil
 		}
@@ -361,7 +328,7 @@ func TestHandlerMarkBacklinks_HappyPath(t *testing.T) {
 	h := &handler{client: sources, graphStore: gs}
 	ctx := context.Background()
 
-	result, err := h.markBacklinks(ctx, newCallToolRequest(map[string]any{"url": "mark://host:6309/c.md"}))
+	result, err := h.markExplore(ctx, newCallToolRequest(map[string]any{"url": "mark://host:6309/c.md", "direction": "incoming"}))
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -381,128 +348,6 @@ func TestHandlerMarkBacklinks_HappyPath(t *testing.T) {
 	if !strings.Contains(text.Text, "mark://host/a.md") {
 		t.Errorf("expected backlink URL in output: %s", text.Text)
 	}
-}
-
-func TestHandlerMarkBacklinks_NilStore(t *testing.T) {
-	h := &handler{client: &stubClient{}, defaultHost: "mark://host:6309"}
-	ctx := context.Background()
-
-	result, err := h.markBacklinks(ctx, newCallToolRequest(map[string]any{"url": "mark://host:6309/c.md"}))
-	if err != nil {
-		t.Fatalf("unexpected Go error: %v", err)
-	}
-	assertIsToolError(t, result, "graph store not available")
-}
-
-func TestHandlerMarkGraphExport(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "graph.json")
-	gs, err := graphstore.Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-
-	g := graph.New()
-	g.AddNode(&graph.Node{URL: "mark://host:6309/a.md", Title: "Page A", Status: "ok", LinkCount: 2})
-	g.AddNode(&graph.Node{URL: "mark://host:6309/b.md", Title: "Page B", Status: "ok", LinkCount: 1})
-	g.AddEdge("mark://host:6309/a.md", "mark://host:6309/b.md")
-	gs.Merge(g, nil)
-
-	h := &handler{client: &stubClient{}, graphStore: gs}
-	ctx := context.Background()
-
-	result, err := h.markGraphExport(ctx, newCallToolRequest(nil))
-	if err != nil {
-		t.Fatalf("unexpected Go error: %v", err)
-	}
-	if result.IsError {
-		t.Fatal("expected success result")
-	}
-	text, ok := result.Content[0].(mcp.TextContent)
-	if !ok {
-		t.Fatalf("expected TextContent, got %T", result.Content[0])
-	}
-	if !strings.Contains(text.Text, "# Document Graph") {
-		t.Error("expected markdown title in output")
-	}
-	if !strings.Contains(text.Text, "mark://host/a.md") {
-		t.Error("expected node URL in output")
-	}
-	if !strings.Contains(text.Text, "## Edges") {
-		t.Error("expected edges section in output")
-	}
-}
-
-func TestHandlerMarkGraphPublish(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "graph.json")
-	gs, err := graphstore.Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-
-	g := graph.New()
-	g.AddNode(&graph.Node{URL: "mark://host:6309/a.md", Title: "Page A", Status: "ok", LinkCount: 2})
-	g.AddNode(&graph.Node{URL: "mark://host:6309/b.md", Title: "Page B", Status: "ok", LinkCount: 1})
-	g.AddEdge("mark://host:6309/a.md", "mark://host:6309/b.md")
-	gs.Merge(g, nil)
-
-	var publishedBody string
-	sc := &stubClient{
-		PublishFn: func(_ context.Context, r fetch.WriteRequest) (fetch.Result, error) {
-			publishedBody = r.Body
-			return fetch.Result{Response: protocol.Response{
-				Status:   "created",
-				Metadata: map[string]string{"version": "1", "modified": "2026-03-08T12:00:00Z"},
-			}}, nil
-		},
-	}
-
-	h := &handler{client: sc, graphStore: gs, defaultHost: "mark://target.com", token: "test-token"}
-	ctx := context.Background()
-
-	result, err := h.markGraphPublish(ctx, newCallToolRequest(map[string]any{
-		"url":              "mark://target.com/graph.md",
-		"expected_version": float64(0),
-	}))
-	if err != nil {
-		t.Fatalf("unexpected Go error: %v", err)
-	}
-	if result.IsError {
-		t.Fatalf("unexpected tool error: %v", result.Content)
-	}
-
-	text := result.Content[0].(mcp.TextContent).Text
-	if !strings.Contains(text, "Published graph") {
-		t.Error("expected 'Published graph' in output")
-	}
-	if !strings.Contains(text, "2 nodes") {
-		t.Errorf("expected node count in output: %s", text)
-	}
-	if !strings.Contains(publishedBody, "# Document Graph") {
-		t.Error("published body should contain graph export")
-	}
-	if !strings.Contains(publishedBody, "mark://host/a.md") {
-		t.Error("published body should contain node URLs")
-	}
-}
-
-func TestHandlerMarkGraphPublish_NoToken(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "graph.json")
-	gs, err := graphstore.Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-
-	h := &handler{client: &stubClient{}, graphStore: gs}
-	ctx := context.Background()
-
-	result, err := h.markGraphPublish(ctx, newCallToolRequest(map[string]any{
-		"url":              "mark://target.com/graph.md",
-		"expected_version": float64(0),
-	}))
-	if err != nil {
-		t.Fatalf("unexpected Go error: %v", err)
-	}
-	assertIsToolError(t, result, "requires a token")
 }
 
 // assertIsToolError checks that a CallToolResult is an error containing the given substring.
@@ -602,24 +447,7 @@ func TestHandlersReachTheirBodies(t *testing.T) {
 		}
 	})
 
-	t.Run("discover", func(t *testing.T) {
-		sc := &stubClient{FetchFn: func(_ context.Context, _ fetch.FetchRequest) (fetch.Result, error) {
-			return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# Agent Manifest\n"}}, nil
-		}}
-		h := &handler{client: sc}
-		result, err := h.markDiscover(t.Context(), newCallToolRequest(map[string]any{"url": "mark://example.com/any/doc.md"}))
-		if err != nil || result.IsError {
-			t.Fatalf("markDiscover = (%+v, %v)", result, err)
-		}
-		if len(sc.FetchCalls) != 1 || sc.FetchCalls[0].Host != "example.com:6309" || sc.FetchCalls[0].Path != protocol.WellKnownManifestPath {
-			t.Errorf("calls = %+v, want the server's manifest", sc.FetchCalls)
-		}
-		if got := resultText(t, result); !strings.Contains(got, "# Agent Manifest") {
-			t.Errorf("discover text = %q", got)
-		}
-	})
-
-	t.Run("graph", func(t *testing.T) {
+	t.Run("explore crawl", func(t *testing.T) {
 		gs, err := graphstore.Load(filepath.Join(t.TempDir(), "graph.json"))
 		if err != nil {
 			t.Fatalf("Load: %v", err)
@@ -628,13 +456,13 @@ func TestHandlersReachTheirBodies(t *testing.T) {
 			return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# Index\n"}}, nil
 		}}
 		h := &handler{client: sc, graphStore: gs}
-		result, err := h.markGraph(t.Context(), newCallToolRequest(map[string]any{"url": "mark://host:6309/index.md", "depth": float64(1)}))
+		result, err := h.markExplore(t.Context(), newCallToolRequest(map[string]any{"url": "mark://host:6309/index.md", "depth": float64(1)}))
 		if err != nil || result.IsError {
-			t.Fatalf("markGraph = (%+v, %v)", result, err)
+			t.Fatalf("markExplore = (%+v, %v)", result, err)
 		}
 		// Crawled and kept under the identity, which omits the default port (ADR 0005).
 		if got := resultText(t, result); !strings.Contains(got, "mark://host/index.md") || gs.GetNode("mark://host/index.md") == nil {
-			t.Errorf("graph text = %q, node stored = %v", got, gs.GetNode("mark://host/index.md") != nil)
+			t.Errorf("crawl text = %q, node stored = %v", got, gs.GetNode("mark://host/index.md") != nil)
 		}
 	})
 }

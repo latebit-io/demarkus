@@ -36,7 +36,7 @@ export function isRecord(value: unknown): value is Fields {
 }
 
 function writeVerb(tool: string): string | undefined {
-  return /(?:^|_)mark_(publish|append|archive|curate|promote|graph_publish)$/.exec(tool)?.[1];
+  return /(?:^|_)mark_(publish|append|archive|curate|promote)$/.exec(tool)?.[1];
 }
 
 export function isGatedWrite(tool: string): boolean {

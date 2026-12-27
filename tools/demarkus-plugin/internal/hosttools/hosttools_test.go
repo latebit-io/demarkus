@@ -14,8 +14,7 @@ import (
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/registry/registrytest"
 )
 
-// Wire bytes of the two provided schemas, paid on every plugin session on
-// top of the lean profile (1,549 on 2026-10-20). Raise only with a measured offset.
+// Wire bytes per session; raise only with a measured offset.
 const schemaBudgetBytes = 1600
 
 func TestHostToolsGolden(t *testing.T) {
@@ -28,15 +27,10 @@ func TestHostToolsSchemaBudget(t *testing.T) {
 	}
 }
 
-// The schema's tools are the dispatch table's, and none is in the lean
-// profile's exclusions, so a prompt may name them.
 func TestToolsMatchTheTable(t *testing.T) {
 	for _, tool := range Tools() {
 		if _, ok := tools[tool.Name]; !ok {
 			t.Errorf("%s has no dispatch", tool.Name)
-		}
-		if mcpfmt.AdvancedTools[tool.Name] {
-			t.Errorf("%s is advanced; plugin prompts cannot name it", tool.Name)
 		}
 	}
 	if len(Tools()) != len(tools) {

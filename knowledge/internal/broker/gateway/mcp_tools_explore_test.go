@@ -73,7 +73,7 @@ func TestHandleMarkExploreCard(t *testing.T) {
 		"## Outbound links (2)",
 		"- [Alpha](/alpha.md)",
 		"## Backlinks (0)",
-		"(none recorded)",
+		"(none recorded; depth on a hub crawls for them)",
 		"## Siblings in / (3)",
 		"- alpha.md",
 		"- docs/",

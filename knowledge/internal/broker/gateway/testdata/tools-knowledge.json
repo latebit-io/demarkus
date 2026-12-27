@@ -71,28 +71,6 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": "Documents linking to a URL, from the revision-aware graph store, with bounded source revalidation. Freshness, provenance and typed relations also appear in mark_explore. The store is per pod.",
-    "inputSchema": {
-      "properties": {
-        "url": {
-          "description": "mark:// URL, e.g. mark://team-a/index.md",
-          "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "type": "object"
-    },
-    "name": "mark_backlinks"
-  },
-  {
-    "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true,
@@ -120,28 +98,6 @@
       "type": "object"
     },
     "name": "mark_curate"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": "Fetch the agent manifest (/.well-known/agent-manifest.md): purpose, key paths, auth, usage. not-found if absent.",
-    "inputSchema": {
-      "properties": {
-        "url": {
-          "description": "mark:// URL, e.g. mark://team-a/index.md",
-          "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "type": "object"
-    },
-    "name": "mark_discover"
   },
   {
     "annotations": {
@@ -180,12 +136,18 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Orient around one document: outline, outbound links, backlinks, siblings (10 each). Relation query arguments request grouped, paginated neighborhoods.",
+    "description": "Orient around one document: outline, outbound links, backlinks, siblings (10 each). Relation query arguments request grouped, paginated neighborhoods with fresh backlinks; depth adds a link crawl. Links are recorded per pod.",
     "inputSchema": {
       "properties": {
         "cursor": {
           "description": "continuation cursor from the prior result",
           "type": "string"
+        },
+        "depth": {
+          "description": "crawl links this deep first, 1-5: fills backlinks and relations, names links that fail",
+          "maximum": 5,
+          "minimum": 1,
+          "type": "number"
         },
         "direction": {
           "description": "incoming, outgoing, or both (default both)",
@@ -252,47 +214,6 @@
   },
   {
     "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Crawl outbound links from a document to depth: link graph with edge provenance and rel-* typed relations. External links recorded, not followed. Feeds the graph store for mark_backlinks.",
-    "inputSchema": {
-      "properties": {
-        "depth": {
-          "description": "max link depth (default 2, max 5)",
-          "type": "number"
-        },
-        "url": {
-          "description": "mark:// URL, e.g. mark://team-a/index.md",
-          "type": "string"
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "type": "object"
-    },
-    "name": "mark_graph"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": "Export the graph store as publishable markdown with mark:// links. Run mark_graph first.",
-    "inputSchema": {
-      "properties": {},
-      "required": [],
-      "type": "object"
-    },
-    "name": "mark_graph_export"
-  },
-  {
-    "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": true,
@@ -343,7 +264,7 @@
           "type": "number"
         },
         "filter": {
-          "description": "comma-separated key=value: tag=, modified-after=, modified-before=, based-on=",
+          "description": "comma-separated key=value: tag=, modified-after=, modified-before=, based-on=REPO_URL",
           "type": "string"
         },
         "limit": {

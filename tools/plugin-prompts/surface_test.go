@@ -21,12 +21,12 @@ func TestCheckToolSurface(t *testing.T) {
 	}
 	write("ok.md.tmpl", "Use mark_lookup then mark_fetch; mark_worlds lists worlds.\n")
 	if err := checkToolSurface(root); err != nil {
-		t.Fatalf("lean references rejected: %v", err)
+		t.Fatalf("known references rejected: %v", err)
 	}
-	write("bad.md.tmpl", "Run mark_graph.\nThen mark_graph_export the store.\n")
+	write("bad.md.tmpl", "Run mark_explore.\nThen mark_graph the store.\n")
 	err := checkToolSurface(root)
-	if err == nil || !strings.Contains(err.Error(), "bad.md.tmpl:2 references mark_graph_export") {
-		t.Fatalf("advanced reference not reported: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "bad.md.tmpl:2 references unknown mark_graph") {
+		t.Fatalf("removed tool not reported: %v", err)
 	}
 	write("bad.md.tmpl", "Call mark_doctor, then mark_mystery.\n")
 	err = checkToolSurface(root)
@@ -35,7 +35,7 @@ func TestCheckToolSurface(t *testing.T) {
 	}
 }
 
-func TestRepositoryPromptsStayOnLeanSurface(t *testing.T) {
+func TestRepositoryPromptsNameServedTools(t *testing.T) {
 	root, err := findRoot()
 	if err != nil {
 		t.Skip("not inside the repository")

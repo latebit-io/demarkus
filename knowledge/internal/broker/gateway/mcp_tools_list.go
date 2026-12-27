@@ -21,10 +21,6 @@ func mcpTools() []mcp.Tool {
 		markPublishTool(),
 		markAppendTool(),
 		markArchiveTool(),
-		markDiscoverTool(),
-		markBacklinksTool(),
-		markGraphTool(),
-		markGraphExportTool(),
 		markWorldsTool(),
 		markPresenceTool(),
 		markDoctorTool(),
@@ -35,7 +31,7 @@ func mcpTools() []mcp.Tool {
 
 func markFetchTool() mcp.Tool { return mcpfmt.FetchTool(mcpURLDesc, "") }
 
-func markExploreTool() mcp.Tool { return mcpfmt.ExploreTool(mcpURLDesc, "") }
+func markExploreTool() mcp.Tool { return mcpfmt.ExploreTool(mcpURLDesc, "Links are recorded per pod.") }
 
 func markListTool() mcp.Tool { return mcpfmt.ListTool(mcpURLDesc, "") }
 
@@ -71,19 +67,6 @@ func markDoctorTool() mcp.Tool {
 func markCurateTool() mcp.Tool { return mcpfmt.CurateTool(mcpURLDesc, "") }
 
 func markPromoteTool(phases []string) mcp.Tool { return mcpfmt.PromoteTool(mcpURLDesc, "", phases) }
-
-func markDiscoverTool() mcp.Tool {
-	return mcpfmt.NewTool("mark_discover",
-		mcp.WithDescription(mcpfmt.DiscoverDescription),
-		mcp.WithString("url", mcp.Required(), mcp.Description(mcpURLDesc)),
-	)
-}
-
-func markBacklinksTool() mcp.Tool { return mcpfmt.BacklinksTool(mcpURLDesc, "The store is per pod.") }
-
-func markGraphTool() mcp.Tool { return mcpfmt.GraphTool(mcpURLDesc, "") }
-
-func markGraphExportTool() mcp.Tool { return mcpfmt.GraphExportTool("") }
 
 func markPresenceTool() mcp.Tool {
 	return mcpfmt.NewTool("mark_presence",

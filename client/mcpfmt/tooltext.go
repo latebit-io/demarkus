@@ -19,13 +19,14 @@ import (
 // only its URL wording and an optional suffix, so one operation has one schema
 // on both transports. Every string here is paid in tokens on each model turn.
 
-// Descriptions the surfaces still compose themselves (lookup, discover,
-// resolve, index) because their arguments differ by transport.
+// MaxCrawlDepth is the deepest crawl mark_explore runs.
+const MaxCrawlDepth = 5
+
+// Descriptions of arguments that differ by transport.
 const (
 	LookupDescription   = "Catalog lookup by subject: matches tags and title; match=body also matches section text. Importance-ranked table (path, importance, title, tags; body rows add #anchor and a snippet); budget>0 appends sections."
-	DiscoverDescription = "Fetch the agent manifest (/.well-known/agent-manifest.md): purpose, key paths, auth, usage. not-found if absent."
 	QueryDesc           = "subject matched against tags and titles (min 2 chars); '*' for all"
-	FilterDesc          = "comma-separated key=value: tag=, modified-after=, modified-before=, based-on="
+	FilterDesc          = "comma-separated key=value: tag=, modified-after=, modified-before=, based-on=REPO_URL"
 	LimitDesc           = "max results (default 10, cap 1000)"
 	MatchDesc           = "catalog (default) or body"
 	ExpectedVersionDesc = "version from prior fetch; 0 to create"
@@ -56,19 +57,15 @@ func DocumentScope(raw, path string) string {
 }
 
 const (
-	fetchDescription        = "Fetch a document: status, version, title, markdown body; over 8KB an outline (headings with #anchors), url#<anchor> one section, force=true the full body. Unchanged re-fetch returns a short notice. <dir>/.context reads a session primer: hub, newest journal entries, active work."
-	listDescription         = "List documents and subdirectories; first-page adr/ listings add next: (unused decision number). Archived hidden unless include_archived; while complete=false pass next-cursor as cursor. For one document prefer mark_explore."
-	versionsDescription     = "Version history: total and current version, hash chain validity, per-version timestamps."
-	publishDescription      = "Publish or update a document; expected_version from prior fetch, 0 to create; an update keeps omitted metadata except retention and overrides, empty value removes a key; a first version gets a hub link (hubs:); a note lists kept keys, dropped tags, style or hub problems. On conflict the default (merge) returns a merged candidate (git markers where edits clash) to review and republish at publish-at-version."
-	appendDescription       = "Append markdown to an existing document. expected_version optional; omitted or 0 resolves the current version. Catalog metadata (tags, importance, title, type) carries over; change it via mark_publish. route=today: url is a directory, the entry goes to its journal/<YYYY-MM-DD>.md (created when absent, hubs linked, tags widened; an archived scope refuses); a repeated entry is reported present, not written."
-	archiveDescription      = "Archive a document: fetches as 'archived', history kept. recursive=true: url is a directory, every live document under it. Ancestor hubs drop the bullets that only linked what was archived."
-	curateDescription       = "Bring one document into shape: style findings, a proposed mechanical fix (an edit, or at 8KB a split into a hub plus topic files with anchors kept), inbound links to repoint, a proposal hash. A directory url (trailing /) proposes mark_doctor's fixable findings under it, up to 100 writes. apply=true with the hash writes it at the reported versions."
-	promoteDescription      = "Promote a document to a shared knowledge system, by phase. A write needs the packet from the report before it."
-	backlinksDescription    = "Documents linking to a URL, from the revision-aware graph store, with bounded source revalidation. Freshness, provenance and typed relations also appear in mark_explore."
-	graphDescription        = "Crawl outbound links from a document to depth: link graph with edge provenance and rel-* typed relations. External links recorded, not followed. Feeds the graph store for mark_backlinks."
-	graphExportDescription  = "Export the graph store as publishable markdown with mark:// links. Run mark_graph first."
-	graphPublishDescription = "Export the graph store and publish it to /graph.md (mark_graph_export + mark_publish). Run mark_graph first."
-	doctorDescription       = "Read-only hygiene audit of a store or directory: broken links, orphans, missing hubs, untagged or untyped documents, write-policy compliance under the floor (axes, fields, allowed values), secrets and personal data, duplicates, hub and document shape, style, a stale style guide, ADR gaps. Bounded; Coverage lists gaps. deep: metadata lost across versions. promotion: candidates for a shared knowledge system."
+	fetchDescription    = "Fetch a document: status, version, title, markdown body; over 8KB an outline (headings with #anchors), url#<anchor> one section, force=true the full body. Unchanged re-fetch returns a short notice. <dir>/.context reads a session primer: hub, newest journal entries, active work."
+	listDescription     = "List documents and subdirectories; first-page adr/ listings add next: (unused decision number). Archived hidden unless include_archived; while complete=false pass next-cursor as cursor. For one document prefer mark_explore."
+	versionsDescription = "Version history: total and current version, hash chain validity, per-version timestamps."
+	publishDescription  = "Publish or update a document; expected_version from prior fetch, 0 to create; an update keeps omitted metadata except retention and overrides, empty value removes a key; a first version gets a hub link (hubs:); a note lists kept keys, dropped tags, style or hub problems. On conflict the default (merge) returns a merged candidate (git markers where edits clash) to review and republish at publish-at-version."
+	appendDescription   = "Append markdown to an existing document. expected_version optional; omitted or 0 resolves the current version. Catalog metadata (tags, importance, title, type) carries over; change it via mark_publish. route=today: url is a directory, the entry goes to its journal/<YYYY-MM-DD>.md (created when absent, hubs linked, tags widened; an archived scope refuses); a repeated entry is reported present, not written."
+	archiveDescription  = "Archive a document: fetches as 'archived', history kept. recursive=true: url is a directory, every live document under it. Ancestor hubs drop the bullets that only linked what was archived."
+	curateDescription   = "Bring one document into shape: style findings, a proposed mechanical fix (an edit, or at 8KB a split into a hub plus topic files with anchors kept), inbound links to repoint, a proposal hash. A directory url (trailing /) proposes mark_doctor's fixable findings under it, up to 100 writes. apply=true with the hash writes it at the reported versions."
+	promoteDescription  = "Promote a document to a shared knowledge system, by phase. A write needs the packet from the report before it."
+	doctorDescription   = "Read-only hygiene audit of a store or directory: broken links, orphans, missing hubs, untagged or untyped documents, write-policy compliance under the floor (axes, fields, allowed values), secrets and personal data, duplicates, hub and document shape, style, a stale style guide, ADR gaps. Bounded; Coverage lists gaps. deep: metadata lost across versions. promotion: candidates for a shared knowledge system."
 
 	forceDesc           = "full body regardless of size or unchanged status (default false)"
 	includeArchivedDesc = "include archived documents and all-archived directories (default false)"
@@ -81,7 +78,7 @@ const (
 	appendTagsDesc      = "with route=today: comma-separated subjects of the entry, added to the journal's tags"
 	onConflictDesc      = "merge (default): merged candidate body to review and republish at publish-at-version; fail: raw conflict status"
 	metadataDesc        = "string values stored with the document: tags (comma-separated) and importance (0-1) rank mark_lookup; rel-<predicate> declares a typed relation (e.g. rel-supersedes: /adr/0002.md); other keys stored opaquely. retention (positive int) permanently deletes all but the newest N versions on this and every later write carrying it: irreversible, confirm with the user first"
-	depthDesc           = "max link depth (default 2, max 5)"
+	depthDesc           = "crawl links this deep first, 1-5: fills backlinks and relations, names links that fail"
 	recursiveDesc       = "archive every live document under the directory url (default false)"
 	expectedDocsDesc    = "with recursive: approved live count; another refuses (0: unchecked)"
 	curateApplyDesc     = "write the proposal (default false: report only)"
@@ -89,7 +86,6 @@ const (
 	promotePhaseDesc    = "which phase to run"
 	doctorDeepDesc      = "walk version history for lost metadata (default false)"
 	doctorPromotionDesc = "list promotion candidates, promoted ones excluded (default false)"
-	graphRetentionDesc  = "graph versions to keep (default 20; 0 keeps all); older permanently pruned"
 	budgetDesc          = "result tokens for the whole result: matched sections follow the table in rank order, then related documents of the strongest match, under '" + lookupexpand.Delimiter + " path/vN#anchor' lines, whole sections, until spent (default 0: table only)"
 )
 
@@ -129,6 +125,7 @@ func ExploreTool(urlDesc, suffix string) mcp.Tool {
 	options = append(options,
 		describe(ExploreDescription, suffix),
 		mcp.WithString("url", mcp.Required(), mcp.Description(urlDesc)),
+		mcp.WithNumber("depth", mcp.Description(depthDesc), mcp.Min(1), mcp.Max(MaxCrawlDepth)),
 	)
 	options = append(options, neighborhoodParams...)
 	return NewTool("mark_explore", options...)
@@ -152,23 +149,6 @@ func ListTool(urlDesc, suffix string) mcp.Tool {
 func VersionsTool(urlDesc, suffix string) mcp.Tool {
 	return NewTool("mark_versions",
 		describe(versionsDescription, suffix),
-		mcp.WithString("url", mcp.Required(), mcp.Description(urlDesc)),
-	)
-}
-
-// GraphTool builds mark_graph.
-func GraphTool(urlDesc, suffix string) mcp.Tool {
-	return NewTool("mark_graph",
-		describe(graphDescription, suffix),
-		mcp.WithString("url", mcp.Required(), mcp.Description(urlDesc)),
-		mcp.WithNumber("depth", mcp.Description(depthDesc)),
-	)
-}
-
-// BacklinksTool builds mark_backlinks.
-func BacklinksTool(urlDesc, suffix string) mcp.Tool {
-	return NewTool("mark_backlinks",
-		describe(backlinksDescription, suffix),
 		mcp.WithString("url", mcp.Required(), mcp.Description(urlDesc)),
 	)
 }
@@ -288,21 +268,6 @@ func (a promoteArg) phaseDesc(served []string) string {
 	return strings.Join(parts, "; ")
 }
 
-// GraphExportTool builds mark_graph_export, which takes no arguments.
-func GraphExportTool(suffix string) mcp.Tool {
-	return NewTool("mark_graph_export", describe(graphExportDescription, suffix))
-}
-
-// GraphPublishTool builds mark_graph_publish; targetDesc describes the graph document argument.
-func GraphPublishTool(targetDesc, suffix string) mcp.Tool {
-	return NewTool("mark_graph_publish",
-		describe(graphPublishDescription, suffix),
-		mcp.WithString("url", mcp.Required(), mcp.Description(targetDesc)),
-		mcp.WithNumber("expected_version", mcp.Required(), mcp.Description(ExpectedVersionDesc)),
-		mcp.WithNumber("retention", mcp.Description(graphRetentionDesc)),
-	)
-}
-
 // budgetParam is the lookup argument for expanded sections, in result tokens.
 const budgetParam = "budget"
 
@@ -339,38 +304,6 @@ func DoctorTool(urlDesc, suffix string) mcp.Tool {
 		mcp.WithBoolean("deep", mcp.Description(doctorDeepDesc)),
 		mcp.WithBoolean("promotion", mcp.Description(doctorPromotionDesc)),
 	)
-}
-
-// The tool vocabulary lives in protocol/toolvocab so the tiers can use it
-// without this package; these names keep the surfaces' call sites.
-const (
-	ProfileLean = toolvocab.ProfileLean
-	ProfileFull = toolvocab.ProfileFull
-)
-
-// KnownTools and AdvancedTools are checked by plugin-prompts; StoreWriteTools
-// is the set every host's write-gate matcher names.
-var (
-	KnownTools      = toolvocab.Known
-	AdvancedTools   = toolvocab.Advanced
-	StoreWriteTools = toolvocab.StoreWrite
-)
-
-// ValidProfile rejects anything but the two named profiles.
-func ValidProfile(profile string) error { return toolvocab.ValidProfile(profile) }
-
-// ProfileIncludes reports whether the profile exposes the named tool.
-func ProfileIncludes(profile, name string) bool { return toolvocab.ProfileIncludes(profile, name) }
-
-// ProfileTools filters a full tool list down to the profile.
-func ProfileTools(profile string, full []mcp.Tool) []mcp.Tool {
-	selected := make([]mcp.Tool, 0, len(full))
-	for i := range full {
-		if ProfileIncludes(profile, full[i].Name) {
-			selected = append(selected, full[i])
-		}
-	}
-	return selected
 }
 
 // CheckSchemaBudget fails when the tools/list wire body exceeds budget bytes.

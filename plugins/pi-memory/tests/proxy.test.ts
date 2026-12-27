@@ -53,7 +53,7 @@ test("a proxied write is gated as the server and tool it reaches", async () => {
     ["mcp__team", { tool: "mark_publish" }, "mcp__team__mark_publish"],
     ["mcp__team", { tool: "team_mark_publish" }, "mcp__team__mark_publish"],
     ["mcp__mark_soul", { tool: "mark_soul_mark_append" }, "mcp__mark_soul__mark_append"],
-    ["mcp__a__b", { tool: "mark_graph_publish" }, "mcp__a__b__mark_graph_publish"],
+    ["mcp__a__b", { tool: "mark_curate" }, "mcp__a__b__mark_curate"],
   ] as const) {
     rmSync(file("gate"), { force: true });
     assert.equal((await fire("tool_call", call(toolName, { ...input, args: doc() })))?.block, true, toolName);
@@ -151,7 +151,7 @@ test("approval covers only the write that was approved", async () => {
 
 test("a write through mcp must name its server", async () => {
   const { fire, asked } = session();
-  for (const tool of ["mark_publish", "mark_graph_publish", "team_mark_publish", "corp__mark_append"]) {
+  for (const tool of ["mark_publish", "mark_promote", "team_mark_publish", "corp__mark_append"]) {
     const verdict = await fire("tool_call", call("mcp", { tool, args: doc() }));
     assert.match(verdict?.reason, /Name the MCP server/);
   }

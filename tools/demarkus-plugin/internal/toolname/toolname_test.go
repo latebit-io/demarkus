@@ -16,7 +16,7 @@ func TestParse(t *testing.T) {
 		{"mcp__demarkus-memory__mark_append", "demarkus-memory", "append", true},
 		{"mark_fetch", "", "fetch", true},
 		{"knowledge_mark_publish", "knowledge", "publish", true},
-		{"mcp__corp__mark_graph_publish", "corp", "graph_publish", true},
+		{"mcp__corp__mark_host_setup", "corp", "host_setup", true},
 		{"read_file", "", "", false},
 		// A server name holding "mark_" once shifted the verb and slipped every gate.
 		{"mcp__bookmark__mark_publish", "bookmark", "publish", true},

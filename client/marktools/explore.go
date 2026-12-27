@@ -18,18 +18,11 @@ import (
 // exploreSectionCap bounds each section of the card; overflow reads "+N more".
 const exploreSectionCap = 10
 
-// ExploreArgs are mark_explore's arguments. Relations switches the graph
-// section from backlinks to a page of the document's neighborhood.
+// ExploreArgs are mark_explore's arguments; Depth zero skips the crawl.
 type ExploreArgs struct {
 	URL       string
-	Relations *RelationsArgs
-}
-
-// RelationsArgs page through a document's relations.
-type RelationsArgs struct {
-	Options graphstore.NeighborhoodOptions
-	// Revalidate refreshes the linking sources first; incoming relations need it.
-	Revalidate bool
+	Relations *graphstore.NeighborhoodOptions
+	Depth     int
 }
 
 // Explore summarizes a document and its graph neighborhood.
@@ -50,28 +43,37 @@ func (t *Tools) Explore(ctx context.Context, args ExploreArgs) Result { //nolint
 	if binary {
 		observed.Response.Body = ""
 	}
-	scope, _ := t.graphScope(ctx)
+	scope, scopeErr := t.graphScope(ctx)
+	section := graphSection{scope: scope, unavailable: scopeErr, target: target, relations: args.Relations}
 	cacheWarning := observe(ctx, scope, &target, observed)
 	if result.Response.Status != protocol.StatusOK {
 		out := mcpfmt.Full(result, mcpfmt.FetchKeys...)
 		if cacheWarning != "" {
 			out += mcpfmt.Note(strings.TrimSuffix(cacheWarning, "\n"))
 		}
-		return text(out)
+		return t.withRelations(ctx, out, section)
 	}
 	if binary {
 		notice := nonMarkdownNotice(len(body))
 		if cacheWarning != "" {
 			notice += "\n" + cacheWarning
 		}
-		return text(mcpfmt.FullWith(result, notice, map[string]string{"mode": "binary"}, mcpfmt.FetchKeys...))
+		out := mcpfmt.FullWith(result, notice, map[string]string{"mode": "binary"}, mcpfmt.FetchKeys...)
+		return t.withRelations(ctx, out, section)
+	}
+
+	if args.Relations != nil && args.Relations.Cursor != "" {
+		return t.withRelations(ctx, mcpfmt.FullWith(result, cacheWarning, nil, mcpfmt.FetchKeys...), section)
 	}
 
 	var b strings.Builder
 	writeDocumentSections(&b, body)
 	b.WriteByte('\n')
 	b.WriteString(cacheWarning)
-	if bad := t.writeGraphSection(ctx, &b, graphSection{scope: scope, target: target, relations: args.Relations}); bad != nil {
+	if args.Depth > 0 {
+		section.writeCrawl(ctx, &b, args.Depth)
+	}
+	if bad := t.writeGraphSection(ctx, &b, section); bad != nil {
 		return *bad
 	}
 	t.writeSiblingsSection(ctx, &b, doc)
@@ -80,6 +82,22 @@ func (t *Tools) Explore(ctx context.Context, args ExploreArgs) Result { //nolint
 	extra := map[string]string{"size": fmt.Sprintf("%d bytes, %d lines", len(body), strings.Count(body, "\n")+1)}
 	addReadWarning(extra, body, result.Response.Metadata)
 	return text(mcpfmt.FullWith(result, b.String(), extra, mcpfmt.FetchKeys...))
+}
+
+// withRelations answers with the relations page and no card.
+func (t *Tools) withRelations(ctx context.Context, out string, g graphSection) Result {
+	if g.relations == nil {
+		return text(out)
+	}
+	if g.scope != nil {
+		g.scope.seed(ctx, g.target)
+	}
+	var b strings.Builder
+	b.WriteString(out + "\n")
+	if bad := t.writeGraphSection(ctx, &b, g); bad != nil {
+		return *bad
+	}
+	return text(b.String())
 }
 
 func observe(ctx context.Context, scope *GraphScope, target *Target, result fetch.Result) string {
@@ -125,32 +143,45 @@ func writeDocumentSections(b *strings.Builder, body string) {
 	cappedList(b, out, exploreSectionCap, "links")
 }
 
-// graphSection is what the card's graph part needs.
+// graphSection is what the card's graph parts need.
 type graphSection struct {
-	scope     *GraphScope
-	target    Target
-	relations *RelationsArgs
+	scope       *GraphScope
+	unavailable error // why scope is nil
+	target      Target
+	relations   *graphstore.NeighborhoodOptions
 }
 
-// writeGraphSection writes backlinks, or a page of relations when asked. A
-// relations query that fails is the one graph problem that fails the card.
+func (g *graphSection) writeCrawl(ctx context.Context, b *strings.Builder, depth int) {
+	b.WriteString("## Crawl\n")
+	if g.scope == nil {
+		fmt.Fprintf(b, "(%v)\n\n", g.unavailable)
+		return
+	}
+	found, err := g.scope.crawl(ctx, &g.target, depth)
+	if err != nil {
+		found = fmt.Sprintf("(crawl failed: %v)\n", err)
+	}
+	b.WriteString(found + "\n")
+}
+
+// writeGraphSection writes backlinks, or relations when asked for.
 func (t *Tools) writeGraphSection(ctx context.Context, b *strings.Builder, g graphSection) *Result {
 	if g.scope == nil {
 		section := "Backlinks"
 		if g.relations != nil {
 			section = "Relations"
 		}
-		fmt.Fprintf(b, "## %s\n(graph store unavailable)\n", section)
+		fmt.Fprintf(b, "## %s\n(%v)\n", section, g.unavailable)
 		return nil
 	}
 	if g.relations == nil {
 		b.WriteString(mcpfmt.FormatExploreBacklinks(g.scope.Store.BacklinksEnriched(g.target.NodeURL)))
 		return nil
 	}
-	if g.relations.Revalidate {
+	if g.relations.Direction != graphstore.NeighborhoodOutgoing {
 		b.WriteString(g.scope.Store.RevalidateBacklinks(ctx, g.target.NodeURL, g.scope.Fetch))
 	}
-	page, err := g.scope.Store.Neighborhood(g.target.NodeURL, g.relations.Options)
+	page, err := g.scope.Store.Neighborhood(g.target.NodeURL, *g.relations)
 	if err != nil {
 		bad := failure("query relations: %v", err)
 		return &bad

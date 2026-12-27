@@ -32,7 +32,10 @@ func worldGraphBody() string {
 }
 
 // seedingDispatcher scripts /graph.md on team-a with the given etag.
-func unavailableSeedSource(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+func unavailableSeedSource(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+	if title := map[string]string{"/b.md": "Page B", "/docs/a.md": "Applications", "/alpha.md": "Alpha"}[r.Path]; title != "" {
+		return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# " + title + "\n"}}, nil
+	}
 	return fetch.Result{}, fmt.Errorf("source unavailable during seed contract test")
 }
 
@@ -118,11 +121,9 @@ func TestSeedConsumesDeriverExportContract(t *testing.T) {
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
 
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://alpha/docs/a.md",
-	}))
+	res, err := g.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://alpha/docs/a.md"))
 	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
+		t.Fatalf("handleMarkExplore: %v", err)
 	}
 	text := toolResultText(t, res)
 	// index.md's plain link and b.md's typed rel edge.
@@ -168,11 +169,9 @@ func TestSeedTranslatesInternalAddressesToWorldNames(t *testing.T) {
 	}
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
 
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://team-a/b.md",
-	}))
+	res, err := g.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://team-a/b.md"))
 	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
+		t.Fatalf("handleMarkExplore: %v", err)
 	}
 	text := toolResultText(t, res)
 	if !strings.Contains(text, "Page A") || !strings.Contains(text, "mark://team-a/a.md") {
@@ -207,11 +206,9 @@ func TestSeedFindsAggregateOnAnotherWorld(t *testing.T) {
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
 
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://team-a/b.md",
-	}))
+	res, err := g.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://team-a/b.md"))
 	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
+		t.Fatalf("handleMarkExplore: %v", err)
 	}
 	if text := toolResultText(t, res); !strings.Contains(text, "mark://team-a/a.md") {
 		t.Errorf("hub-world aggregate not found from a team-a query:\n%s", text)
@@ -230,18 +227,13 @@ func TestSeedFindsAggregateOnAnotherWorld(t *testing.T) {
 	}
 }
 
-// TestHandleMarkBacklinksColdPodSeedsFromWorldGraph is the headline
-// behavior: a cold gateway answers backlinks from the world's
-// published /graph.md with no prior crawl.
-func TestHandleMarkBacklinksColdPodSeedsFromWorldGraph(t *testing.T) {
+func TestExploreColdPodSeedsFromWorldGraph(t *testing.T) {
 	d := seedingDispatcher("hub-etag-1")
 	g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
 
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://team-a/b.md",
-	}))
+	res, err := g.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://team-a/b.md"))
 	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
+		t.Fatalf("handleMarkExplore: %v", err)
 	}
 	if res.IsError {
 		t.Fatalf("isError = true: %s", toolResultText(t, res))
@@ -252,8 +244,8 @@ func TestHandleMarkBacklinksColdPodSeedsFromWorldGraph(t *testing.T) {
 	}
 	d.Lock()
 	defer d.Unlock()
-	if len(d.FetchCalls) != 1 {
-		t.Errorf("source revalidation fetches = %d, want 1", len(d.FetchCalls))
+	if len(d.FetchCalls) != 2 {
+		t.Errorf("fetches = %d, want the document and one source revalidation", len(d.FetchCalls))
 	}
 	if len(d.SeedCalls) != 2 || d.SeedCalls[0].Path != graphstore.SnapshotManifestPath || d.SeedCalls[1].Path != "/graph.md" {
 		t.Errorf("fetchCondCalls = %+v, want snapshot then export checks", d.SeedCalls)
@@ -315,11 +307,9 @@ func TestSeedReadsTheWorldCheckpointFromTheHub(t *testing.T) {
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
 
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://team-a/b.md",
-	}))
+	res, err := g.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://team-a/b.md"))
 	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
+		t.Fatalf("handleMarkExplore: %v", err)
 	}
 	if text := toolResultText(t, res); !strings.Contains(text, "mark://team-a/a.md") || !strings.Contains(text, "Page A") {
 		t.Errorf("checkpoint backlink missing:\n%s", text)
@@ -379,9 +369,9 @@ func TestCheckpointAgreesWithTheGatewaysOwnWriteObservation(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("handleMarkPublish = (%+v, %v)", res, err)
 	}
-	res, err = g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{"url": "mark://team-a/alpha.md"}))
+	res, err = g.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://team-a/alpha.md"))
 	if err != nil || res.IsError {
-		t.Fatalf("handleMarkBacklinks = (%+v, %v)", res, err)
+		t.Fatalf("handleMarkExplore = (%+v, %v)", res, err)
 	}
 	text := toolResultText(t, res)
 	if !strings.Contains(text, "mark://team-a/zeta.md") {
@@ -422,7 +412,7 @@ func TestCheckpointRowsRecordTheWorldsAddressAsSource(t *testing.T) {
 		FetchFn: unavailableSeedSource,
 	}
 	g := newGatewayWithDispatcher(t, cfg, d)
-	if _, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{"url": "mark://team-a/alpha.md"})); err != nil {
+	if _, err := g.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://team-a/alpha.md")); err != nil {
 		t.Fatal(err)
 	}
 	node := g.knowledgeGraph.graphStore.GetNode("mark://team-a/zeta.md")

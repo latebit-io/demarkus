@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -687,6 +688,61 @@ func TestAntigravityCommandsRenderAsSkills(t *testing.T) {
 	for _, want := range []string{"memory/soul-journal", "memory/remember", "memory/soul-join", "knowledge/knowledge-join", "knowledge/knowledge-promote"} {
 		if !skills[want] {
 			t.Errorf("no antigravity skill %s; have %v", want, skills)
+		}
+	}
+}
+
+func TestPluginsExposeEverySkillTheyName(t *testing.T) {
+	root, err := findRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifacts, err := renderAll(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipped, named := map[string]bool{}, map[string]string{}
+	piSkills := map[string][]string{}
+	reference := regexp.MustCompile(`\$(demarkus-(?:memory|knowledge)):([a-z-]+)`)
+	for _, a := range artifacts {
+		if a.Target == nil {
+			continue
+		}
+		dir, isSkill := strings.CutSuffix(filepath.ToSlash(a.Path), "/SKILL.md")
+		switch a.Target.Harness {
+		case "codex":
+			if isSkill {
+				shipped["demarkus-"+a.Target.Surface+":"+filepath.Base(dir)] = true
+			}
+			for _, ref := range reference.FindAllStringSubmatch(string(a.Content), -1) {
+				named[ref[1]+":"+ref[2]] = a.Path
+			}
+		case "pi":
+			if isSkill {
+				piSkills[a.Target.Output] = append(piSkills[a.Target.Output], "./skills/"+filepath.Base(dir)+"/SKILL.md")
+			}
+		}
+	}
+	if len(named) == 0 || len(piSkills) != 2 {
+		t.Fatalf("found %d Codex references and %d Pi plugins", len(named), len(piSkills))
+	}
+	for ref, path := range named {
+		if !shipped[ref] {
+			t.Errorf("%s names %s, which no Codex plugin ships", path, ref)
+		}
+	}
+	for output, skills := range piSkills {
+		raw, err := os.ReadFile(filepath.Join(root, output, "package.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest struct{ Pi struct{ Skills []string } }
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(skills)
+		if !slices.Equal(manifest.Pi.Skills, skills) {
+			t.Errorf("%s/package.json exposes %v, the plugin ships %v", output, manifest.Pi.Skills, skills)
 		}
 	}
 }

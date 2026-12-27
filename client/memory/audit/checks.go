@@ -84,9 +84,9 @@ func (a *audit) checkLinks(ctx context.Context) {
 			}
 			switch {
 			case live(status):
-			case status == protocol.StatusArchived:
+			case status == protocol.StatusArchived && !elsewhere(target):
 				a.leads.unlink = append(a.leads.unlink, unlinkLead{path: p, target: target, check: CheckBrokenLinks, what: "archived documents", findings: a.brokenLink(p, target, status, "drop the link")})
-			case status == protocol.StatusNotFound:
+			case status == protocol.StatusNotFound, status == protocol.StatusArchived:
 				a.brokenLink(p, target, status, "fix the link or restore the target")
 			default:
 				a.add(CheckUnresolved, p, "-> "+target+" (fetch: "+status+")", "check access or the server, then re-run")
@@ -109,8 +109,14 @@ func (a *audit) graphLink(d *document, target string) {
 	a.leads.unlink = append(a.leads.unlink, unlinkLead{path: d.path, target: target, check: CheckStaleIndex, what: "generated graph data", findings: []int{found}})
 }
 
+func elsewhere(target string) bool { return !strings.HasPrefix(target, "/") }
+
 func (a *audit) confirm(ctx context.Context, target string) string {
-	resp, err := a.store.Fetch(ctx, target)
+	read := a.store.Fetch
+	if elsewhere(target) {
+		read = a.opts.Elsewhere
+	}
+	resp, err := read(ctx, target)
 	if err != nil {
 		a.note("confirm %s failed: %v", target, err)
 		return "error"

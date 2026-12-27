@@ -297,32 +297,3 @@ func TestArchive(t *testing.T) {
 		t.Errorf("a surface without a Writer must refuse writes, got %+v", got)
 	}
 }
-
-func TestDiscover(t *testing.T) {
-	manifest := fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# Agent Manifest\n", Metadata: map[string]string{"version": "2"}}}
-	backend := &fetchtest.Client{
-		FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) { return manifest, nil },
-	}
-	hooks := directHooks()
-	hooks.Resolve = func(_ context.Context, raw string) (marktools.Target, error) {
-		if raw == "" {
-			return marktools.Target{}, marktools.Verbatim("no server specified: provide a URL or set -host")
-		}
-		return marktools.Target{Host: "host:6309", Path: raw}, nil
-	}
-	tools := newTools(t, backend, hooks)
-
-	got := tools.Discover(t.Context(), "/some/doc.md")
-	if got.IsError || got.Text != mcpfmt.Full(manifest, "version", "modified") {
-		t.Errorf("Discover = %+v", got)
-	}
-	// Whatever the URL names, discovery reads the server's manifest, and with the
-	// host's token like any other read: a server may require one.
-	want := fetch.FetchRequest{Host: "host:6309", Path: protocol.WellKnownManifestPath, Token: "token-for-host:6309"}
-	if len(backend.FetchCalls) != 1 || backend.FetchCalls[0] != want {
-		t.Errorf("calls = %+v, want %+v", backend.FetchCalls, want)
-	}
-	if got := tools.Discover(t.Context(), ""); !got.IsError || got.Text != "no server specified: provide a URL or set -host" {
-		t.Errorf("no server = %+v", got)
-	}
-}

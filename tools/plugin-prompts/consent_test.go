@@ -256,7 +256,7 @@ func TestRenderCursorConsentBrands(t *testing.T) {
 			t.Errorf("%s lacks hooks/run.sh", name)
 		}
 	}
-	const recallRead = "./hooks/run.sh cursor memory recall-first\tmark_lookup|mark_fetch|mark_explore|mark_discover\tfalse"
+	const recallRead = "./hooks/run.sh cursor memory recall-first\tmark_lookup|mark_fetch|mark_explore\tfalse"
 	for _, name := range []string{"plain", "acme-brain"} {
 		hooks := cursorHooks(t, files[name+"/hooks/hooks.json"])
 		before := hooks["beforeMCPExecution"]

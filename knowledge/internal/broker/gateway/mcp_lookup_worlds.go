@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -27,7 +26,6 @@ import (
 )
 
 const (
-	retiredLookupAll      = "mark_lookup_all"
 	defaultLookupAllLimit = 10
 	maxLookupAllResults   = 1000
 	lookupAllWorkers      = 8
@@ -61,16 +59,6 @@ type lookupAllWorldResult struct {
 	pins      bool // the world's table had a Pins column
 	lacking   bool
 	err       error
-}
-
-func (g *Gateway) handleMarkLookupAll(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	g.deps.Log.Info("retired tool called", "tool", req.Params.Name, "client", toolAgent(ctx))
-	scope := url.URL{Path: req.GetString("scope", "/")}
-	args := map[string]any{}
-	maps.Copy(args, req.GetArguments())
-	args["url"] = scope.String()
-	req.Params.Arguments = args
-	return g.handleMarkLookup(ctx, req)
 }
 
 func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktools.LookupArgs) (*mcp.CallToolResult, error) {
@@ -388,7 +376,7 @@ func (r *lookupAllReport) table() string {
 		b.WriteString(render.UnmatchedNote(r.unmatched))
 	}
 	if len(r.catalogWorlds) > 0 {
-		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ")))
+		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ") + "; " + mcpfmt.NotAbsence))
 	}
 	if len(r.pinlessWorlds) > 0 {
 		b.WriteString(mcpfmt.Note(mcpfmt.PinsMissingNote + ": " + strings.Join(r.pinlessWorlds, ", ")))
@@ -401,6 +389,10 @@ func (r *lookupAllReport) table() string {
 		for _, failure := range r.failures {
 			fmt.Fprintf(&b, "| %s | %s |\n", lookuptable.Escape(failure.world), lookuptable.Escape(failure.err.Error()))
 		}
+		b.WriteString(mcpfmt.Note(mcpfmt.NotAbsence))
+	}
+	if r.worlds == 0 {
+		b.WriteString(mcpfmt.Note("no readable worlds, nothing was searched"))
 	}
 	return b.String()
 }

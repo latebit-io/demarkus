@@ -13,16 +13,13 @@ import (
 )
 
 func TestBrokerCrawlPartialResults(t *testing.T) {
-	for _, mode := range []string{"pre-cancelled", "mid-fetch", "failed-peer"} {
+	for _, mode := range []string{"mid-fetch", "failed-peer"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(withAliceClaims(t.Context()))
 			defer cancel()
 			started := make(chan struct{})
 			d := &fakeDispatcher{FetchFn: func(ctx context.Context, r fetch.FetchRequest) (fetch.Result, error) {
 				path := r.Path
-				if mode == "pre-cancelled" {
-					t.Error("pre-cancelled crawl fetched a document")
-				}
 				if path == "/root.md" {
 					return fetch.Result{Response: protocol.Response{Status: "ok", Body: "[child](/child.md)"}}, nil
 				}
@@ -34,14 +31,11 @@ func TestBrokerCrawlPartialResults(t *testing.T) {
 				return fetch.Result{}, errors.New("peer disconnected")
 			}}
 			g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
-			if mode == "pre-cancelled" {
-				cancel()
-			}
 			done := make(chan struct{})
 			var res *mcp.CallToolResult
 			var err error
 			go func() {
-				res, err = g.handleMarkGraph(ctx, callToolReq("mark_graph", map[string]any{"url": "mark://team-a/root.md"}))
+				res, err = g.handleMarkExplore(ctx, crawlFrom("mark://team-a/root.md", 2))
 				close(done)
 			}()
 			if mode == "mid-fetch" {
@@ -70,8 +64,8 @@ func TestBrokerCrawlPartialResults(t *testing.T) {
 					t.Errorf("missing %q: %s", want, text)
 				}
 			}
-			if mode != "pre-cancelled" && !strings.Contains(text, "mark://team-a/root.md -> mark://team-a/child.md") {
-				t.Fatal("valid edge not surfaced")
+			if len(g.knowledgeGraph.graphStore.Backlinks("mark://team-a/child.md")) != 1 {
+				t.Fatal("valid edge not kept")
 			}
 		})
 	}

@@ -8,13 +8,10 @@ import (
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/links"
-	"github.com/latebit-io/demarkus/client/marktools"
-	"github.com/latebit-io/demarkus/client/mcpbind"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/knowledge/internal/broker/core"
 	"github.com/latebit-io/demarkus/protocol"
-	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // crawlFetchFn returns graphstore.CrawlAndPersist's best-effort fetchFunc
@@ -152,24 +149,4 @@ func (g *Gateway) translateSeedURLs(nodes []graphstore.StoredNode, edges []graph
 		edges[i].From = translate(edges[i].From)
 		edges[i].To = translate(edges[i].To)
 	}
-}
-
-func (g *Gateway) handleMarkBacklinks(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go's AddTool API
-	raw, err := mcpbind.URL(&req)
-	if err != nil {
-		return mcpbind.Refused(err), nil
-	}
-	return g.run(func(t *marktools.Tools) marktools.Result { return t.Backlinks(ctx, raw) })
-}
-
-func (g *Gateway) handleMarkGraph(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	args, err := mcpbind.Graph(&req)
-	if err != nil {
-		return mcpbind.Refused(err), nil
-	}
-	return g.run(func(t *marktools.Tools) marktools.Result { return t.Graph(ctx, args) })
-}
-
-func (g *Gateway) handleMarkGraphExport(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic // signature required by mcp-go
-	return g.run(func(t *marktools.Tools) marktools.Result { return t.GraphExport(ctx) })
 }

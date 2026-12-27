@@ -90,7 +90,7 @@ func TestRecallFirstAllowsAfterASoulRead(t *testing.T) {
 func TestRecallFirstCallsThatDoNotSettle(t *testing.T) {
 	for _, tool := range []string{
 		"ToolSearch", "Skill",
-		"mcp__knowledge__mark_lookup_all", "mcp__soul__mark_publish", "mcp__soul__mark_list", "MCP:mark_lookup",
+		"mcp__knowledge__mark_lookup", "mcp__soul__mark_publish", "mcp__soul__mark_list", "MCP:mark_lookup",
 	} {
 		t.Run(tool, func(t *testing.T) {
 			recallHome(t)

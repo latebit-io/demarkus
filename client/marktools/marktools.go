@@ -59,23 +59,19 @@ type Site string
 
 // Sites, one per backend call a tool makes.
 const (
-	SiteVersions     Site = "versions"
-	SiteList         Site = "list"
-	SiteLookup       Site = "lookup"
-	SiteDiscover     Site = "discover"
-	SiteArchive      Site = "archive"
-	SiteFetch        Site = "fetch"
-	SitePublish      Site = "publish"
-	SiteAppend       Site = "append"
-	SiteExplore      Site = "explore"
-	SiteGraphPublish Site = "graph publish"
+	SiteVersions Site = "versions"
+	SiteList     Site = "list"
+	SiteLookup   Site = "lookup"
+	SiteArchive  Site = "archive"
+	SiteFetch    Site = "fetch"
+	SitePublish  Site = "publish"
+	SiteAppend   Site = "append"
+	SiteExplore  Site = "explore"
 )
 
 // Hooks are what differs between surfaces. Resolve is required.
 type Hooks struct {
-	// Resolve turns a tool's url argument into a Target. Its error is shown
-	// after "invalid URL: " unless it is Verbatim. An empty url asks for the
-	// surface's default server, which a surface without one refuses.
+	// Resolve errors follow "invalid URL: ".
 	Resolve func(ctx context.Context, raw string) (Target, error)
 	// ReadToken is the token a read sends to host; nil sends none.
 	ReadToken func(ctx context.Context, host string) string
@@ -119,7 +115,8 @@ type Tools struct {
 	backend Backend
 	hooks   Hooks
 	// named is how a doctor report names this surface's commands (SetCommands).
-	named Commands
+	named       Commands
+	otherStores bool
 }
 
 // New refuses a nil backend and a missing Resolve hook: every tool needs both.
@@ -149,10 +146,6 @@ func failure(format string, args ...any) Result {
 func (t *Tools) resolve(ctx context.Context, raw string) (Target, *Result) {
 	target, err := t.hooks.Resolve(ctx, raw)
 	if err != nil {
-		if verbatim, ok := errors.AsType[verbatimError](err); ok {
-			bad := failure("%s", verbatim.text)
-			return Target{}, &bad
-		}
 		bad := failure("invalid URL: %v", err)
 		return Target{}, &bad
 	}
@@ -190,11 +183,8 @@ func (t *Tools) errText(site Site, host string, err error) string {
 
 // defaultErrText words a failure by the verb sent, not by the tool that sent it.
 func defaultErrText(site Site, err error) string {
-	switch site {
-	case SiteExplore:
+	if site == SiteExplore {
 		site = SiteFetch
-	case SiteGraphPublish:
-		site = SitePublish
 	}
 	return fmt.Sprintf("%s failed: %v", site, err)
 }
@@ -223,11 +213,3 @@ func (t *Tools) now() time.Time {
 	}
 	return t.hooks.Now()
 }
-
-// Verbatim is a hook error whose text is the tool's whole answer, with no
-// prefix added: a surface's own wording for its own refusals.
-func Verbatim(text string) error { return verbatimError{text: text} }
-
-type verbatimError struct{ text string }
-
-func (e verbatimError) Error() string { return e.text }

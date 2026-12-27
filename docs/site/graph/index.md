@@ -24,9 +24,9 @@ Supersedes, depends on, implements, derives from: whatever your catalog needs. A
 | Tool | What it does |
 |---|---|
 | `mark_lookup` | Find by tag, title, or section text. With a `budget`, returns the matching passages plus the documents related to the best match |
-| `mark_explore` | Orient around one document: outline, links out, backlinks, siblings, grouped by relation |
-| `mark_backlinks` | Who links here, revision-aware, with freshness checks |
-| `mark_graph` | Crawl outbound links to a depth; typed relations included |
+| `mark_explore` | Orient around one document: outline, links out, backlinks, siblings |
+| `mark_explore` with `direction: incoming` | Who links here, grouped by relation, revision-aware, with freshness checks |
+| `mark_explore` with `depth` | Crawl outbound links that deep; typed relations included |
 
 The graph persists between sessions at `~/.mark/graph.json`, shared by the CLI, TUI, and MCP server.
 
@@ -38,7 +38,7 @@ In a [knowledge system](../knowledge/index.md) the server derives the cross-worl
 
 - **Library**: the floor shows every world; each world has a map and a link-graph canvas.
 - **TUI**: in `demarkus-tui`, `d` shows links out, `r` backlinks and typed relations, `t` the whole crawled graph.
-- **Export**: `mark_graph_export` writes the graph as markdown with `mark://` links; `mark_graph_publish` (`demarkus-mcp` only) publishes it at `/graph.md`, which other agents seed from when the world has no snapshot or checkpoint.
+- **Export**: `demarkus graph export` writes the graph as markdown with `mark://` links. Published at `/graph.md` with the CLI, other agents seed from it when the world has no snapshot or checkpoint; `-meta retention=20` keeps its history short.
 
 ## Why a graph
 

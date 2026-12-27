@@ -36,6 +36,7 @@ func TestRequiredArgumentsAreNamed(t *testing.T) {
 		want string
 	}{
 		{"url", func(r *mcp.CallToolRequest) error { _, err := URL(r); return err }, nil, "url is required"},
+		{"blank url", func(r *mcp.CallToolRequest) error { _, err := URL(r); return err }, map[string]any{"url": " "}, "url is required"},
 		{"fetch", func(r *mcp.CallToolRequest) error { _, err := Fetch(r); return err }, nil, "url is required"},
 		{"explore", func(r *mcp.CallToolRequest) error { _, err := Explore(r); return err }, nil, "url is required"},
 		{"list", func(r *mcp.CallToolRequest) error { _, err := List(r); return err }, nil, "url is required"},
@@ -46,7 +47,6 @@ func TestRequiredArgumentsAreNamed(t *testing.T) {
 		{"publish url", func(r *mcp.CallToolRequest) error { _, err := Publish(r); return err }, map[string]any{"body": "b"}, "url is required"},
 		{"publish body", func(r *mcp.CallToolRequest) error { _, err := Publish(r); return err }, map[string]any{"url": "/x"}, "body is required"},
 		{"append body", func(r *mcp.CallToolRequest) error { _, err := Append(r); return err }, map[string]any{"url": "/x"}, "body is required"},
-		{"graph", func(r *mcp.CallToolRequest) error { _, err := Graph(r); return err }, map[string]any{"url": 3}, "url is required"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,25 +109,9 @@ func TestDefaults(t *testing.T) {
 	if err != nil || appendArgs.ExpectedVersion != 0 {
 		t.Errorf("Append = %+v, %v; want version 0 for the body to resolve", appendArgs, err)
 	}
-	graph, err := Graph(call(map[string]any{"url": "/i.md"}))
-	if err != nil || graph.Depth != marktools.DefaultGraphDepth {
-		t.Errorf("Graph = %+v, %v; want depth %d", graph, err, marktools.DefaultGraphDepth)
-	}
-	graph, err = Graph(call(map[string]any{"url": "/i.md", "depth": float64(0)}))
-	if err != nil || graph.Depth != 1 {
-		t.Errorf("Graph = %+v, %v; an explicit 0 is the shallowest crawl on both surfaces", graph, err)
-	}
-	publish := GraphPublish(call(nil))
-	if publish.URL != "" || publish.Retention != defaultGraphRetention || publish.ExpectedVersion != nil {
-		t.Errorf("GraphPublish = %+v; want empty url, default retention, nil version", publish)
-	}
-	publish = GraphPublish(call(map[string]any{"url": "/g.md", "retention": float64(5), "expected_version": float64(2)}))
-	if publish.URL != "/g.md" || publish.Retention != 5 || publish.ExpectedVersion == nil || *publish.ExpectedVersion != 2 {
-		t.Errorf("GraphPublish = %+v", publish)
-	}
 	explore, err := Explore(call(map[string]any{"url": "/d.md"}))
-	if err != nil || explore.Relations != nil {
-		t.Errorf("Explore = %+v, %v; want no relations page unless asked", explore, err)
+	if err != nil || explore.Relations != nil || explore.Depth != 0 {
+		t.Errorf("Explore = %+v, %v; want no relations page and no crawl unless asked", explore, err)
 	}
 	for _, url := range []any{nil, "", "  "} {
 		lookup, err := Lookup(call(map[string]any{"url": url, "query": "q"}))

@@ -97,7 +97,10 @@ func (l exportOnlySeed) Fetch(ctx context.Context, r fetch.FetchRequest) (fetch.
 
 // unavailableSeedSource keeps seeded edges unverified: a source that cannot be
 // reached is unknown, while one that answers not-found loses its edges.
-func unavailableSeedSource(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+func unavailableSeedSource(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+	if r.Path == "/b.md" {
+		return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# B\n"}}, nil
+	}
 	return fetch.Result{}, errors.New("source unavailable during seed test")
 }
 
@@ -116,7 +119,7 @@ func TestSeedGraph_ColdStoreAnswersBacklinks(t *testing.T) {
 	}
 	h := &handler{client: exportOnlySeed{sc}, defaultHost: "mark://host:6309", graphStore: emptyGraphStore(t)}
 
-	res, err := h.markBacklinks(context.Background(), newCallToolRequest(map[string]any{"url": "/b.md"}))
+	res, err := h.markExplore(context.Background(), newCallToolRequest(map[string]any{"url": "/b.md", "direction": "incoming"}))
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -193,7 +196,7 @@ func TestSeedGraph_DefaultHostWithoutPortCanonicalizes(t *testing.T) {
 	}
 	h := &handler{client: exportOnlySeed{sc}, defaultHost: "mark://host", graphStore: emptyGraphStore(t)}
 
-	res, err := h.markBacklinks(context.Background(), newCallToolRequest(map[string]any{"url": "/b.md"}))
+	res, err := h.markExplore(context.Background(), newCallToolRequest(map[string]any{"url": "/b.md", "direction": "incoming"}))
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -215,7 +218,7 @@ func TestSeedGraph_SeedsResolvedHostNotDefault(t *testing.T) {
 	}
 	h := &handler{client: exportOnlySeed{sc}, defaultHost: "mark://elsewhere:6309", graphStore: emptyGraphStore(t)}
 
-	res, err := h.markBacklinks(context.Background(), newCallToolRequest(map[string]any{"url": "mark://host:6309/b.md"}))
+	res, err := h.markExplore(context.Background(), newCallToolRequest(map[string]any{"url": "mark://host:6309/b.md", "direction": "incoming"}))
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
@@ -229,21 +232,22 @@ func TestSeedGraph_SeedsResolvedHostNotDefault(t *testing.T) {
 
 func TestSeedGraph_FetchErrorDegrades(t *testing.T) {
 	sc := &stubClient{
+		FetchFn: unavailableSeedSource,
 		SeedFn: func(_ context.Context, _ fetch.FetchRequest) (fetch.Result, error) {
 			return fetch.Result{}, errors.New("dial refused")
 		},
 	}
 	h := &handler{client: exportOnlySeed{sc}, defaultHost: "mark://host:6309", graphStore: emptyGraphStore(t)}
 
-	res, err := h.markBacklinks(context.Background(), newCallToolRequest(map[string]any{"url": "/b.md"}))
+	res, err := h.markExplore(context.Background(), newCallToolRequest(map[string]any{"url": "/b.md", "direction": "incoming"}))
 	if err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 	if res.IsError {
 		t.Fatalf("seed failure must not fail the tool: %v", res.Content)
 	}
-	if !strings.Contains(resultText(t, res), "No backlinks found") {
-		t.Errorf("expected empty-store hint, got: %s", resultText(t, res))
+	if !strings.Contains(resultText(t, res), "## Relations") {
+		t.Errorf("card without its relations section: %s", resultText(t, res))
 	}
 }
 
@@ -274,7 +278,7 @@ func TestSeedGraph_ExploreBacklinksSeeded(t *testing.T) {
 	}
 }
 
-func TestSeedGraph_MarkGraphSeeds(t *testing.T) {
+func TestSeedGraph_ExploreCrawlSeeds(t *testing.T) {
 	calls := 0
 	sc := &stubClient{
 		FetchFn: func(_ context.Context, _ fetch.FetchRequest) (fetch.Result, error) {
@@ -287,14 +291,14 @@ func TestSeedGraph_MarkGraphSeeds(t *testing.T) {
 	}
 	h := &handler{client: exportOnlySeed{sc}, defaultHost: "mark://host:6309", graphStore: emptyGraphStore(t)}
 
-	if _, err := h.markGraph(context.Background(), newCallToolRequest(map[string]any{"url": "/doc.md", "depth": float64(1)})); err != nil {
+	if _, err := h.markExplore(context.Background(), newCallToolRequest(map[string]any{"url": "/doc.md", "depth": float64(1)})); err != nil {
 		t.Fatalf("unexpected Go error: %v", err)
 	}
 	if calls != 1 {
-		t.Errorf("seed fetches during mark_graph = %d, want 1", calls)
+		t.Errorf("seed fetches during the crawl = %d, want 1", calls)
 	}
 	// Hub context is present alongside the crawl result.
 	if n := h.graphStore.GetNode("mark://host:6309/a.md"); n == nil {
-		t.Error("seeded hub node missing after mark_graph")
+		t.Error("seeded hub node missing after the crawl")
 	}
 }

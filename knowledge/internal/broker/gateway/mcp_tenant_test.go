@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,20 +72,8 @@ func TestMemoryProfileToolsAllClassified(t *testing.T) {
 	}
 }
 
-// TestMemoryProfileExcludesFederationTools pins the surface: no
-// multi-world aggregation, federation, or whole-store graph export.
-func TestMemoryProfileExcludesFederationTools(t *testing.T) {
-	excluded := []string{"mark_lookup_all", "mark_graph_export", "mark_graph_publish"}
-	names := map[string]bool{}
-	for _, tool := range MemoryProfile().Tools {
-		names[tool.Name] = true
-	}
-	for _, name := range excluded {
-		if names[name] {
-			t.Errorf("memory profile must not expose %q", name)
-		}
-	}
-	if !names["mark_worlds"] {
+func TestMemoryProfileKeepsWorlds(t *testing.T) {
+	if !slices.ContainsFunc(MemoryProfile().Tools, func(tool mcp.Tool) bool { return tool.Name == "mark_worlds" }) {
 		t.Error("memory profile must keep mark_worlds (self-only) so clients can learn their world name")
 	}
 }
@@ -167,7 +156,7 @@ func TestTenantGateDeniesUnclassifiedTool(t *testing.T) {
 		called = true
 		return mcp.NewToolResultText("ok"), nil
 	})
-	res, err := h(withAliceClaims(context.Background()), callToolReq("mark_lookup_all", map[string]any{"query": "x"}))
+	res, err := h(withAliceClaims(context.Background()), callToolReq("mark_unclassified", map[string]any{"query": "x"}))
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
@@ -283,21 +272,38 @@ func TestMemoryCrawlNeverLeavesTenantWorld(t *testing.T) {
 		Body:   "# Notes\n\n[leak](mark://bob-w/secret.md)\n[own](mark://alice-w/index.md)\n",
 	}}
 	g := newMemoryGateway(t, brokertest.NewMemoryConfig(), d)
-	h := g.tenantGate(g.toolHandlers()["mark_graph"])
-	res, err := h(withAliceClaims(context.Background()), callToolReq("mark_graph", map[string]any{"url": "mark://alice-w/notes.md"}))
+	h := g.tenantGate(g.handleMarkExplore)
+	res, err := h(withAliceClaims(context.Background()), crawlFrom("mark://alice-w/notes.md", 2))
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
 	if res.IsError {
 		t.Fatalf("own-world crawl denied: %s", toolResultText(t, res))
 	}
+	if !strings.Contains(toolResultText(t, res), "## Crawl\n") {
+		t.Fatalf("no crawl ran: %s", toolResultText(t, res))
+	}
 	assertNoWorldTraffic(t, d, "bob-w")
 }
 
-func tenantGraphCall(t *testing.T, g *Gateway, tenant, tool, path string) string {
+func tenantCrawl(t *testing.T, g *Gateway, tenant, path string) {
 	t.Helper()
-	req := callToolReq(tool, map[string]any{"url": "mark://" + tenant + "-w" + path})
+	req := crawlFrom("mark://"+tenant+"-w"+path, 2)
+	tenantGraphRequest(t, g, tenant, &req)
+}
+
+func tenantBacklinks(t *testing.T, g *Gateway, tenant, path string) string {
+	t.Helper()
+	req := whoLinks("mark://" + tenant + "-w" + path)
 	return tenantGraphRequest(t, g, tenant, &req)
+}
+
+func graphQueries(url string) map[string]*mcp.CallToolRequest {
+	card, incoming := callToolReq("mark_explore", map[string]any{"url": url}), whoLinks(url)
+	return map[string]*mcp.CallToolRequest{
+		"card":     &card,
+		"incoming": &incoming,
+	}
 }
 
 func tenantGraphRequest(t *testing.T, g *Gateway, tenant string, req *mcp.CallToolRequest) string {
@@ -312,32 +318,25 @@ func tenantGraphRequest(t *testing.T, g *Gateway, tenant string, req *mcp.CallTo
 
 func assertTenantBacklinks(t *testing.T, g *Gateway, tenant, foreign string) {
 	t.Helper()
+	url := "mark://" + tenant + "-w/index.md"
 	for _, call := range []struct {
-		tool      string
-		relations bool
-	}{{"mark_backlinks", false}, {"mark_explore", false}, {"mark_explore", true}} {
-		tool := call.tool
-		args := map[string]any{"url": "mark://" + tenant + "-w/index.md"}
-		if call.relations {
-			args["direction"], args["page_size"] = "both", 1
-		}
-		req := callToolReq(tool, args)
+		name, count string
+		args        map[string]any
+	}{
+		{"card", "## Backlinks (1)", map[string]any{"url": url}},
+		{"incoming", "## Relations (1 documents)", map[string]any{"url": url, "direction": "incoming"}},
+		{"both", "## Relations (1 documents)", map[string]any{"url": url, "direction": "both", "page_size": 1}},
+	} {
+		req := callToolReq("mark_explore", call.args)
 		text := tenantGraphRequest(t, g, tenant, &req)
-		count := "Backlinks for mark://" + tenant + "-w/index.md (1)"
-		if tool == "mark_explore" {
-			count = "## Backlinks (1)"
-		}
-		if call.relations {
-			count = "## Relations (1 documents)"
-		}
-		for _, want := range []string{tenant + "-w/source.md", tenant + "_TITLE", tenant + "_LABEL", count} {
+		for _, want := range []string{tenant + "-w/source.md", tenant + "_TITLE", tenant + "_LABEL", call.count} {
 			if !strings.Contains(text, want) {
-				t.Errorf("%s missing %q:\n%s", tool, want, text)
+				t.Errorf("%s missing %q:\n%s", call.name, want, text)
 			}
 		}
 		for _, secret := range []string{foreign + "-w/source.md", foreign + "_TITLE", foreign + "_LABEL", foreign + "_ANCHOR", foreign + "_anchor", "spoof"} {
 			if strings.Contains(text, secret) {
-				t.Errorf("%s leaked %q:\n%s", tool, secret, text)
+				t.Errorf("%s leaked %q:\n%s", call.name, secret, text)
 			}
 		}
 	}
@@ -355,7 +354,7 @@ func TestMemoryGraphSourcesIsolated(t *testing.T) {
 			}
 			g := newMemoryGateway(t, brokertest.NewMemoryConfig(), d)
 			for _, tenant := range order {
-				tenantGraphCall(t, g, tenant, "mark_graph", "/source.md")
+				tenantCrawl(t, g, tenant, "/source.md")
 			}
 			assertTenantBacklinks(t, g, "alice", "bob")
 			assertTenantBacklinks(t, g, "bob", "alice")
@@ -421,12 +420,12 @@ func testMemoryGraphSeedSources(t *testing.T, format string) {
 			}
 			g := newMemoryGateway(t, brokertest.NewMemoryConfig(), d)
 			for _, tenant := range order {
-				tenantGraphCall(t, g, tenant, "mark_backlinks", "/index.md")
+				tenantBacklinks(t, g, tenant, "/index.md")
 			}
 			assertTenantBacklinks(t, g, "alice", "bob")
 			assertTenantBacklinks(t, g, "bob", "alice")
 			for _, tenant := range order {
-				text := tenantGraphCall(t, g, tenant, "mark_backlinks", "/index.md")
+				text := tenantBacklinks(t, g, tenant, "/index.md")
 				for _, want := range []string{"[related]", "#" + tenant + "_ANCHOR", "x7"} {
 					if !strings.Contains(text, want) {
 						t.Errorf("own provenance missing %q: %s", want, text)
@@ -444,7 +443,7 @@ func TestMemoryGraphScopeTransitions(t *testing.T) {
 			d := seededDispatcher()
 			d.Published["alice-w/source.md"] = fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: "# old secret\n[old](mark://alice-w/index.md)"}}
 			g := newMemoryGateway(t, cfg, d)
-			tenantGraphCall(t, g, "alice", "mark_graph", "/source.md")
+			tenantCrawl(t, g, "alice", "/source.md")
 			ctx := withAliceClaims(t.Context())
 			old, err := g.graphFor(ctx)
 			if err != nil {
@@ -461,10 +460,10 @@ func TestMemoryGraphScopeTransitions(t *testing.T) {
 			case "revoke":
 				cfg.Worlds[0].Allow.Emails = []string{"new-owner@example.com"}
 			}
-			for _, tool := range []string{"mark_backlinks", "mark_explore"} {
-				res, err := g.tenantGate(g.toolHandlers()[tool])(ctx, callToolReq(tool, map[string]any{"url": "mark://alice-w/index.md"}))
+			for name, req := range graphQueries("mark://alice-w/index.md") {
+				res, err := g.tenantGate(g.handleMarkExplore)(ctx, *req)
 				if err != nil || res == nil || res.IsError != (change == "revoke") {
-					t.Fatalf("%s: err=%v result=%v", tool, err, res)
+					t.Fatalf("%s: err=%v result=%v", name, err, res)
 				}
 				if text := toolResultText(t, res); strings.Contains(text, "source.md") || strings.Contains(text, "old secret") {
 					t.Fatalf("stale graph after %s: %s", change, text)
@@ -509,8 +508,8 @@ func testMemoryGraphReauthorization(t *testing.T, failure, entrypoint string) {
 		}}
 	}
 	g := newMemoryGateway(t, cfg, d)
-	tenantGraphCall(t, g, "alice", "mark_graph", "/source.md")
-	tenantGraphCall(t, g, "bob", "mark_graph", "/source.md")
+	tenantCrawl(t, g, "alice", "/source.md")
+	tenantCrawl(t, g, "bob", "/source.md")
 	ctx := withAliceClaims(t.Context())
 	old, err := g.graphFor(ctx)
 	if err != nil {
@@ -547,9 +546,9 @@ func testMemoryGraphReauthorization(t *testing.T, failure, entrypoint string) {
 	if current == old || current.graphStore.NodeCount() != 0 || current.graphStore.SeedEtag("alice-w") != "" || seedChecked(current, "alice-w") {
 		t.Error("reauthorization reused retired graph data or seed bookkeeping")
 	}
-	for _, tool := range []string{"mark_backlinks", "mark_explore"} {
-		if text := tenantGraphCall(t, g, "alice", tool, "/index.md"); strings.Contains(text, "alice-w/source.md") {
-			t.Errorf("%s resurrected retired source: %s", tool, text)
+	for name, req := range graphQueries("mark://alice-w/index.md") {
+		if text := tenantGraphRequest(t, g, "alice", req); strings.Contains(text, "alice-w/source.md") {
+			t.Errorf("%s resurrected retired source: %s", name, text)
 		}
 	}
 	assertTenantBacklinks(t, g, "bob", "alice")
@@ -580,8 +579,8 @@ func TestMemoryGraphSeedRefreshIsScoped(t *testing.T) {
 	}
 	state.graphStore.ExpireSeedCheck("alice-w")
 	empty = true
-	for _, tool := range []string{"mark_backlinks", "mark_explore"} {
-		if text := tenantGraphCall(t, g, "alice", tool, "/index.md"); strings.Contains(text, "source.md") {
+	for _, req := range graphQueries("mark://alice-w/index.md") {
+		if text := tenantGraphRequest(t, g, "alice", req); strings.Contains(text, "source.md") {
 			t.Fatalf("removed seed source survived: %s", text)
 		}
 	}
@@ -608,7 +607,7 @@ func TestMemoryGraphRefreshDoesNotBlockAnotherTenant(t *testing.T) {
 	var aliceErr error
 	go func() {
 		defer close(finished)
-		aliceResult, aliceErr = g.tenantGate(g.handleMarkBacklinks)(withAliceClaims(t.Context()), callToolReq("mark_backlinks", map[string]any{"url": "mark://alice-w/index.md"}))
+		aliceResult, aliceErr = g.tenantGate(g.handleMarkExplore)(withAliceClaims(t.Context()), whoLinks("mark://alice-w/index.md"))
 	}()
 	defer func() {
 		close(release)
@@ -625,7 +624,7 @@ func TestMemoryGraphRefreshDoesNotBlockAnotherTenant(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	ctx = core.CtxWithClaims(ctx, &core.Claims{Subject: "google|bob", Email: "bob@example.com", EmailVerified: true})
-	res, err := g.tenantGate(g.handleMarkBacklinks)(ctx, callToolReq("mark_backlinks", map[string]any{"url": "mark://bob-w/index.md"}))
+	res, err := g.tenantGate(g.handleMarkExplore)(ctx, whoLinks("mark://bob-w/index.md"))
 	if err != nil || res == nil || res.IsError || ctx.Err() != nil {
 		t.Fatalf("Bob waited for Alice seed: err=%v result=%v context=%v", err, res, ctx.Err())
 	}
@@ -655,8 +654,8 @@ func TestMemoryGraphRetiredRefreshCannotPopulateNewScope(t *testing.T) {
 		return fetch.Result{Response: protocol.Response{Status: protocol.StatusNotFound}}, nil
 	}
 	g := newMemoryGateway(t, brokertest.NewMemoryConfig(), d)
-	handler := g.tenantGate(g.handleMarkBacklinks)
-	req := callToolReq("mark_backlinks", map[string]any{"url": "mark://alice-w/index.md"})
+	handler := g.tenantGate(g.handleMarkExplore)
+	req := whoLinks("mark://alice-w/index.md")
 	finished := make(chan struct{})
 	var oldResult *mcp.CallToolResult
 	var oldErr error

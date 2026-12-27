@@ -14,7 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
     ($mcp[0].mcpServers | keys[]) as $server |
     .[] | "mcp_\($plugin[0].name)_\($server)_\(.name)" |
     if length > 64 then error("Antigravity cannot load " + .) else . end
-  ' client/cmd/demarkus-mcp/testdata/tools-host-lean.json >/dev/null
+  ' client/cmd/demarkus-mcp/testdata/tools-host.json >/dev/null
 )
 go -C "$root/tools" build -o bin/hook-plugin ./demarkus-plugin
 export TMPDIR="$tmp"

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/latebit-io/demarkus/protocol/toolvocab"
 )
 
 // validConfigTemplate carries a sentinel where the broker signing
@@ -949,45 +947,15 @@ func TestLoadConfigOIDCClientSecretEnvOverride(t *testing.T) {
 	}
 }
 
-func TestGatewayConfigValidate(t *testing.T) {
-	tests := []struct {
-		name        string
-		gateway     GatewayConfig
-		wantErr     string
-		wantProfile string
-	}{
-		{name: "tool profile defaults to full", wantProfile: toolvocab.ProfileFull},
-		{name: "lean tool profile accepted", gateway: GatewayConfig{ToolProfile: "lean"}, wantProfile: toolvocab.ProfileLean},
-		{name: "unknown tool profile rejected", gateway: GatewayConfig{ToolProfile: "wide"}, wantErr: "server.mcp.toolProfile: unknown tool profile"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.gateway.validate("server.mcp")
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Errorf("validate: unexpected error %v", err)
-				}
-				if tt.gateway.ToolProfile != tt.wantProfile {
-					t.Errorf("validate: toolProfile = %q, want %q", tt.gateway.ToolProfile, tt.wantProfile)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Errorf("validate: err = %v, want substring %q", err, tt.wantErr)
-			}
-		})
-	}
-}
-
-func TestLoadConfigMCPBlockValidatesAtLoad(t *testing.T) {
+func TestLoadConfigRefusesTheRemovedToolProfile(t *testing.T) {
 	clearConfigEnv(t)
 	body := strings.Replace(validConfig,
 		`publicURL: "https://broker.example.com"`,
-		"publicURL: \"https://broker.example.com\"\n  mcp:\n    toolProfile: wide",
+		"publicURL: \"https://broker.example.com\"\n  mcp:\n    toolProfile: lean",
 		1)
 	_, err := LoadConfig(writeConfig(t, body))
-	if err == nil || !strings.Contains(err.Error(), "server.mcp.toolProfile") {
-		t.Fatalf("err = %v, want the gateway block validated at load", err)
+	if err == nil || !strings.Contains(err.Error(), "toolProfile") {
+		t.Fatalf("err = %v, want the removed setting named", err)
 	}
 }
 

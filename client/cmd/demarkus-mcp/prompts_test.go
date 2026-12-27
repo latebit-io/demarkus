@@ -31,7 +31,7 @@ func TestWhatsNewDoesNotClaimEveryDocument(t *testing.T) {
 func TestLookupPromptsNeedAHost(t *testing.T) {
 	for host, want := range map[string]bool{"": false, "mark://example.com": true} {
 		s := mcpserver.NewMCPServer("test", "0")
-		registerPrompts(s, host, mcpfmt.ProfileLean)
+		registerPrompts(s, host, false)
 		got := s.ListPrompts()
 		if got["orient"] == nil {
 			t.Errorf("host %q: orient not listed", host)
@@ -113,26 +113,26 @@ func TestRegisterPromptsListsAll(t *testing.T) {
 }
 
 // Every embedded command is listed; LoadPrompts fails on a file it skips.
-func TestSoulPromptsNeedHostAndFullProfile(t *testing.T) {
+func TestSoulPromptsNeedAHostAndNoPlugin(t *testing.T) {
 	prompts, err := mcpfmt.LoadPrompts(soulPromptFS, "prompts/memory/commands")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		host, profile string
-		want          bool
+		host       string
+		soul, want bool
 	}{
-		{"mark://example.com", mcpfmt.ProfileFull, true},
-		{"mark://example.com", mcpfmt.ProfileLean, false},
-		{"", mcpfmt.ProfileFull, false},
+		{"mark://example.com", true, true},
+		{"mark://example.com", false, false},
+		{"", true, false},
 	} {
 		s := mcpserver.NewMCPServer("test", "0")
-		registerPrompts(s, tt.host, tt.profile)
+		registerPrompts(s, tt.host, tt.soul)
 		got := s.ListPrompts()
 		for _, p := range prompts {
 			name := p.Prompt.Name
 			if (got[name] != nil) != tt.want {
-				t.Errorf("host %q profile %s: %s listed = %v, want %v", tt.host, tt.profile, name, got[name] != nil, tt.want)
+				t.Errorf("host %q soul prompts %v: %s listed = %v, want %v", tt.host, tt.soul, name, got[name] != nil, tt.want)
 			}
 		}
 	}
@@ -150,6 +150,6 @@ func TestSoulJournalAddressesBarePaths(t *testing.T) {
 func mcpserverForPrompts(t *testing.T) *mcpserver.MCPServer {
 	t.Helper()
 	s := mcpserver.NewMCPServer("test", "0")
-	registerPrompts(s, "mark://example.com", mcpfmt.ProfileFull)
+	registerPrompts(s, "mark://example.com", true)
 	return s
 }

@@ -74,7 +74,7 @@ Fetches and displays the agent manifest. Exits with an error if no manifest is f
 
 ### MCP
 
-The `mark_discover` tool fetches the agent manifest from the connected server. It requires no parameters when a default host is configured.
+`mark_fetch` with `url: /.well-known/agent-manifest.md` returns it; on a knowledge system, `mark://{world}/.well-known/agent-manifest.md`.
 
 ## Publishing a Manifest
 

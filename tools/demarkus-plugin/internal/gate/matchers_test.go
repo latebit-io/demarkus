@@ -9,14 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/protocol/toolvocab"
 )
 
 func TestHookMatchersNameTheStoreWrites(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..")
-	want := make([]string, 0, len(mcpfmt.StoreWriteTools))
-	for tool := range mcpfmt.StoreWriteTools {
+	want := make([]string, 0, len(toolvocab.StoreWrite))
+	for tool := range toolvocab.StoreWrite {
 		want = append(want, strings.TrimPrefix(tool, "mark_"))
 	}
 	slices.Sort(want)
@@ -109,7 +108,7 @@ func TestCursorRecallMatcherCoversEverySoulRead(t *testing.T) {
 			t.Errorf("recall matcher %q misses the soul read %s", matcher, tool)
 		}
 	}
-	for tool := range mcpfmt.StoreWriteTools {
+	for tool := range toolvocab.StoreWrite {
 		if matcher.MatchString("MCP:" + tool) {
 			t.Errorf("recall matcher %q runs on the write %s", matcher, tool)
 		}
@@ -144,7 +143,7 @@ func TestWriteHooksMatchOnlyWholeToolNames(t *testing.T) {
 			t.Fatalf("%s: no write matcher", plugin)
 		}
 		for _, prefix := range prefixes {
-			for tool := range mcpfmt.StoreWriteTools {
+			for tool := range toolvocab.StoreWrite {
 				if !re.MatchString(prefix+tool) || re.MatchString(prefix+"book"+tool) || re.MatchString(prefix+tool+"_preview") {
 					t.Errorf("%s: %q mismatches %q or a near miss", plugin, re, prefix+tool)
 				}

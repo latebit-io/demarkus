@@ -207,7 +207,10 @@ func PinsMissing(req fetch.LookupRequest, r fetch.Result) string {
 
 // CatalogFallbackNote is what a tool reports when body match was requested
 // and the server answered from the catalog instead.
-const CatalogFallbackNote = "server answered from the catalog (no body match); an empty table is not evidence of absence"
+const CatalogFallbackNote = "server answered from the catalog (no body match); " + NotAbsence
+
+// NotAbsence ends notes on incomplete lookup answers.
+const NotAbsence = "an empty table is not evidence of absence"
 
 // CatalogFallback is the note appended to a lookup result when body match
 // was requested and the server answered from the catalog; else "".

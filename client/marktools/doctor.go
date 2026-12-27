@@ -2,9 +2,11 @@ package marktools
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/latebit-io/demarkus/client/memory/audit"
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/publishpolicy"
 )
 
@@ -27,12 +29,28 @@ func (t *Tools) Doctor(ctx context.Context, args DoctorArgs) Result {
 	if bad != nil {
 		return *bad
 	}
-	report, bad := t.runAudit(ctx, target, audit.Options{Deep: args.Deep, Promotion: args.Promotion})
+	opts := audit.Options{Deep: args.Deep, Promotion: args.Promotion}
+	if t.otherStores {
+		opts.Elsewhere = t.readElsewhere
+	}
+	report, bad := t.runAudit(ctx, target, opts)
 	if bad != nil {
 		return *bad
 	}
 	report.Commands = *t.commands()
 	return text(report.Markdown())
+}
+
+// CheckOtherStores makes Doctor confirm links to other stores.
+func (t *Tools) CheckOtherStores() { t.otherStores = true }
+
+func (t *Tools) readElsewhere(ctx context.Context, url string) (protocol.Response, error) {
+	target, bad := t.resolve(ctx, url)
+	if bad != nil {
+		return protocol.Response{}, errors.New(bad.Text)
+	}
+	result, err := t.fetch(ctx, target, target.Path)
+	return result.Response, err
 }
 
 // runAudit runs one audit of the target's directory under the floor policy,

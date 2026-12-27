@@ -66,6 +66,8 @@ type Options struct {
 	Floor *publishpolicy.Policy
 	// Skip names documents the audit leaves out: the caller's own output.
 	Skip []string
+	// Elsewhere reads another store's document; nil skips links there.
+	Elsewhere func(ctx context.Context, url string) (protocol.Response, error)
 }
 
 // Finding is one report line: the document, what is wrong, and the fix.
@@ -111,7 +113,7 @@ type document struct {
 	body     string
 	meta     map[string]string
 	headings []mdoutline.Heading
-	links    []string // internal document targets, absolute, deduplicated and sorted
+	links    []string // document targets, mark:// ones in other stores
 	dirLinks []string // internal directory targets, with trailing slash
 }
 
@@ -271,13 +273,16 @@ func (a *audit) fetchAll(ctx context.Context) error {
 	return nil
 }
 
-// classifyLinks splits a body's links into documents and directories on this
-// store. links.Extract already drops fragments; a mark:// link is internal
-// only when its authority is this store's.
+// classifyLinks splits a body's links into documents and directories.
 func (a *audit) classifyLinks(d *document) {
 	seen := map[string]bool{}
 	for _, dest := range links.Extract(d.body) {
 		target := a.resolve.Path(d.path, dest)
+		if target == "" && a.opts.Elsewhere != nil {
+			if other, err := links.ParseMark(dest); err == nil {
+				target = other.NodeURL()
+			}
+		}
 		if target == "" || seen[target] {
 			continue
 		}

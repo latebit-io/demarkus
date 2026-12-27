@@ -1,10 +1,4 @@
-// Command evalmocks renders the memory plugin eval's MCP mocks from the real
-// code: the tool list from the demarkus-mcp lean golden, and each canned
-// response by marktools over a fixture store that answers with the server's
-// wire goldens. A mock then drifts only when the code does; check fails on a
-// stale, unlisted or hand edited file.
-//
-// Usage: evalmocks [check|write]
+// Command evalmocks renders the memory plugin eval's MCP mocks.
 package main
 
 import (
@@ -24,7 +18,7 @@ import (
 
 const (
 	evalsDir   = "tools/demarkus-plugin/evals"
-	toolsGold  = "client/cmd/demarkus-mcp/testdata/tools-host-lean.json"
+	toolsGold  = "client/cmd/demarkus-mcp/testdata/tools-host.json"
 	instrGold  = "client/cmd/demarkus-mcp/testdata/instructions-host.txt"
 	mocksLeaf  = "mocks/demarkus-memory"
 	runnerFile = "run.sh"
@@ -124,8 +118,7 @@ func renderSteeringPrompt(root string) ([]byte, error) {
 		"/demarkus-memory:remember Save a note: QUIC retries back off exponentially from 200ms and cap at 5s; a stream is abandoned after six retries. File it the way /cwd/patterns.md says notes are kept.\n"), nil
 }
 
-// renderTools wraps the lean tools/list golden as the runner's saved result.
-// The entries pass through untouched, so the golden's text and key order hold.
+// renderTools wraps the tools/list golden, entries untouched.
 func renderTools(root string) ([]byte, error) {
 	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(toolsGold)))
 	if err != nil {

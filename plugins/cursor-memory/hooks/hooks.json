@@ -8,9 +8,9 @@
       { "command": "./hooks/run.sh cursor memory activity", "timeout": 10 }
     ],
     "beforeMCPExecution": [
-      { "command": "./hooks/run.sh cursor memory gate-pre", "matcher": "(^|[_:])mark_(publish|append|archive|curate|promote|graph_publish)$", "timeout": 26, "failClosed": true },
+      { "command": "./hooks/run.sh cursor memory gate-pre", "matcher": "(^|[_:])mark_(publish|append|archive|curate|promote)$", "timeout": 26, "failClosed": true },
       { "command": "./hooks/run.sh cursor memory promote", "matcher": "mark_publish", "timeout": 20 },
-      { "command": "./hooks/run.sh cursor memory recall-first", "matcher": "mark_lookup|mark_fetch|mark_explore|mark_discover", "timeout": 20 }
+      { "command": "./hooks/run.sh cursor memory recall-first", "matcher": "mark_lookup|mark_fetch|mark_explore", "timeout": 20 }
     ],
     "preToolUse": [
       { "command": "./hooks/run.sh cursor memory recall-first", "timeout": 20 }

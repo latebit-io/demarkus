@@ -151,17 +151,3 @@ func FetchBody(r fetch.Result, err error) (lookupexpand.Document, error) {
 	}
 	return lookupexpand.Document{Body: r.Response.Body, Version: version, Metadata: r.Response.Metadata}, nil
 }
-
-// Discover answers mark_discover: the server's agent manifest, whatever
-// document the URL names. An empty URL is the surface's default server.
-func (t *Tools) Discover(ctx context.Context, rawURL string) Result {
-	target, bad := t.resolve(ctx, rawURL)
-	if bad != nil {
-		return *bad
-	}
-	result, err := t.fetch(ctx, target, protocol.WellKnownManifestPath)
-	if err != nil {
-		return t.failed(SiteDiscover, target.Host, err)
-	}
-	return text(mcpfmt.Full(result, "version", "modified"))
-}
