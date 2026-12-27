@@ -163,6 +163,7 @@ grep -q "^new$" "$TARGET" || fail "the linked binary was not updated"
 
 printf 'old\n' > "$TARGET"
 (
+  # shellcheck disable=SC2034  # read by install_binary_atomic
   SUDO=as_root
   as_root() { AS_ROOT=1 "$@"; }
   readlink() { [ "${AS_ROOT:-}" = 1 ] && command readlink "$@"; }

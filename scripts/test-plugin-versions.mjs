@@ -192,7 +192,7 @@ test("a companion release or an unfinished tools release cuts a tools patch", (t
   const git = (...args) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { cwd, stdio: "pipe" });
   git("init", "--quiet");
   git("commit", "--quiet", "--allow-empty", "--message", "first");
-  for (const tag of ["tools/v0.9.0", "tools/v0.10.9", "server/v1.0.0"]) git("tag", tag);
+  for (const tag of ["tools/v0.9.0", "tools/v0.10.9", "tools/v0.11.0-rc.1", "server/v1.0.0"]) git("tag", tag);
   writeFileSync(join(cwd, "gh"), '#!/bin/sh\n[ -n "$PUBLISHED" ] && echo "tools/v$PUBLISHED"\n', { mode: 0o755 });
   const versionAfter = (published, ...args) => execFileSync("bash", [join(repo, ".github/scripts/tools-version.sh"), ...args], {
     cwd, encoding: "utf8", stdio: "pipe", env: { PATH: cwd + ":" + process.env.PATH, PUBLISHED: published },

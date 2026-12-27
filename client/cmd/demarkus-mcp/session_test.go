@@ -416,12 +416,12 @@ func TestStopSignalDuringAHandover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := stderrFile(t)
+	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	c := stdioClient{t: t, in: in, out: bufio.NewReader(out), stderr: &stderr}
+	c := stdioClient{t: t, in: in, out: bufio.NewReader(out), stderr: stderr}
 	c.send(fmt.Sprintf(listenLine, 1))
 	c.expect(1, fmt.Sprintf(ackLine, 1, true))
 	slow := "#!/bin/sh\ntouch '" + started + "'\nsleep 4\necho " + handoverFormat + "\n"
@@ -431,15 +431,15 @@ func TestStopSignalDuringAHandover(t *testing.T) {
 	if err := os.Rename(installed+".new", installed); err != nil {
 		t.Fatal(err)
 	}
-	c.send(fmt.Sprintf(discoverLine, 2))
-	for {
+	for id := 2; ; id++ {
 		if _, err := os.Stat(started); err == nil {
 			break
 		}
 		if ctx.Err() != nil {
 			t.Fatal("the new binary was never probed")
 		}
-		time.Sleep(10 * time.Millisecond)
+		c.send(fmt.Sprintf(discoverLine, id))
+		time.Sleep(100 * time.Millisecond)
 	}
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -450,7 +450,7 @@ func TestStopSignalDuringAHandover(t *testing.T) {
 	}
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		t.Fatalf("ignored the stop signal: %v\n%s", err, stderr.String())
+		t.Fatalf("ignored the stop signal: %v\n%s", err, c.logs())
 	}
 	if took := time.Since(signalled); took > 3*time.Second {
 		t.Errorf("stopped after %s", took)
@@ -582,7 +582,30 @@ type stdioClient struct {
 	t      *testing.T
 	in     io.WriteCloser
 	out    *bufio.Reader
-	stderr *bytes.Buffer
+	stderr *os.File
+}
+
+func (c stdioClient) logs() string {
+	c.t.Helper()
+	logs, err := os.ReadFile(c.stderr.Name())
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return string(logs)
+}
+
+func stderrFile(t *testing.T) *os.File {
+	t.Helper()
+	f, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return f
 }
 
 func (c stdioClient) send(line string) {
@@ -598,7 +621,7 @@ func (c stdioClient) receive(count int) string {
 	for range count {
 		line, err := c.out.ReadString('\n')
 		if err != nil {
-			c.t.Fatalf("read: %v after %q\n%s", err, all.String(), c.stderr.String())
+			c.t.Fatalf("read: %v after %q\n%s", err, all.String(), c.logs())
 		}
 		all.WriteString(line)
 	}
@@ -610,13 +633,37 @@ func (c stdioClient) expect(count int, wants ...string) {
 	got := c.receive(count)
 	for _, want := range wants {
 		if strings.Count(got, want) != 1 {
-			c.t.Fatalf("want %s once in %s\n%s", want, got, c.stderr.String())
+			c.t.Fatalf("want %s once in %s\n%s", want, got, c.logs())
 		}
 	}
 }
 
+func (c stdioClient) sendUntilMoved(request, notice string) {
+	c.t.Helper()
+	for id := 100; ; id += 2 {
+		c.send(fmt.Sprintf(request, id) + fmt.Sprintf(request, id+1))
+		got := c.receive(2)
+		moved := strings.Contains(got, notice)
+		if moved {
+			got += c.receive(1)
+		}
+		for _, answered := range []int{id, id + 1} {
+			if strings.Count(got, fmt.Sprintf(`"id":%d,"result"`, answered)) != 1 {
+				c.t.Fatalf("want one answer to %d in %s\n%s", answered, got, c.logs())
+			}
+		}
+		if moved {
+			return
+		}
+		time.Sleep(time.Duration(id) * time.Millisecond)
+	}
+}
+
 func TestReplacedBinaryTakesOverTheSession(t *testing.T) {
-	const toolList = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + modernMeta + `}}` + "\n"
+	const (
+		legacyToolList = `{"jsonrpc":"2.0","id":%d,"method":"tools/list"}` + "\n"
+		toolList       = `{"jsonrpc":"2.0","id":%d,"method":"tools/list","params":{` + modernMeta + `}}` + "\n"
+	)
 	for _, tt := range []struct {
 		name string
 		run  func(c stdioClient, replace func())
@@ -626,8 +673,7 @@ func TestReplacedBinaryTakesOverTheSession(t *testing.T) {
 			c.expect(1, `"version":"1.0.0"`)
 			c.send(initializedLine)
 			replace()
-			c.send(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n" + fmt.Sprintf(pingLine, 2))
-			c.expect(3, changedLine, `"id":1,"result"`, `"id":2,"result"`)
+			c.sendUntilMoved(legacyToolList, changedLine)
 			c.send(strings.Replace(initializeLine, `"id":0`, `"id":3`, 1))
 			c.expect(1, `"version":"2.0.0"`)
 		}},
@@ -637,8 +683,7 @@ func TestReplacedBinaryTakesOverTheSession(t *testing.T) {
 			c.send(fmt.Sprintf(listenLine, 1))
 			c.expect(1, fmt.Sprintf(ackLine, 1, true))
 			replace()
-			c.send(toolList)
-			c.expect(2, fmt.Sprintf(taggedLine, 1), `"id":2,"result"`)
+			c.sendUntilMoved(toolList, fmt.Sprintf(taggedLine, 1))
 			c.send(fmt.Sprintf(discoverLine, 3))
 			c.expect(1, `"version":"2.0.0"`)
 			c.send(fmt.Sprintf(cancelLine, 1))
@@ -651,8 +696,8 @@ func TestReplacedBinaryTakesOverTheSession(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, installed, "-no-cache")
 			cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
+			stderr := stderrFile(t)
+			cmd.Stderr = stderr
 			in, err := cmd.StdinPipe()
 			if err != nil {
 				t.Fatal(err)
@@ -664,7 +709,8 @@ func TestReplacedBinaryTakesOverTheSession(t *testing.T) {
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			tt.run(stdioClient{t: t, in: in, out: bufio.NewReader(out), stderr: &stderr}, func() {
+			c := stdioClient{t: t, in: in, out: bufio.NewReader(out), stderr: stderr}
+			tt.run(c, func() {
 				if err := os.Rename(released, installed); err != nil {
 					t.Fatal(err)
 				}
@@ -673,7 +719,7 @@ func TestReplacedBinaryTakesOverTheSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := cmd.Wait(); err != nil {
-				t.Fatalf("exit: %v\n%s", err, stderr.String())
+				t.Fatalf("exit: %v\n%s", err, c.logs())
 			}
 		})
 	}
