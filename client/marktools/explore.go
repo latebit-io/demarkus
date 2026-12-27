@@ -94,15 +94,16 @@ func (t *Tools) cachedRelations(ctx context.Context, target Target, relations *g
 		return unread
 	}
 	scope.seed(ctx, target)
-	page, err := scope.Store.Neighborhood(target.NodeURL, *relations)
+	section := graphSection{scope: scope, target: target, relations: relations}
+	found, rows, err := section.queryRelations(ctx)
 	if err != nil {
 		unread.Text += fmt.Sprintf("; query relations: %v", err)
 		return unread
 	}
-	if page.TotalRows == 0 {
+	if rows == 0 {
 		return unread
 	}
-	return t.withRelations(ctx, unread.Text+"\n", graphSection{scope: scope, target: target, relations: relations})
+	return text(unread.Text + "\n\n" + found)
 }
 
 func (t *Tools) withRelations(ctx context.Context, out string, g graphSection) Result {
@@ -196,16 +197,24 @@ func (t *Tools) writeGraphSection(ctx context.Context, b *strings.Builder, g gra
 		b.WriteString(mcpfmt.FormatExploreBacklinks(g.scope.Store.BacklinksEnriched(g.target.NodeURL)))
 		return nil
 	}
-	if g.relations.Direction != graphstore.NeighborhoodOutgoing {
-		b.WriteString(g.scope.Store.RevalidateBacklinks(ctx, g.target.NodeURL, g.scope.Fetch))
-	}
-	page, err := g.scope.Store.Neighborhood(g.target.NodeURL, *g.relations)
+	found, _, err := g.queryRelations(ctx)
 	if err != nil {
 		bad := failure("query relations: %v", err)
 		return &bad
 	}
-	b.WriteString(mcpfmt.FormatNeighborhood(g.target.NodeURL, page))
+	b.WriteString(found)
 	return nil
+}
+
+func (g *graphSection) queryRelations(ctx context.Context) (found string, rows int, err error) {
+	if g.relations.Direction != graphstore.NeighborhoodOutgoing {
+		found = g.scope.Store.RevalidateBacklinks(ctx, g.target.NodeURL, g.scope.Fetch)
+	}
+	page, err := g.scope.Store.Neighborhood(g.target.NodeURL, *g.relations)
+	if err != nil {
+		return "", 0, err
+	}
+	return found + mcpfmt.FormatNeighborhood(g.target.NodeURL, page), page.TotalRows, nil
 }
 
 // writeSiblingsSection lists the document's directory. A failed LIST degrades

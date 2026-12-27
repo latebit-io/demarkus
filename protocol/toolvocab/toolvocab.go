@@ -1,4 +1,3 @@
-// Package toolvocab names and classifies the mark_* tools.
 package toolvocab
 
 import "strings"

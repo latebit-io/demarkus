@@ -1,4 +1,3 @@
-// Command evalmocks renders the memory plugin eval's MCP mocks.
 package main
 
 import (

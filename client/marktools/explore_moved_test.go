@@ -143,6 +143,15 @@ func TestExplore_BacklinksFromStore(t *testing.T) {
 	}
 }
 
+func staleLink(from, to string) *graph.Graph {
+	g := graph.New()
+	old := time.Now().Add(-48 * time.Hour)
+	g.AddNode(&graph.Node{URL: from, Status: "ok", Observation: graph.Observation{Source: from, Revision: 1, HighestRevision: 1, Complete: true, ObservedAt: old, AttemptedAt: old}})
+	g.AddNode(&graph.Node{URL: to})
+	g.AddEdgeInfo(graph.Edge{From: from, To: to, Count: 1})
+	return g
+}
+
 func TestExploreUnreachableDocumentKeepsItsRecordedLinks(t *testing.T) {
 	backend := &fetchtest.Client{FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
 		return fetch.Result{}, errors.New("peer unreachable")
@@ -156,7 +165,15 @@ func TestExploreUnreachableDocumentKeepsItsRecordedLinks(t *testing.T) {
 	if linked.IsError || !strings.Contains(linked.Text, "peer unreachable") || !strings.Contains(linked.Text, "mark://host/hub.md") {
 		t.Errorf("recorded link lost: %+v", linked)
 	}
+	backend.FetchFn = func(_ context.Context, req fetch.FetchRequest) (fetch.Result, error) {
+		if req.Path == "/moved.md" {
+			return fetch.Result{Response: protocol.Response{Status: "ok", Body: "# Moved", Metadata: map[string]string{"version": "2"}}}, nil
+		}
+		return fetch.Result{}, errors.New("peer unreachable")
+	}
+	store.Merge(staleLink("mark://host/moved.md", "mark://down/unlinked.md"), nil)
 	for name, args := range map[string]marktools.ExploreArgs{
+		"link dropped":     exArgs("mark://down/unlinked.md", incoming),
 		"nothing recorded": exArgs("mark://down/other.md", incoming),
 		"card alone":       exArgs("mark://down/gone.md", nil),
 	} {
