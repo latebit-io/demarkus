@@ -71,6 +71,7 @@ Use `lookup` to search one world and `knowledge search` to search across
 worlds. A partial search lists the worlds that failed. The default
 `-match catalog` searches titles and tags. Use `-match body` to include
 section text. Run `demarkus knowledge --help` for scope and filter options.
+`knowledge search` needs a knowledge server at 0.107.0 or later.
 
 ### Extracting records
 

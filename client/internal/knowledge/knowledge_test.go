@@ -219,8 +219,8 @@ func TestGatewayReads(t *testing.T) {
 				if call.Params.Arguments["cursor"] != "abc" {
 					t.Error("lost cursor")
 				}
-			case "mark_lookup_all":
-				if call.Params.Arguments["query"] != "identity" || call.Params.Arguments["limit"] != float64(3) || call.Params.Arguments["match"] != "body" {
+			case "mark_lookup":
+				if call.Params.Arguments["url"] != "/docs/" || call.Params.Arguments["query"] != "identity" || call.Params.Arguments["limit"] != float64(3) || call.Params.Arguments["match"] != "body" {
 					t.Error("wrong search")
 				}
 				text = "status: partial\nfailed: 1\n"
@@ -252,7 +252,7 @@ func TestGatewayReads(t *testing.T) {
 	}{
 		{Request{Action: "worlds"}, "count: 0"},
 		{Request{Action: "list", Target: "mark://team/", Cursor: "abc"}, "status: ok"},
-		{Request{Action: "search", Target: "identity", Limit: 3, Match: "body"}, "status: partial"},
+		{Request{Action: "search", Target: "identity", Scope: "/docs/", Limit: 3, Match: "body"}, "status: partial"},
 		{Request{Action: "fetch", Target: "mark://team/a.md#part"}, "# Part\nwarning: check\n"},
 	} {
 		got, err := reader.Read(t.Context(), tc.r)
