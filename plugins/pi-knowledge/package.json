@@ -1,6 +1,6 @@
 {
   "name": "demarkus-pi-knowledge",
-  "version": "0.5.302",
+  "version": "0.5.303",
   "description": "Join an organizational demarkus knowledge system from the Pi coding agent. Registers the broker as an OAuth MCP server, steers sessions to the shared catalog, and enforces publishing policy. Runs no local server; a shared helper binary provides gates and guidance.",
   "author": "latebit",
   "homepage": "https://github.com/latebit-io/demarkus/tree/main/plugins/pi-knowledge",
@@ -25,6 +25,7 @@
       "./src/index.ts"
     ],
     "skills": [
+      "./skills/knowledge-drift/SKILL.md",
       "./skills/knowledge-promote/SKILL.md"
     ]
   },

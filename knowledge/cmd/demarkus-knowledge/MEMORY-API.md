@@ -38,16 +38,13 @@ invariant is test-enforced across every registered tool
 Per-world parity tools, all locked to the caller's world:
 `mark_fetch`, `mark_explore`, `mark_list`, `mark_versions`,
 `mark_lookup`, `mark_publish`, `mark_append`, `mark_archive`,
-`mark_discover`, `mark_backlinks`, `mark_graph`.
+`mark_doctor`, `mark_curate`, `mark_promote`.
 
 Broker-only: `mark_worlds` returns a one-row table naming the
 caller's world (call it once to learn the `{worldName}` every other
 tool addresses as `mark://{worldName}/{path}`).
 
 `mark_lookup` without a world in `url` searches the caller's own world.
-
-Deliberately absent: `mark_graph_export` (whole-store reads of the
-shared per-pod graph store would leak cross-tenant edges).
 
 ## Resource subscriptions
 

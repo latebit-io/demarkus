@@ -429,8 +429,7 @@ expire (60 seconds and ten minutes) and capped, so a login may cross
 replicas. Uninstall leaves it behind; it holds nothing past ten minutes. Rotate the
 signing key by deleting its Secret and restarting every replica; in-flight
 broker-signed tokens are invalidated. The graph store behind
-`mark_backlinks`, `mark_graph` and friends is process memory and rebuilds
-after a restart.
+`mark_explore` is process memory and rebuilds after a restart.
 
 Drift reports: with `broker.driftReport.enabled`, one replica (Lease
 `broker.driftReport.leaseName`) audits each static knowledge world,

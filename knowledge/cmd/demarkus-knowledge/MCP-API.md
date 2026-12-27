@@ -1,8 +1,8 @@
 # Broker MCP API
 
-Operator + developer reference for the 17-tool MCP surface exposed by
+Operator + developer reference for the 13-tool MCP surface exposed by
 the knowledge gateway's `/mcp` endpoint in demarkus-knowledge, the process
-that also serves the worlds. Fifteen tools mirror the local
+that also serves the worlds. Eleven tools mirror the local
 `client/cmd/demarkus-mcp` stdio server; `mark_worlds` and
 `mark_presence` are broker-only system operations. A document
 fetched via the broker and the same document fetched direct-QUIC
@@ -95,7 +95,7 @@ identities so graph consumers can join host-keyed edges to logical worlds.
 
 Path traversal, query strings, and fragments are rejected by the
 gateway parser (strict shape, clear errors). The link crawl behind
-`mark_graph` is lenient about `?query` and `#fragment` on outbound
+`mark_explore` is lenient about `?query` and `#fragment` on outbound
 links it discovers in document bodies, because real-world markdown
 embeds them; that leniency is crawl-scoped only, never the parser
 for caller-supplied URLs.
@@ -138,25 +138,28 @@ contract is the WATCH verb's: hints, not content, with cursors.
 - **Go clients**: `client/mcpwatch` renews, resumes and reads like a
   `fetch.Watch`.
 
-## Tool profiles
+## Call log
 
-`server.mcp.toolProfile` selects the surface `tools/list` returns. `full`
-(default) is the complete list below. `lean` omits the operator and
-federation tools no plugin prompt references, here `mark_discover` and
-`mark_graph_export`.
-The set is defined once in `client/mcpfmt` and shared with
-`demarkus-mcp -profile`; `tools/plugin-prompts check` fails when a prompt
-template references a tool outside it. Tool behavior is
-identical in both profiles.
+Every call to a served tool, on the knowledge and memory gateways, logs one
+line when it ends:
+
+```json
+{"level":"INFO","msg":"tool call","tool":"mark_fetch","client":"claude-code","outcome":"ok"}
+```
+
+`client` is the name the MCP client reports, `unknown` without a usable one.
+`outcome` is the first word of the result's `status:` line (`ok`, `created`,
+`applied`, `not-found`, `not-permitted`), `ok` for a result without one, and
+`error` for a call that failed or was refused before it reached a world. Arguments,
+documents, worlds and the caller's identity are never in it.
 
 ## Tools
 
-Twelve tools below have semantic parity with the local
-`client/cmd/demarkus-mcp` stdio server. Both surfaces render tool text
+All but `mark_worlds` and `mark_presence` have semantic parity with the
+local `client/cmd/demarkus-mcp` stdio server. Both surfaces render tool text
 through one package, `client/mcpfmt`, so their output is byte-identical
 by construction; `mark_lookup` takes `verbose: true`
-for full tag lists per row. The broker does not serve
-`mark_graph_publish`: federation derives a federated world's graph.
+for full tag lists per row.
 
 ### Read
 
@@ -225,7 +228,18 @@ Orient around one document in one call: outline head, outbound links, cached
 backlinks, and sibling documents, capped at ten rows each. Supplying any relation
 query argument (`direction`, `relations`, `page_size`, or `cursor`) replaces the
 backlinks section with grouped incoming/outgoing relations and source evidence.
-These explicit relation queries paginate independently of other sections.
+These explicit relation queries paginate independently of other sections, and
+answer for a `not-found` or `archived` document too: who still links to it.
+`direction: incoming` re-reads the linking documents first.
+
+`depth` crawls outbound links that deep before anything else is answered and
+adds a `## Crawl` section: how many documents and links it found, whether it
+finished, and the first ten documents that did not answer `ok`, at most 200
+documents. External links are recorded, not followed. The crawl fills the
+graph store that backlinks and relations read.
+
+With a `cursor` the answer is the status and the next relations page alone:
+no card, no crawl.
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
@@ -233,6 +247,7 @@ These explicit relation queries paginate independently of other sections.
 | `direction` | string | no | `incoming`, `outgoing`, or `both` (default). |
 | `relations` | string[] | no | Exact predicates; `""` selects body links; omitted selects all. |
 | `page_size` | number | no | Neighbor documents per relation page, 1-100; default 10. |
+| `depth` | number | no | Crawl links this deep, 1-5; omitted, nothing is crawled. |
 | `cursor` | string | no | Opaque cursor from the preceding relation page. |
 
 #### `mark_list`
@@ -297,15 +312,6 @@ when some worlds fail; those failures are listed in a `status: partial`
 response. If every world fails, or none has the directory, the tool
 returns an error.
 
-##### Retired: `mark_lookup_all`
-
-The former name of the lookup across worlds, with `scope` (a path,
-default `/`) in place of `url`. It still answers released clients, is
-absent from `tools/list`, and logs `retired tool called` with the client
-name on every call. New callers use `mark_lookup`. Update the knowledge
-plugins before the gateway: older prompts name this tool, and an agent
-can call only listed tools.
-
 #### Template layout
 
 A world's `/.well-known/demarkus/template.md` may carry a `key: value`
@@ -321,7 +327,8 @@ notes it under Coverage (the primer).
 #### `mark_doctor`
 
 Read-only hygiene audit of one world or a directory under it: broken
-and unresolved links, orphans, stale index entries, missing hubs,
+and unresolved links (to other worlds too, on the knowledge gateway),
+orphans, stale index entries, missing hubs,
 untitled, untagged and untyped documents, ADR sequence and references,
 duplicate content, hub and document shape, style, in-body frontmatter.
 The audit reads every document in scope once within fixed bounds; the
@@ -561,31 +568,19 @@ draft refuses.
 | `stub` | boolean | no | `stamp`: reduce the body to its title and summary (default false). |
 | `packet` | string | no | `apply`, `stamp`, `refresh`: the packet hash from the report before it. |
 
-### Federation reads
-
-#### `mark_discover`
-
-Fetch a world's agent manifest at `/.well-known/agent-manifest.md`.
-Returns `not-found` if no manifest is published.
-
-| Param | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `url` | string | yes | `mark://{worldName}/` (or any path on the world; the broker resolves to the manifest path). |
-
 ### Graph store (ephemeral)
 
 > **The broker's graph store is in-memory only and pod-scoped.**
 > Any event that recycles the broker pod (Helm rollout, OOMKill,
 > node drain or eviction, kubelet restart) drops every cached
-> graph. Re-run `mark_graph` against the relevant worlds to
-> re-populate. This is a deliberate trade-off documented under
+> graph. `mark_explore` with `depth` on the relevant hubs re-populates
+> it. This is a deliberate trade-off documented under
 > "Ephemeral graph store" in the chart README; bucket-store-backed
 > persistence is parked for the post-broker design window.
 >
 > To make restarts cheap (not durable), the store is **seeded on
-> demand from the worlds' published graph**: any
-> `mark_backlinks` / `mark_graph` / `mark_explore` call checks every
-> configured world. A federated world is read from the hub first, its
+> demand from the worlds' published graph**: any `mark_explore` call
+> checks every configured world. A federated world is read from the hub first, its
 > checkpoint manifest under `/graph/worlds/<world>/` and the complete,
 > version-pinned shards it names; when the hub has no checkpoint, and
 > for a world outside federation, the world's own `/graph/manifest.md`
@@ -598,41 +593,6 @@ Returns `not-found` if no manifest is published.
 > `mark://{worldName}/...` so they answer world-name queries. Locally
 > crawled data always takes precedence over seeded rows, and a world
 > without either graph form degrades to the unseeded behavior.
-
-#### `mark_backlinks`
-
-Look up which documents link to a given URL, using the broker's
-graph store. Returns results from previous `mark_graph` runs and
-the world's published graph seed; returns an empty hint if
-neither has populated the relevant edges.
-Each backlink carries its provenance (link label, source section
-anchor, occurrence count) and typed relations like `[supersedes]`.
-
-| Param | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `url` | string | yes | `mark://{worldName}/{path}` |
-
-#### `mark_graph`
-
-Crawl outbound links from a document up to a depth and return the
-link graph. External (non-`mark://`) links are recorded but not
-followed. Edges carry provenance (link label, source section anchor,
-occurrence count) and typed relations ingested from `rel-<predicate>`
-publisher metadata. Results populate the broker's graph store for
-subsequent `mark_backlinks` / `mark_graph_export` calls.
-
-| Param | Type | Required | Notes |
-| --- | --- | --- | --- |
-| `url` | string | yes | `mark://{worldName}/{path}` |
-| `depth` | number | no | Default `2`, max `5`. |
-
-#### `mark_graph_export`
-
-Export the broker's graph store as a publishable markdown document. The
-Edges table carries six columns (`From | To | Rel | Label | Anchor | Count`).
-Returns an empty hint if the store is empty.
-
-(No parameters.)
 
 ## Error envelope
 

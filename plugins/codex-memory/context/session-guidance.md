@@ -4,18 +4,16 @@
 
 Your soul is a versioned demarkus store behind the `demarkus-memory` MCP tools; "recall" and "record" here always mean it, never the host's built-in memory. Treat it like AGENTS.md: consult before starting, record as you go, unprompted. Never disable the host's built-in memory unasked.
 
-Everything lives under the header's `Project root:` (`<root>` below). Write through the bound store's tools (the MCP server named by `Bound store:`); the server's instructions carry the read contract. Ambiguous target: ask the user once.
+Everything lives under the header's `Project root:` (`<root>` below). Write through the bound store's tools (the MCP server named by `Bound store:`). Ambiguous target: ask the user once.
 
 ## Recall first
 
-Before "what do I know / did we decide / have we seen X" and at the start of substantive work, `mark_lookup` `<root>` with descriptive subjects; `<root>index.md` is the backstop for untagged content. Header `Project: new`: nothing to recall, skip lookups, unless the header has an `Earlier root:` line; ask the user once whether to add the project; yes: `$demarkus-memory:soul-journal` with a first entry creates its hub. Never fabricate recall.
+At the start of substantive work, and before answering what was known, decided or seen before: `mark_lookup` `<root>`; `<root>index.md` is the fallback. Header `Project: new`: skip lookups, unless it has an `Earlier root:` line; ask the user once whether to add the project; yes: `$demarkus-memory:soul-journal` with a first entry creates its hub. Never fabricate recall.
 
-At the start of substantive work, compare `Where it stands:` with the newest journal entry the header names; raise a switched branch or uncommitted work the entry does not mention, first. An entry written from another checkout of the repository is not a switch.
+Compare `Where it stands:` with the newest journal entry the header names; raise a switched branch or uncommitted work the entry does not mention, first. An entry written from another checkout of the repository is not a switch.
 
 ## Record as you go
 
-Write without prompting: decisions to `<root>adr/<NNNN>-<title>.md` (`type: Decision`), bug lessons to `<root>debugging.md`, patterns to `<root>patterns.md`, session progress through `$demarkus-memory:soul-journal`, and architecture, roadmap, debt, plans or open questions to their file under `<root>`. Work that calls another service: read its contract at the source, then record where it lives (repo and path, or client library) in `<root>architecture.md`; never copy it. Keep `<root>index.md` current. The `$demarkus-memory:remember` skill has the layout. Write-time gates (tags, destination, retention, style, secrets, near-duplicate) say what to fix; follow them. A near-duplicate refusal names the document that already holds it: update or append to that one; `near-duplicate-override` with a reason keeps both.
+Decisions go to `<root>adr/<NNNN>-<title>.md` (`type: Decision`), bug lessons to `<root>debugging.md`, patterns to `<root>patterns.md`, session progress through `$demarkus-memory:soul-journal`, architecture, roadmap, debt, plans and open questions to their file under `<root>`; the `$demarkus-memory:remember` skill has the layout. Work that calls another service: read its contract at the source, record only where it lives (repo and path, or client library) in `<root>architecture.md`. Keep `<root>index.md` current. A refused write says what to fix; a near-duplicate refusal names the document to update instead, `near-duplicate-override` with a reason keeps both.
 
-## Restraint
-
-No trivia, chat, secrets, or anything derivable from the repo and git history. Capture the non-obvious: why, patterns, gotchas. Shared or authoritative knowledge goes to a knowledge system through `$demarkus-memory:promote`, never a direct write. `$demarkus-memory:soul-context` primes a session, `$demarkus-memory:soul-journal` appends today's entry, `$demarkus-memory:soul-status` diagnoses the server.
+Capture the non-obvious: why, patterns, gotchas. No trivia, chat, secrets, or anything derivable from the repo and git history. Shared or authoritative knowledge goes to a knowledge system through `$demarkus-memory:promote`, never a direct write.

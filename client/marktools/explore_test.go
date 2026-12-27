@@ -63,8 +63,8 @@ func TestExploreCard(t *testing.T) {
 // Without a graph store the card still orients; only the graph section degrades.
 func TestExploreWithoutAStoreDegrades(t *testing.T) {
 	tools := newTools(t, hubBackend("hub.md"), graphHooks(nil, nil))
-	got := tools.Explore(t.Context(), exploreArgs("/hub.md"))
-	if got.IsError || !strings.Contains(got.Text, "## Backlinks\n(graph store unavailable)\n") || !strings.Contains(got.Text, "## Outline\n") {
+	got := tools.Explore(t.Context(), marktools.ExploreArgs{URL: "/hub.md", Depth: 2})
+	if got.IsError || !strings.Contains(got.Text, "## Crawl\n(graph store not available)\n") || !strings.Contains(got.Text, "## Backlinks\n(graph store not available)\n") || !strings.Contains(got.Text, "## Outline\n") {
 		t.Errorf("card = %+v", got)
 	}
 }

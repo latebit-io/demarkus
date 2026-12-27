@@ -14,7 +14,6 @@ import (
 	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/marktools"
 	"github.com/latebit-io/demarkus/client/mcpbind"
-	"github.com/latebit-io/demarkus/protocol"
 )
 
 // bodies binds the shared tool bodies to this server: URLs resolve against
@@ -36,18 +35,7 @@ func (h *handler) bodies() (*marktools.Tools, error) {
 	return tools, nil
 }
 
-// resolveTarget resolves a tool url; an empty one is the -host server.
 func (h *handler) resolveTarget(_ context.Context, raw string) (marktools.Target, error) {
-	if raw == "" {
-		if h.defaultHost == "" {
-			return marktools.Target{}, marktools.Verbatim("no server specified: provide a URL or set -host")
-		}
-		target, err := h.resolveURL(protocol.WellKnownManifestPath)
-		if err != nil {
-			return marktools.Target{}, marktools.Verbatim(fmt.Sprintf("invalid host: %v", err))
-		}
-		return toolTarget(target), nil
-	}
 	target, err := h.resolveURL(raw)
 	if err != nil {
 		return marktools.Target{}, err
@@ -70,7 +58,6 @@ func (h *handler) graphScope(context.Context) (*marktools.GraphScope, error) {
 		Fetch:       reader.GraphFetch(),
 		ResolveRead: reader.GraphResult,
 		Seed:        func(ctx context.Context, target marktools.Target) { h.seedGraph(ctx, target.Host) },
-		EmptyHint:   "Run mark_graph to populate the graph store.",
 	}, nil
 }
 

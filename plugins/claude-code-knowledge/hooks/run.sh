@@ -178,7 +178,7 @@ fallback_fields() {
         }
         tool = field[".toolCall.args.ToolName"]
         sub(/^MCP:/, "", tool)
-        if (tool !~ /^[a-zA-Z0-9_.:-]+$/ || tool ~ /(^|_)mark_(publish|append|archive|curate|promote|graph_publish)$/) exit 1
+        if (tool !~ /^[a-zA-Z0-9_.:-]+$/ || tool ~ /(^|_)mark_(publish|append|archive|curate|promote)$/) exit 1
         exit
       }
       id = field[".conversation_id"]

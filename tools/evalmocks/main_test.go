@@ -38,9 +38,7 @@ func TestRepositoryMocksRender(t *testing.T) {
 	}
 }
 
-// The tool list is the runner's saved tools/list over the lean golden, text
-// untouched: what the plugin's mcp-serve starts.
-func TestToolListWrapsTheLeanGolden(t *testing.T) {
+func TestToolListWrapsTheGolden(t *testing.T) {
 	root, artifacts := rendered()
 	text := string(artifacts[0].Content)
 	if !strings.HasPrefix(text, "{\n  \"tools\": [\n") {

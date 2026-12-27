@@ -15,18 +15,18 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-func TestMarkGraphPartialResults(t *testing.T) {
-	for _, mode := range []string{"pre-cancelled", "mid-fetch", "failed-peer"} {
+func TestExploreCrawlPartialResults(t *testing.T) {
+	for _, mode := range []string{"mid-fetch", "failed-peer"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			started := make(chan struct{})
 			sc := &stubClient{FetchFn: func(ctx context.Context, r fetch.FetchRequest) (fetch.Result, error) {
-				if mode == "pre-cancelled" {
-					t.Error("pre-cancelled crawl fetched a document")
-				}
 				if r.Path == "/root.md" {
 					return fetch.Result{Response: protocol.Response{Status: "ok", Body: "[child](/child.md)"}}, nil
+				}
+				if r.Path == "/child.md" {
+					return fetch.Result{Response: protocol.Response{Status: "ok", Body: "[grandchild](/grandchild.md)"}}, nil
 				}
 				if mode == "mid-fetch" {
 					close(started)
@@ -36,14 +36,11 @@ func TestMarkGraphPartialResults(t *testing.T) {
 				return fetch.Result{}, errors.New("peer disconnected")
 			}}
 			h := &handler{client: sc, graphStore: graphstore.New()}
-			if mode == "pre-cancelled" {
-				cancel()
-			}
 			done := make(chan struct{})
 			var res *mcp.CallToolResult
 			var err error
 			go func() {
-				res, err = h.markGraph(ctx, newCallToolRequest(map[string]any{"url": "mark://host/root.md"}))
+				res, err = h.markExplore(ctx, newCallToolRequest(map[string]any{"url": "mark://host/root.md", "depth": float64(2)}))
 				close(done)
 			}()
 			if mode == "mid-fetch" {
@@ -51,7 +48,7 @@ func TestMarkGraphPartialResults(t *testing.T) {
 				case <-started:
 					cancel()
 				case <-time.After(time.Second):
-					t.Fatal("child fetch did not start")
+					t.Fatal("grandchild fetch did not start")
 				}
 			}
 			select {
@@ -72,14 +69,14 @@ func TestMarkGraphPartialResults(t *testing.T) {
 					t.Errorf("missing %q: %s", want, text)
 				}
 			}
-			if mode != "pre-cancelled" && len(h.graphStore.Backlinks("mark://host/child.md")) != 1 {
-				t.Fatal("valid edge not persisted")
+			if len(h.graphStore.Backlinks("mark://host/grandchild.md")) != 1 {
+				t.Fatal("crawled edge not persisted")
 			}
 		})
 	}
 }
 
-func TestMarkGraphRefreshesSharedDirectory(t *testing.T) {
+func TestExploreCrawlRefreshesSharedDirectory(t *testing.T) {
 	const root = "mark://host/guide"
 	store := emptyGraphStore(t)
 	store.ObserveDocument(root, graph.FetchResult{
@@ -96,12 +93,12 @@ func TestMarkGraphRefreshesSharedDirectory(t *testing.T) {
 		return fetch.Result{Response: protocol.Response{Status: "ok", Body: "# Child"}}, nil
 	}}
 	h := &handler{client: sc, graphStore: store}
-	res, err := h.markGraph(t.Context(), newCallToolRequest(map[string]any{"url": root}))
+	res, err := h.markExplore(t.Context(), newCallToolRequest(map[string]any{"url": root, "depth": float64(2)}))
 	if err != nil || res.IsError {
-		t.Fatalf("mark_graph: %v, %+v", err, res)
+		t.Fatalf("crawl: %v, %+v", err, res)
 	}
 	if len(store.Backlinks(root+"/docs:new.md")) != 1 {
-		t.Fatalf("mark_graph missed child: %s", resultText(t, res))
+		t.Fatalf("crawl missed child: %s", resultText(t, res))
 	}
 	res, err = h.markExplore(t.Context(), newCallToolRequest(map[string]any{"url": root, "direction": "outgoing"}))
 	if err != nil || res.IsError || !strings.Contains(resultText(t, res), root+"/docs:new.md") {
@@ -116,7 +113,7 @@ func TestMarkGraphRefreshesSharedDirectory(t *testing.T) {
 	}
 }
 
-func TestMarkGraphKeepsReadOrderDuringDirectoryProbe(t *testing.T) {
+func TestExploreCrawlKeepsReadOrderDuringDirectoryProbe(t *testing.T) {
 	const root = "mark://host/guide"
 	store := emptyGraphStore(t)
 	store.ObserveDocument(root, graph.FetchResult{Status: "ok", Directory: true, Metadata: map[string]string{"version": "3"}})
@@ -131,14 +128,16 @@ func TestMarkGraphKeepsReadOrderDuringDirectoryProbe(t *testing.T) {
 		},
 		ListFn: func(_ context.Context, req fetch.ListRequest) (fetch.Result, error) {
 			listing := render.ListResponse(req.Path, []render.ListEntry{{Name: "new.md"}}, "")
-			store.ObserveDocument(root, graph.FetchResult{Status: "ok", Body: listing.Body, Metadata: listing.Metadata, Directory: true})
+			if req.Path == "/guide/" {
+				store.ObserveDocument(root, graph.FetchResult{Status: "ok", Body: listing.Body, Metadata: listing.Metadata, Directory: true})
+			}
 			return fetch.Result{Response: listing}, nil
 		},
 	}
 	h := &handler{client: sc, graphStore: store}
-	res, err := h.markGraph(t.Context(), newCallToolRequest(map[string]any{"url": root}))
+	res, err := h.markExplore(t.Context(), newCallToolRequest(map[string]any{"url": root, "depth": float64(2)}))
 	if err != nil || res.IsError {
-		t.Fatalf("mark_graph: %v, %+v", err, res)
+		t.Fatalf("crawl: %v, %+v", err, res)
 	}
 	node := store.GetNode(root)
 	if !node.Observation.GeneratedDirectory || node.Observation.HighestRevision != 4 || len(store.Backlinks(root+"/new.md")) != 1 || len(store.Backlinks(root+"/previous.md")) != 0 {

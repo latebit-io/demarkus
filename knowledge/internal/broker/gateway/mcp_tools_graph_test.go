@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	"github.com/latebit-io/demarkus/client/fetch"
-	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/knowledge/internal/broker/brokertest"
 	"github.com/latebit-io/demarkus/knowledge/internal/broker/core"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/mark3labs/mcp-go/mcp"
 )
 
 // crawlBody helps tests script doc bodies the graph crawler will
@@ -27,23 +27,20 @@ func crawlBody(title string, dests ...string) string {
 	return b.String()
 }
 
-func TestHandleMarkBacklinksEmptyStoreHintsAtMarkGraph(t *testing.T) {
-	g := newGatewayWithDispatcher(t, mcpTestConfig(), &fakeDispatcher{})
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://team-a/foo.md",
-	}))
-	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
+func whoLinks(url string) mcp.CallToolRequest {
+	return callToolReq("mark_explore", map[string]any{"url": url, "direction": "incoming"})
+}
+
+func crawlFrom(url string, depth int) mcp.CallToolRequest {
+	return callToolReq("mark_explore", map[string]any{"url": url, "depth": float64(depth)})
+}
+
+func sharedWorldsConfig() *core.Config {
+	cfg := brokertest.NewMemoryConfig()
+	for i := range cfg.Worlds {
+		cfg.Worlds[i].Profile = core.ProfileKnowledge
 	}
-	if res.IsError {
-		t.Errorf("isError = true on empty store (should be a textual hint, not an error): %s", toolResultText(t, res))
-	}
-	text := toolResultText(t, res)
-	for _, want := range []string{"No backlinks", "mark_graph", "ephemeral"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("hint text missing %q\nfull:\n%s", want, text)
-		}
-	}
+	return cfg
 }
 
 func TestKnowledgeGraphPreservesCrossWorldSources(t *testing.T) {
@@ -51,58 +48,24 @@ func TestKnowledgeGraphPreservesCrossWorldSources(t *testing.T) {
 	d.Published["bob-w/source.md"] = fetch.Result{Response: protocol.Response{
 		Status: protocol.StatusOK, Body: "# Shared source\n[reference](mark://alice-w/index.md)",
 	}}
-	// Both worlds on the knowledge gateway: the org graph spans them.
-	cfg := brokertest.NewMemoryConfig()
-	for i := range cfg.Worlds {
-		cfg.Worlds[i].Profile = core.ProfileKnowledge
-	}
-	g := newGatewayWithDispatcher(t, cfg, d)
+	g := newGatewayWithDispatcher(t, sharedWorldsConfig(), d)
 	ctx := withAliceClaims(t.Context())
-	res, err := g.handleMarkGraph(ctx, callToolReq("mark_graph", map[string]any{"url": "mark://bob-w/source.md"}))
+	res, err := g.handleMarkExplore(ctx, crawlFrom("mark://bob-w/source.md", 2))
 	if err != nil || res == nil || res.IsError {
 		t.Fatalf("cross-world crawl: err=%v result=%v", err, res)
 	}
-	for _, tool := range []string{"mark_backlinks", "mark_explore", "mark_graph_export"} {
-		res, err := g.toolHandlers()[tool](ctx, callToolReq(tool, map[string]any{"url": "mark://alice-w/index.md"}))
+	for name, req := range graphQueries("mark://alice-w/index.md") {
+		res, err := g.handleMarkExplore(ctx, *req)
 		if err != nil || res == nil || res.IsError {
-			t.Fatalf("%s: err=%v result=%v", tool, err, res)
+			t.Fatalf("%s: err=%v result=%v", name, err, res)
 		}
 		if text := toolResultText(t, res); !strings.Contains(text, "bob-w/source.md") || !strings.Contains(text, "Shared source") {
-			t.Errorf("%s lost authorized cross-world source: %s", tool, text)
+			t.Errorf("%s lost authorized cross-world source: %s", name, text)
 		}
 	}
 }
 
-func TestHandleMarkBacklinksMissingURL(t *testing.T) {
-	g := newGatewayWithDispatcher(t, mcpTestConfig(), &fakeDispatcher{})
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", nil))
-	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
-	}
-	if !res.IsError {
-		t.Error("isError = false on missing url, want true")
-	}
-}
-
-func TestHandleMarkBacklinksInvalidURL(t *testing.T) {
-	g := newGatewayWithDispatcher(t, mcpTestConfig(), &fakeDispatcher{})
-	res, err := g.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "https://wrong-scheme/foo",
-	}))
-	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
-	}
-	if !res.IsError {
-		t.Error("isError = false on https:// URL, want true")
-	}
-}
-
-// TestHandleMarkBacklinksAfterCrawlReturnsLinkedDocs runs a real
-// crawl through mark_graph, then queries backlinks on a doc the
-// crawl discovered — exercises the full graph store path:
-// CrawlAndPersist writes to the broker's ephemeral store,
-// BacklinksEnriched reads it.
-func TestHandleMarkBacklinksAfterCrawlReturnsLinkedDocs(t *testing.T) {
+func TestExploreAfterCrawlReturnsLinkedDocs(t *testing.T) {
 	cfg := mcpTestConfig()
 	d := &fakeDispatcher{
 		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
@@ -128,25 +91,21 @@ func TestHandleMarkBacklinksAfterCrawlReturnsLinkedDocs(t *testing.T) {
 	ctx := withAliceClaims(context.Background())
 
 	// Populate the ephemeral store.
-	if res, err := g.handleMarkGraph(ctx, callToolReq("mark_graph", map[string]any{
-		"url": "mark://team-a/index.md",
-	})); err != nil || res.IsError {
-		t.Fatalf("mark_graph: err=%v isError=%v text=%s", err, res.IsError, toolResultText(t, res))
+	if res, err := g.handleMarkExplore(ctx, crawlFrom("mark://team-a/index.md", 2)); err != nil || res.IsError {
+		t.Fatalf("crawl: err=%v isError=%v text=%s", err, res.IsError, toolResultText(t, res))
 	}
 
 	// Query backlinks for /index.md — should find /about.md
 	// and /contact.md.
-	res, err := g.handleMarkBacklinks(ctx, callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://team-a/index.md",
-	}))
+	res, err := g.handleMarkExplore(ctx, whoLinks("mark://team-a/index.md"))
 	if err != nil {
-		t.Fatalf("handleMarkBacklinks: %v", err)
+		t.Fatalf("handleMarkExplore: %v", err)
 	}
 	if res.IsError {
 		t.Fatalf("backlinks isError after crawl: %s", toolResultText(t, res))
 	}
 	text := toolResultText(t, res)
-	for _, want := range []string{"about.md", "contact.md", "Backlinks for mark://team-a/index.md"} {
+	for _, want := range []string{"about.md", "contact.md", "## Relations (2 documents)"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("backlinks text missing %q\nfull:\n%s", want, text)
 		}
@@ -167,9 +126,7 @@ func TestEphemeralGraphStoreResetsAcrossGatewayInstances(t *testing.T) {
 	}
 
 	g1 := newGatewayWithDispatcher(t, cfg, d)
-	if res, err := g1.handleMarkGraph(withAliceClaims(context.Background()), callToolReq("mark_graph", map[string]any{
-		"url": "mark://team-a/seed.md",
-	})); err != nil || res.IsError {
+	if res, err := g1.handleMarkExplore(withAliceClaims(context.Background()), crawlFrom("mark://team-a/seed.md", 2)); err != nil || res.IsError {
 		t.Fatalf("first crawl: %v %v", err, res.IsError)
 	}
 	if g1.knowledgeGraph.graphStore.NodeCount() == 0 {
@@ -184,173 +141,16 @@ func TestEphemeralGraphStoreResetsAcrossGatewayInstances(t *testing.T) {
 		t.Errorf("new gateway's graph store has %d nodes, want 0 (ephemeral semantics broken)", got)
 	}
 
-	// Backlinks query on the new gateway returns the empty
-	// hint, NOT the result from the previous gateway.
-	res, err := g2.handleMarkBacklinks(withAliceClaims(context.Background()), callToolReq("mark_backlinks", map[string]any{
-		"url": "mark://team-a/seed.md",
-	}))
+	res, err := g2.handleMarkExplore(withAliceClaims(context.Background()), whoLinks("mark://team-a/seed.md"))
 	if err != nil || res.IsError {
 		t.Fatalf("second-gateway backlinks: %v %v", err, res.IsError)
 	}
-	if !strings.Contains(toolResultText(t, res), "No backlinks") {
-		t.Errorf("expected empty-store hint after restart; got:\n%s", toolResultText(t, res))
+	if !strings.Contains(toolResultText(t, res), "## Relations (0 documents)") {
+		t.Errorf("expected no relations after restart; got:\n%s", toolResultText(t, res))
 	}
 }
 
-func TestHandleMarkGraphMissingURL(t *testing.T) {
-	g := newGatewayWithDispatcher(t, mcpTestConfig(), &fakeDispatcher{})
-	res, err := g.handleMarkGraph(withAliceClaims(context.Background()), callToolReq("mark_graph", nil))
-	if err != nil {
-		t.Fatalf("handleMarkGraph: %v", err)
-	}
-	if !res.IsError {
-		t.Error("isError = false on missing url, want true")
-	}
-}
-
-func TestHandleMarkGraphDepthClamping(t *testing.T) {
-	// Plan: depth clamps to [1, 5]. depth=0 clamps to 1 (only
-	// the seed + its direct neighbors crawl); depth=99 clamps to
-	// 5 (the deeper graph crawls). Multi-hop graph is required
-	// to actually observe the clamp — without it, the test
-	// would pass even if depth were silently ignored.
-	//
-	// Graph shape: seed.md → child.md → grandchild.md →
-	//              greatgrandchild.md
-	// depth=1 reaches seed + child (2 crawled nodes, 1 edge).
-	// depth=5 reaches everything (4 crawled nodes, 3 edges).
-	cfg := mcpTestConfig()
-	d := &fakeDispatcher{
-		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
-			path := r.Path
-			switch path {
-			case "/seed.md":
-				return fetch.Result{Response: protocol.Response{
-					Status: protocol.StatusOK,
-					Body:   crawlBody("seed", "/child.md"),
-				}}, nil
-			case "/child.md":
-				return fetch.Result{Response: protocol.Response{
-					Status: protocol.StatusOK,
-					Body:   crawlBody("child", "/grandchild.md"),
-				}}, nil
-			case "/grandchild.md":
-				return fetch.Result{Response: protocol.Response{
-					Status: protocol.StatusOK,
-					Body:   crawlBody("grandchild", "/greatgrandchild.md"),
-				}}, nil
-			case "/greatgrandchild.md":
-				return fetch.Result{Response: protocol.Response{
-					Status: protocol.StatusOK,
-					Body:   crawlBody("greatgrandchild"),
-				}}, nil
-			}
-			return fetch.Result{Response: protocol.Response{Status: protocol.StatusNotFound}}, nil
-		},
-	}
-
-	// depth=0 clamps to 1 — seed + its direct neighbors crawl.
-	// The crawler records EDGES to deeper targets (child → grandchild)
-	// even though grandchild itself is never fetched, so a
-	// string-presence test on the output is misleading. The
-	// load-bearing property is node count: how many docs did we
-	// actually fetch and walk into the graph store?
-	gShallow := newGatewayWithDispatcher(t, cfg, d)
-	if shallowRes, sherr := gShallow.handleMarkGraph(withAliceClaims(context.Background()), callToolReq("mark_graph", map[string]any{
-		"url":   "mark://team-a/seed.md",
-		"depth": float64(0),
-	})); sherr != nil || shallowRes.IsError {
-		t.Fatalf("shallow crawl: err=%v isError=%v", sherr, shallowRes.IsError)
-	}
-
-	// depth=99 clamps to 5 — full 4-node chain crawls.
-	gDeep := newGatewayWithDispatcher(t, cfg, d)
-	if deepRes, dherr := gDeep.handleMarkGraph(withAliceClaims(context.Background()), callToolReq("mark_graph", map[string]any{
-		"url":   "mark://team-a/seed.md",
-		"depth": float64(99),
-	})); dherr != nil || deepRes.IsError {
-		t.Fatalf("deep crawl: err=%v isError=%v", dherr, deepRes.IsError)
-	}
-
-	// The crawler creates nodes for every URL it touches, whether
-	// it fetches them or just records them as edge destinations.
-	// graph.Crawl with MaxDepth=N enqueues children of depth-(N-1)
-	// nodes but doesn't enqueue deeper. So:
-	//   shallow (MaxDepth=1): seed (depth 0) crawls; child (depth 1)
-	//   added as a node but not enqueued. → 2 nodes total.
-	//   deep (MaxDepth=5):   all 4 of the chain crawl, plus the
-	//   greatgrandchild's "no link" body adds no extras. → 4 nodes.
-	//
-	// If depth were silently ignored both gateways would produce
-	// the same NodeCount (likely the deep count since the full
-	// chain would be reachable). The strict inequality is what
-	// pins the clamp behavior.
-	if gShallow.knowledgeGraph.graphStore.NodeCount() == gDeep.knowledgeGraph.graphStore.NodeCount() {
-		t.Errorf("shallow node count (%d) == deep node count (%d) — depth not producing different traversal scopes",
-			gShallow.knowledgeGraph.graphStore.NodeCount(), gDeep.knowledgeGraph.graphStore.NodeCount())
-	}
-	if gShallow.knowledgeGraph.graphStore.NodeCount() >= gDeep.knowledgeGraph.graphStore.NodeCount() {
-		t.Errorf("shallow node count (%d) should be < deep node count (%d)",
-			gShallow.knowledgeGraph.graphStore.NodeCount(), gDeep.knowledgeGraph.graphStore.NodeCount())
-	}
-}
-
-func TestHandleMarkGraphExportEmptyStore(t *testing.T) {
-	g := newGatewayWithDispatcher(t, mcpTestConfig(), &fakeDispatcher{})
-	res, err := g.handleMarkGraphExport(withAliceClaims(context.Background()), callToolReq("mark_graph_export", nil))
-	if err != nil {
-		t.Fatalf("handleMarkGraphExport: %v", err)
-	}
-	if res.IsError {
-		t.Errorf("export on empty store should not be an error: %s", toolResultText(t, res))
-	}
-	// Empty store still produces a valid markdown export
-	// (likely a header + zero rows). Just assert non-empty
-	// output exists.
-	if toolResultText(t, res) == "" {
-		t.Error("empty-store export produced empty output")
-	}
-}
-
-func TestHandleMarkGraphExportAfterCrawlIncludesCrawledNodes(t *testing.T) {
-	cfg := mcpTestConfig()
-	d := &fakeDispatcher{
-		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
-			path := r.Path
-			switch path {
-			case "/a.md":
-				return fetch.Result{Response: protocol.Response{
-					Status: protocol.StatusOK,
-					Body:   crawlBody("a", "/b.md"),
-				}}, nil
-			case "/b.md":
-				return fetch.Result{Response: protocol.Response{
-					Status: protocol.StatusOK,
-					Body:   crawlBody("b"),
-				}}, nil
-			}
-			return fetch.Result{Response: protocol.Response{Status: protocol.StatusNotFound}}, nil
-		},
-	}
-	g := newGatewayWithDispatcher(t, cfg, d)
-	if res, err := g.handleMarkGraph(withAliceClaims(context.Background()), callToolReq("mark_graph", map[string]any{
-		"url": "mark://team-a/a.md",
-	})); err != nil || res.IsError {
-		t.Fatalf("seed crawl: %v %v", err, res.IsError)
-	}
-	res, err := g.handleMarkGraphExport(withAliceClaims(context.Background()), callToolReq("mark_graph_export", nil))
-	if err != nil {
-		t.Fatalf("export: %v", err)
-	}
-	text := toolResultText(t, res)
-	for _, want := range []string{"a.md", "b.md"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("export missing %q\nfull:\n%s", want, text)
-		}
-	}
-}
-
-func TestMCPGatewayMarkGraphEndToEnd(t *testing.T) {
+func TestMCPGatewayExploreCrawlEndToEnd(t *testing.T) {
 	cfg := mcpTestConfig()
 	d := &fakeDispatcher{
 		FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
@@ -376,9 +176,10 @@ func TestMCPGatewayMarkGraphEndToEnd(t *testing.T) {
 		"id":      2,
 		"method":  "tools/call",
 		"params": map[string]any{
-			"name": "mark_graph",
+			"name": "mark_explore",
 			"arguments": map[string]any{
-				"url": "mark://team-a/seed.md",
+				"url":   "mark://team-a/seed.md",
+				"depth": 1,
 			},
 		},
 	})
@@ -402,7 +203,3 @@ func TestMCPGatewayMarkGraphEndToEnd(t *testing.T) {
 		t.Errorf("end-to-end graph output missing 'Crawled' header; got:\n%s", text)
 	}
 }
-
-// silenceGraphTestNoise keeps go vet happy when the test
-// imports the graph package without obviously using it.
-var _ = graph.New

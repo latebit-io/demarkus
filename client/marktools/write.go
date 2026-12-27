@@ -186,10 +186,7 @@ func landed(r *docwrite.Result) bool { return landing.Landed(r) }
 // writeScope is the graph scope a landed write is observed into; nil when the
 // surface has none for this call, which is not a failure of the write.
 func (t *Tools) writeScope(ctx context.Context) *GraphScope {
-	if t.hooks.Graph == nil {
-		return nil
-	}
-	scope, err := t.hooks.Graph(ctx)
+	scope, err := t.graphScope(ctx)
 	if err != nil {
 		return nil // the scope's refusal is explore's answer, not a write's
 	}

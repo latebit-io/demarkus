@@ -9,8 +9,8 @@ func TestSuffixFindsTheToolBehindAnyServerName(t *testing.T) {
 		{"mcp__bookmark__mark_publish", "mark_publish", "mcp__bookmark__"},
 		{"mcp__mark_soul__mark_publish", "mark_publish", "mcp__mark_soul__"},
 		{"benchmark_notes_mark_append", "mark_append", "benchmark_notes_"},
-		{"mark_soul_mark_graph_publish", "mark_graph_publish", "mark_soul_"},
-		{"knowledge_mark_lookup_all", "mark_lookup_all", "knowledge_"},
+		{"mark_soul_mark_host_setup", "mark_host_setup", "mark_soul_"},
+		{"knowledge_mark_lookup", "mark_lookup", "knowledge_"},
 	}
 	for _, c := range cases {
 		name, prefix, ok := Suffix(c.in)
@@ -25,17 +25,8 @@ func TestSuffixFindsTheToolBehindAnyServerName(t *testing.T) {
 	}
 }
 
-func TestProfiles(t *testing.T) {
-	if err := ValidProfile("nope"); err == nil {
-		t.Error("an unknown profile was accepted")
-	}
-	if ValidProfile(ProfileLean) != nil || ValidProfile(ProfileFull) != nil {
-		t.Error("a named profile was refused")
-	}
-	if ProfileIncludes(ProfileLean, "mark_discover") || !ProfileIncludes(ProfileFull, "mark_discover") || !ProfileIncludes(ProfileLean, "mark_archive") {
-		t.Error("the lean profile does not hide exactly the advanced tools")
-	}
-	if !StoreWrite["mark_promote"] || StoreWrite["mark_graph"] || StoreWrite["mark_host_setup"] {
+func TestStoreWriteIsTheDocumentWrites(t *testing.T) {
+	if !StoreWrite["mark_promote"] || StoreWrite["mark_explore"] || StoreWrite["mark_host_setup"] {
 		t.Error("the store-write set is not the document writes")
 	}
 }

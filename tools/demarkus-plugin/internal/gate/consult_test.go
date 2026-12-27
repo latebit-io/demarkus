@@ -17,7 +17,7 @@ const consultBrandJSON = `{"plugin_name":"acme-knowledge","consult_first":[
 
 const (
 	incidentTool    = "mcp__incident_io__list_incidents"
-	knowledgeLookup = "mcp__knowledge__mark_lookup_all"
+	knowledgeLookup = "mcp__knowledge__mark_lookup"
 )
 
 func gateHome(t *testing.T) {
@@ -81,20 +81,19 @@ func TestConsultFirstAllowsAfterARead(t *testing.T) {
 
 func TestConsultFirstReads(t *testing.T) {
 	for tool, covers := range map[string]bool{
-		"mcp__knowledge__mark_lookup":          true,
-		"mcp__knowledge__mark_fetch":           true,
-		"mcp__knowledge__mark_explore":         true,
-		"mcp__knowledge__mark_discover":        true,
-		"mcp__claude_ai_Acme__mark_lookup_all": true,
-		"mcp__kb___mark_lookup":                true,
-		"mcp__team__notes__mark_fetch":         true,
-		"mcp__uspto__trade_mark_lookup":        false,
-		"mcp__uspto__mark_trade_mark_lookup":   false,
-		"mcp__knowledge__mark_list":            false,
-		"mcp__knowledge__mark_publish":         false,
-		"mcp__soul__mark_lookup":               false,
-		"mcp__demarkus-memory__mark_lookup":    false,
-		"mark_lookup":                          false,
+		"mcp__knowledge__mark_lookup":        true,
+		"mcp__knowledge__mark_fetch":         true,
+		"mcp__knowledge__mark_explore":       true,
+		"mcp__claude_ai_Acme__mark_lookup":   true,
+		"mcp__kb___mark_lookup":              true,
+		"mcp__team__notes__mark_fetch":       true,
+		"mcp__uspto__trade_mark_lookup":      false,
+		"mcp__uspto__mark_trade_mark_lookup": false,
+		"mcp__knowledge__mark_list":          false,
+		"mcp__knowledge__mark_publish":       false,
+		"mcp__soul__mark_lookup":             false,
+		"mcp__demarkus-memory__mark_lookup":  false,
+		"mark_lookup":                        false,
 	} {
 		t.Run(tool, func(t *testing.T) {
 			consultBrand(t, consultBrandJSON)
@@ -197,7 +196,7 @@ func TestConsultFirstOnCursor(t *testing.T) {
 	if d := mustConsult(t, live("g1")); d.Decision != "allow" {
 		t.Fatalf("second call of the generation = %q, want allow", d.Decision)
 	}
-	read := &Input{ToolName: "mark_lookup_all", McpServerName: "knowledge", ConversationID: "chat-1", GenerationID: "g2"}
+	read := &Input{ToolName: "mark_lookup", McpServerName: "knowledge", ConversationID: "chat-1", GenerationID: "g2"}
 	if d := mustConsult(t, read); d.Decision != "allow" {
 		t.Fatalf("knowledge read = %q, want allow", d.Decision)
 	}
@@ -327,7 +326,7 @@ func TestConsultFirstEagerReadNeedsAJoinedStore(t *testing.T) {
 	if d := mustConsult(t, eagerCall(t, "uspto_trade_mark_lookup")); d.Decision != "block" || !strings.HasPrefix(d.Reason, "Trademarks:") {
 		t.Fatalf("listed source ending in a read verb = %q (%s), want a Trademarks refusal", d.Decision, d.Reason)
 	}
-	read := eagerCall(t, "knowledge_mark_lookup_all")
+	read := eagerCall(t, "knowledge_mark_lookup")
 	if d := mustConsult(t, read); d.Decision != "allow" {
 		t.Fatalf("eager knowledge read = %q, want allow", d.Decision)
 	}
@@ -365,7 +364,7 @@ func TestConsultFirstEagerReadRegistryErrorAllows(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(os.Getenv("HOME"), ".demarkus", "promote-targets"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	in := eagerCall(t, "acme_mark_lookup_all")
+	in := eagerCall(t, "acme_mark_lookup")
 	if d, err := ConsultFirst(in); d.Decision != "allow" || err == nil {
 		t.Fatalf("unreadable promote targets on an eager read = %q, %v; want allow and an error", d.Decision, err)
 	}
@@ -398,7 +397,7 @@ func TestConsultFirstOnCursorPrefixedNames(t *testing.T) {
 	if d := mustConsult(t, call("list_incidents", "incident-io", "g1")); d.Decision != "block" {
 		t.Fatalf("prefixed listed call = %q, want block", d.Decision)
 	}
-	if d := mustConsult(t, call("mark_lookup_all", "knowledge", "g2")); d.Decision != "allow" {
+	if d := mustConsult(t, call("mark_lookup", "knowledge", "g2")); d.Decision != "allow" {
 		t.Fatalf("prefixed knowledge read = %q, want allow", d.Decision)
 	}
 	if d := mustConsult(t, call("list_incidents", "incident-io", "g2")); d.Decision != "allow" {

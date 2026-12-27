@@ -78,7 +78,7 @@ func TestTaintGate(t *testing.T) {
 		t.Error("stamp mutated the caller's input")
 	}
 
-	for _, verb := range []string{"archive", "graph_publish", "append"} {
+	for _, verb := range []string{"archive", "append"} {
 		d := mustEval(t, &Input{ToolName: "mcp__demarkus-memory__mark_" + verb, ToolInput: map[string]any{"url": "/x.md", "body": "x"}, TranscriptPath: web})
 		if d.Decision != "ask" || d.UpdatedInput != nil {
 			t.Errorf("tainted %s = %q, updated %v; want ask, no rewrite", verb, d.Decision, d.UpdatedInput)

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/latebit-io/demarkus/protocol"
-	"github.com/latebit-io/demarkus/protocol/toolvocab"
 )
 
 // maxSweeperInterval is the short lived token lifetime; a longer sweep leaves
@@ -236,31 +235,12 @@ func (s *ServerConfig) normalizePublicURLs() error {
 	return err
 }
 
-// validateGateways fills both gateways' defaults. The memory gateway is
-// selected by Host, so its hostname must differ from the knowledge gateway's.
 func (s *ServerConfig) validateGateways() error {
-	if err := s.MCP.validate("server.mcp"); err != nil {
-		return err
-	}
 	if !s.Memory.Enabled() {
 		return nil
 	}
-	if err := s.Memory.validate("server.memory"); err != nil {
-		return err
-	}
 	if knowledge := s.Gateway(ProfileKnowledge); s.Memory.Host() == knowledge.Host() {
 		return fmt.Errorf("server.memory.publicURL must be on a different host than server.mcp.publicURL (both are %q)", s.Memory.Host())
-	}
-	return nil
-}
-
-// validate fills the tool profile default and rejects an unknown one.
-func (g *GatewayConfig) validate(field string) error {
-	if g.ToolProfile == "" {
-		g.ToolProfile = toolvocab.ProfileFull
-	}
-	if err := toolvocab.ValidProfile(g.ToolProfile); err != nil {
-		return fmt.Errorf("%s.toolProfile: %w", field, err)
 	}
 	return nil
 }

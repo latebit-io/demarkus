@@ -1,25 +1,39 @@
 package graph
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
 
-// The edge annotation literals are tool output on every surface: mark_graph
-// prints Summary as is, and the broker's fidelity test pins the same strings.
-func TestSummaryEdgeAnnotations(t *testing.T) {
+func TestSummaryNamesOnlyTheFirstFailures(t *testing.T) {
 	g := New()
 	g.AddNode(&Node{URL: "mark://w/a.md", Status: "ok"})
-	g.AddEdgeInfo(Edge{From: "mark://w/a.md", To: "mark://w/b.md", Rel: "supersedes"})
-	g.AddEdgeInfo(Edge{From: "mark://w/a.md", To: "mark://w/c.md", Label: "Getting started", Anchor: "intro", Count: 3})
-
-	out := Summary(g, "mark://w/a.md")
-	for _, want := range []string{
-		"  mark://w/a.md -> mark://w/b.md [supersedes]",
-		"  mark://w/a.md -> mark://w/c.md (\"Getting started\", #intro, x3)",
-	} {
+	g.AddNode(&Node{URL: "https://example.com", Status: "external"})
+	if out := Summary(g, "mark://w/a.md", 2); out != "Crawled 2 nodes, 0 edges from mark://w/a.md\n" {
+		t.Errorf("clean crawl = %q", out)
+	}
+	for i := range 4 {
+		g.AddNode(&Node{URL: fmt.Sprintf("mark://w/gone-%d.md", i), Status: "not-found"})
+	}
+	out := Summary(g, "mark://w/a.md", 2)
+	for _, want := range []string{"Not ok (4):\n", "mark://w/gone-0.md", "mark://w/gone-1.md", "  +2 more\n"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("Summary missing %q\n---\n%s", want, out)
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "gone-2.md") || strings.Contains(out, "example.com") {
+		t.Errorf("listed past the limit or a followed link:\n%s", out)
+	}
+}
+
+func TestEdgeSummaryAnnotations(t *testing.T) {
+	for want, edge := range map[string]*Edge{
+		"mark://w/b.md [supersedes]":                    {To: "mark://w/b.md", Rel: "supersedes"},
+		`mark://w/c.md ("Getting started", #intro, x3)`: {To: "mark://w/c.md", Label: "Getting started", Anchor: "intro", Count: 3},
+	} {
+		if out := edgeSummary(edge); !strings.Contains(out, want) {
+			t.Errorf("edge = %q, want %q", out, want)
 		}
 	}
 }

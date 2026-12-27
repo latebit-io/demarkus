@@ -8,7 +8,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "call_mcp_tool|mcp_.*_mark_(publish|append|archive|curate|promote|graph_publish)",
+        "matcher": "call_mcp_tool|mcp_.*_mark_(publish|append|archive|curate|promote)",
         "hooks": [{ "command": "bash ./hooks/run.sh antigravity knowledge gate-pre", "timeout": 26 }]
       },
       {
@@ -18,7 +18,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "call_mcp_tool|mcp_.*_mark_(publish|append|archive|curate|promote|graph_publish)",
+        "matcher": "call_mcp_tool|mcp_.*_mark_(publish|append|archive|curate|promote)",
         "hooks": [{ "command": "bash ./hooks/run.sh antigravity knowledge gate-post", "timeout": 20 }]
       }
     ]

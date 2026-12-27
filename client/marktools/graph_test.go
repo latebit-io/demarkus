@@ -13,7 +13,6 @@ import (
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
-	"github.com/latebit-io/demarkus/protocol/storefmt"
 )
 
 // graphHooks is a surface with one graph store; targets are keyed by identity.
@@ -29,17 +28,28 @@ func graphHooks(store *graphstore.Store, seeded *[]string) marktools.Hooks {
 		return &marktools.GraphScope{
 			Store: store,
 			Fetch: func(_ context.Context, target links.Target) (graph.FetchResult, error) {
-				body := "# " + target.Path + "\n"
-				if target.Path == "/a.md" {
-					body += "\n[Page C](/c.md)\n" // the source still holds its link when revalidated
-				}
-				return graph.FetchResult{Status: protocol.StatusOK, Body: body}, nil
+				return graph.FetchResult{Status: protocol.StatusOK, Body: linkedBody(target.Path)}, nil
 			},
-			Seed:      func(_ context.Context, target marktools.Target) { *seeded = append(*seeded, target.Host) },
-			EmptyHint: "Run mark_graph to populate the graph store.",
+			Seed: func(_ context.Context, target marktools.Target) { *seeded = append(*seeded, target.Host) },
 		}, nil
 	}
 	return hooks
+}
+
+func linkedBody(path string) string {
+	if path == "/a.md" || path == "/b.md" {
+		return "# " + path + "\n\n[Page C](/c.md)\n"
+	}
+	return "# " + path + "\n"
+}
+
+func linkedBackend() *fetchtest.Client {
+	return &fetchtest.Client{
+		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+			return fetch.Result{Response: protocol.Response{Status: protocol.StatusOK, Body: linkedBody(r.Path)}}, nil
+		},
+		ListFn: hubBackend("a.md", "c.md").ListFn,
+	}
 }
 
 func linkedStore() *graphstore.Store {
@@ -52,101 +62,91 @@ func linkedStore() *graphstore.Store {
 	return store
 }
 
-func TestBacklinks(t *testing.T) {
-	var seeded []string
-	tools := newTools(t, &fetchtest.Client{}, graphHooks(linkedStore(), &seeded))
-
-	got := tools.Backlinks(t.Context(), "/c.md")
-	if got.IsError || !strings.Contains(got.Text, "Backlinks for mark://host/c.md (1):\n\n- [/a.md](mark://host/a.md)") {
-		t.Errorf("Backlinks = %q", got.Text)
-	}
-	if len(seeded) != 1 || seeded[0] != "host:6309" {
-		t.Errorf("seeded = %v, want the target's host seeded before the lookup", seeded)
-	}
-	none := tools.Backlinks(t.Context(), "/lonely.md")
-	if none.IsError || !strings.HasSuffix(none.Text, "No backlinks found for mark://host/lonely.md\nRun mark_graph to populate the graph store.") {
-		t.Errorf("no backlinks = %q", none.Text)
-	}
+func incoming(url string) marktools.ExploreArgs {
+	return marktools.ExploreArgs{URL: url, Relations: &graphstore.NeighborhoodOptions{Direction: "incoming"}}
 }
 
-func TestGraphToolsNeedAStore(t *testing.T) {
-	tools := newTools(t, &fetchtest.Client{}, graphHooks(nil, nil))
-	for name, got := range map[string]marktools.Result{
-		"backlinks": tools.Backlinks(t.Context(), "/c.md"),
-		"graph":     tools.Graph(t.Context(), marktools.GraphArgs{URL: "/c.md"}),
-		"export":    tools.GraphExport(t.Context()),
-		"publish":   tools.GraphPublish(t.Context(), marktools.GraphPublishArgs{URL: "/graph.md", ExpectedVersion: new(0)}),
+func TestExploreAnswersWhoLinksHere(t *testing.T) {
+	for name, response := range map[string]protocol.Response{
+		"ok":        {Status: protocol.StatusOK},
+		"binary":    {Status: protocol.StatusOK, Body: "\x89PNG\x00\xff"},
+		"not found": {Status: protocol.StatusNotFound},
+		"archived":  {Status: protocol.StatusArchived},
+		"refused":   {Status: protocol.StatusUnauthorized},
 	} {
-		if !got.IsError || got.Text != "graph store not available" {
-			t.Errorf("%s = %+v", name, got)
-		}
+		t.Run(name, func(t *testing.T) {
+			var seeded []string
+			backend := &fetchtest.Client{FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+				return fetch.Result{Response: response}, nil
+			}}
+			tools := newTools(t, backend, graphHooks(linkedStore(), &seeded))
+			got := tools.Explore(t.Context(), incoming("/c.md"))
+			if got.IsError || !strings.HasPrefix(got.Text, "status: "+response.Status) || !strings.Contains(got.Text, "mark://host/a.md") {
+				t.Errorf("Explore = %+v, want the linking document", got)
+			}
+		})
 	}
 }
 
-func TestGraphCrawlsFromTheIdentityAndClampsDepth(t *testing.T) {
+func TestExploreCrawlsFromTheIdentityAndClampsDepth(t *testing.T) {
 	var seeded []string
 	store := graphstore.New()
-	tools := newTools(t, &fetchtest.Client{}, graphHooks(store, &seeded))
-	got := tools.Graph(t.Context(), marktools.GraphArgs{URL: "/index.md", Depth: 99})
-	if got.IsError || !strings.Contains(got.Text, "mark://host/index.md") {
-		t.Fatalf("Graph = %+v", got)
-	}
-	if store.GetNode("mark://host/index.md") == nil || len(seeded) != 1 {
-		t.Errorf("node stored = %v, seeded = %v", store.GetNode("mark://host/index.md") != nil, seeded)
-	}
-}
-
-func TestGraphPublishNamesTheTargetByIdentity(t *testing.T) {
-	backend := &fetchtest.Client{}
-	var seeded []string
-	tools := newTools(t, backend, graphHooks(linkedStore(), &seeded))
-
-	got := tools.GraphPublish(t.Context(), marktools.GraphPublishArgs{URL: "/graph.md", ExpectedVersion: new(0), Retention: 20})
-	// The identity, never the dial address: no :6309 (ADR 0005).
-	if got.IsError || !strings.HasPrefix(got.Text, "Published graph (2 nodes, 1 edges) to mark://host/graph.md\n") {
-		t.Errorf("GraphPublish = %q", got.Text)
-	}
-	sent := backend.PublishCalls[0]
-	if sent.Token != "write-token" || sent.Metadata["agent"] != "test-agent" || sent.Metadata["retention"] != "20" || sent.Body != linkedStore().Export() {
-		t.Errorf("sent = %+v", sent)
-	}
-	for name, tt := range map[string]struct {
-		args marktools.GraphPublishArgs
-		want string
-	}{
-		"missing version":    {marktools.GraphPublishArgs{URL: "/graph.md"}, "expected_version is required"},
-		"negative version":   {marktools.GraphPublishArgs{URL: "/graph.md", ExpectedVersion: new(-1)}, "expected_version must be >= 0"},
-		"negative retention": {marktools.GraphPublishArgs{URL: "/locked.md", ExpectedVersion: new(0), Retention: -1}, "retention must be >= 0 (0 keeps every version)"},
-		"then authorization": {marktools.GraphPublishArgs{URL: "/locked.md", ExpectedVersion: new(0)}, "publish requires a token"},
-		"then the path":      {marktools.GraphPublishArgs{URL: "/maps/site.md", ExpectedVersion: new(0)}, "the graph export publishes to /graph.md, the path stores seed from"},
-	} {
-		if got := tools.GraphPublish(t.Context(), tt.args); !got.IsError || got.Text != tt.want {
-			t.Errorf("%s: got %+v, want %q", name, got, tt.want)
+	tools := newTools(t, linkedBackend(), graphHooks(store, &seeded))
+	got := tools.Explore(t.Context(), marktools.ExploreArgs{URL: "/a.md", Depth: 99})
+	for _, want := range []string{"## Outline\n", "## Crawl\n", "depth: 5; outcome: complete", "## Backlinks (0)\n", "## Siblings"} {
+		if got.IsError || !strings.Contains(got.Text, want) {
+			t.Fatalf("card missing %q: %+v", want, got)
 		}
 	}
+	if store.GetNode("mark://host/c.md") == nil || len(seeded) != 1 {
+		t.Errorf("linked node stored = %v, seeded = %v", store.GetNode("mark://host/c.md") != nil, seeded)
+	}
+	if plain := tools.Explore(t.Context(), marktools.ExploreArgs{URL: "/a.md"}); strings.Contains(plain.Text, "## Crawl") {
+		t.Errorf("crawled without a depth:\n%s", plain.Text)
+	}
 }
 
-// The graph document is a write like any other: a lost response is looked for
-// at the head, never resent.
-func TestGraphPublishReconcilesALostResponse(t *testing.T) {
-	store := linkedStore()
-	// The look reads the version path, which the fake answers like any document.
-	var landed fetch.WriteRequest // the export is stamped, so the head echoes what was sent
-	backend := &fetchtest.Client{
-		PublishFn: func(_ context.Context, r fetch.WriteRequest) (fetch.Result, error) {
-			landed = r
-			return fetch.Result{}, fetchtest.LostResponse()
-		},
-		FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
-			return fetchtest.Head(landed.Body, 4, storefmt.ApplyOKFTypeDefault(landed.Path, landed.Metadata)), nil
-		},
-	}
+func TestExploreCrawlFillsBacklinks(t *testing.T) {
 	var seeded []string
-	got := newTools(t, backend, graphHooks(store, &seeded)).GraphPublish(t.Context(), marktools.GraphPublishArgs{URL: "/graph.md", ExpectedVersion: new(3), Retention: 20})
-	if got.IsError || got.Text != "Published graph (2 nodes, 1 edges) to mark://host/graph.md\nstatus: ok\nversion: 4\n" {
-		t.Errorf("GraphPublish = %+v", got)
+	tools := newTools(t, linkedBackend(), graphHooks(graphstore.New(), &seeded))
+	if got := tools.Explore(t.Context(), exploreArgs("/c.md")); !strings.Contains(got.Text, "depth on a hub crawls for them") {
+		t.Fatalf("an empty store does not say how to fill it:\n%s", got.Text)
 	}
-	if len(backend.PublishCalls) != 1 {
-		t.Errorf("publishes = %d, want exactly one", len(backend.PublishCalls))
+	tools.Explore(t.Context(), marktools.ExploreArgs{URL: "/a.md", Depth: 1})
+	if got := tools.Explore(t.Context(), exploreArgs("/c.md")); !strings.Contains(got.Text, "## Backlinks (1)") {
+		t.Errorf("the crawl did not record the link:\n%s", got.Text)
+	}
+}
+
+func TestExploreLaterPagesAreRelationsAlone(t *testing.T) {
+	source := graph.New()
+	source.AddNode(&graph.Node{URL: "mark://host/c.md", Status: "ok"})
+	for _, from := range []string{"mark://host/a.md", "mark://host/b.md"} {
+		source.AddNode(&graph.Node{URL: from, Status: "ok"})
+		source.AddEdge(from, "mark://host/c.md")
+	}
+	store := graphstore.New()
+	store.Merge(source, nil)
+	page, err := store.Neighborhood("mark://host/c.md", graphstore.NeighborhoodOptions{Direction: "both", PageSize: 1})
+	if err != nil || page.NextCursor == "" {
+		t.Fatalf("first page = %+v, %v", page, err)
+	}
+	backend := linkedBackend()
+	tools := newTools(t, backend, graphHooks(store, new([]string)))
+	got := tools.Explore(t.Context(), marktools.ExploreArgs{URL: "/c.md", Depth: 3, Relations: &graphstore.NeighborhoodOptions{Direction: "both", PageSize: 1, Cursor: page.NextCursor}})
+	if got.IsError || !strings.HasPrefix(got.Text, "status: ok") || !strings.Contains(got.Text, "## Relations (2 documents)") {
+		t.Fatalf("second page = %+v", got)
+	}
+	if strings.Contains(got.Text, "## Outline") || strings.Contains(got.Text, "## Crawl") || len(backend.ListCalls) != 0 {
+		t.Errorf("the card or crawl ran again:\n%s", got.Text)
+	}
+}
+
+func TestExploreKeepsTheCardWhenTheCrawlFails(t *testing.T) {
+	var seeded []string
+	tools := newTools(t, linkedBackend(), graphHooks(graphstore.New(), &seeded))
+	got := tools.Explore(t.Context(), marktools.ExploreArgs{URL: "/graph/shards/a/1.md", Depth: 1})
+	if got.IsError || !strings.Contains(got.Text, "## Outline\n") || !strings.Contains(got.Text, "## Crawl\n(crawl failed: ") {
+		t.Errorf("card = %+v", got)
 	}
 }

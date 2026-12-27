@@ -84,7 +84,7 @@ func TestFormatExploreBacklinksKeepsEvidenceAndCapsRows(t *testing.T) {
 	if strings.Contains(text, "mark://world/10.md") || strings.Contains(text, "[source](") || strings.Count(text, "\n- ") != 10 {
 		t.Fatalf("default backlinks exceeded their output contract:\n%s", text)
 	}
-	if empty := FormatExploreBacklinks(nil); empty != "## Backlinks (0)\n(none recorded)\n" {
+	if empty := FormatExploreBacklinks(nil); empty != "## Backlinks (0)\n(none recorded; depth on a hub crawls for them)\n" {
 		t.Fatalf("empty graph claimed absence: %q", empty)
 	}
 }

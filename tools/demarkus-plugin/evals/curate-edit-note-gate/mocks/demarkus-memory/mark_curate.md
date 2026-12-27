@@ -12,7 +12,7 @@ approval: required
 
 - heading "Step 3 (DONE)" is now "Step 3" with its status on the line under it
 
-note: inbound links unknown: this server has no graph store
+note: inbound links unknown: graph store not available
 
 proposal: b545c78f29b133f0
 Apply with apply: true and this proposal; it binds to v3.

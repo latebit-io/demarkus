@@ -6,7 +6,7 @@ import test from "node:test";
 import { SessionActivity, applyStamp, callGate, isGatedWrite, observeActivity } from "../src/runtime.ts";
 
 test("write checks match the complete tool name", () => {
-  for (const verb of ["publish", "append", "archive", "curate", "promote", "graph_publish"]) {
+  for (const verb of ["publish", "append", "archive", "curate", "promote"]) {
     for (const name of ["mark_", "demarkus-memory_mark_", "mcp__org__mark_"]) assert.ok(isGatedWrite(name + verb));
   }
   for (const name of ["mark_fetch", "bookmark_publish", "mark_append_preview"]) assert.ok(!isGatedWrite(name));

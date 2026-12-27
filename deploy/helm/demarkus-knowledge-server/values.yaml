@@ -215,13 +215,10 @@ broker:
     # (ingress.mcp.host); empty is broker.publicURL. Plugins join with
     # <publicURL>/mcp.
     publicURL: ""
-    # Tool surface: "full" (default) or "lean"; see MCP-API.md "Tool profiles".
-    toolProfile: "full"
   # Memory gateway: one private world per identity, on when publicURL is set.
   # Its hostname must differ from the knowledge gateway's.
   memory:
     publicURL: ""
-    toolProfile: "full"
 
   # Signed-state-cookie HMAC key, base64-encoded, in one of three modes:
   #   1. blank (default): the broker generates a key on first start and

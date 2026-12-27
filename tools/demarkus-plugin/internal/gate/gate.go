@@ -129,11 +129,8 @@ func metadataResult(verb string, args map[string]any) publishpolicy.Result {
 	return evaluate(publishpolicy.Policy{}, urlOf(args), sent)
 }
 
-// retentionDecision is the retention guard: a store write carrying a prunable
-// retention permanently deletes older versions, so the user confirms it.
-// mark_graph_publish is exempt: it sets retention by design.
 func retentionDecision(pt toolname.Parsed, args map[string]any) (*Decision, error) {
-	if !writes(pt, args) || pt.Verb == "graph_publish" {
+	if !writes(pt, args) {
 		return nil, nil
 	}
 	r, prunes := prunableRetention(metadataOf(args))

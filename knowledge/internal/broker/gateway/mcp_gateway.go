@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
 	"github.com/latebit-io/demarkus/client/marktools"
-	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/knowledge/internal/broker/core"
 	"github.com/latebit-io/demarkus/knowledge/internal/broker/dispatch"
@@ -28,8 +26,7 @@ type Deps struct {
 	Issuer string
 	// PublicURL is the authorization server the gateway names to clients.
 	PublicURL string
-	// Gateway carries the gateway's own URL and tool profile.
-	Gateway core.GatewayConfig
+	Gateway   core.GatewayConfig
 	// Realm names the product in the 401 challenge; blank takes the profile's.
 	Realm string
 	// SharedDeps is the verifier, subject limiter, clock and log the
@@ -224,13 +221,8 @@ func (g *Gateway) dropWorld(name string) {
 	g.tenantGraphsMu.Unlock()
 }
 
-// New narrows the profile's tools to the configured tool profile, registers
-// them and wraps them in Streamable HTTP. Production supplies *WorldPool;
-// tests inject a dispatcher fake.
+// New serves the profile's tools over Streamable HTTP.
 func New(deps *Deps, version string, dispatcher dispatch.WorldDispatcher, profile *Profile) *Gateway {
-	narrowed := *profile
-	narrowed.Tools = mcpfmt.ProfileTools(deps.Gateway.ToolProfile, profile.Tools)
-	profile = &narrowed
 	// Session-end eviction for the fetch dedup state. The store is
 	// constructed before the MCPServer because the hook closes over it.
 	fetchSeen := newSessionSeen(deps.Log, deps.Clock)
@@ -251,7 +243,6 @@ func New(deps *Deps, version string, dispatcher dispatch.WorldDispatcher, profil
 		fetchSeen:      fetchSeen,
 	}
 	g.forgetDrops = deps.Worlds.OnDrop(g.dropWorld)
-	hooks.AddAfterListTools(g.hideRetired)
 	if !profile.TenantScoped {
 		g.present = presence.New(deps.PresenceWindow, deps.Clock)
 		hooks.AddBeforeAny(g.markPresent)
@@ -273,6 +264,7 @@ func New(deps *Deps, version string, dispatcher dispatch.WorldDispatcher, profil
 		// so we never send notifications/tools/list_changed.
 		mcpserver.WithToolCapabilities(false),
 		mcpserver.WithHooks(hooks),
+		mcpserver.WithToolHandlerMiddleware(g.logToolCall),
 	}
 	if profile.Instructions != "" {
 		opts = append(opts, mcpserver.WithInstructions(profile.Instructions))
@@ -331,39 +323,25 @@ func (g *Gateway) registerTools() {
 		}
 		g.mcpServer.AddTool(tools[i], h)
 	}
-	for _, name := range g.profile.Retired {
-		g.mcpServer.AddTool(mcp.NewTool(name), handlers[name])
-	}
-}
-
-func (g *Gateway) hideRetired(_ context.Context, _ any, _ *mcp.ListToolsRequest, listed *mcp.ListToolsResult) {
-	listed.Tools = slices.DeleteFunc(listed.Tools, func(tool mcp.Tool) bool {
-		return slices.Contains(g.profile.Retired, tool.Name)
-	})
 }
 
 // toolHandlers maps tools to implementations; registerTools wires only
 // the profile's tool list.
 func (g *Gateway) toolHandlers() map[string]mcpserver.ToolHandlerFunc {
 	return map[string]mcpserver.ToolHandlerFunc{
-		"mark_fetch":        g.handleMarkFetch,
-		"mark_explore":      g.handleMarkExplore,
-		"mark_list":         g.handleMarkList,
-		"mark_lookup":       g.handleMarkLookup,
-		retiredLookupAll:    g.handleMarkLookupAll,
-		"mark_versions":     g.handleMarkVersions,
-		"mark_publish":      g.handleMarkPublish,
-		"mark_append":       g.handleMarkAppend,
-		"mark_archive":      g.handleMarkArchive,
-		"mark_discover":     g.handleMarkDiscover,
-		"mark_backlinks":    g.handleMarkBacklinks,
-		"mark_graph":        g.handleMarkGraph,
-		"mark_graph_export": g.handleMarkGraphExport,
-		"mark_worlds":       g.handleMarkWorlds,
-		"mark_presence":     g.handleMarkPresence,
-		"mark_doctor":       g.handleMarkDoctor,
-		"mark_curate":       g.handleMarkCurate,
-		"mark_promote":      g.handleMarkPromote,
+		"mark_fetch":    g.handleMarkFetch,
+		"mark_explore":  g.handleMarkExplore,
+		"mark_list":     g.handleMarkList,
+		"mark_lookup":   g.handleMarkLookup,
+		"mark_versions": g.handleMarkVersions,
+		"mark_publish":  g.handleMarkPublish,
+		"mark_append":   g.handleMarkAppend,
+		"mark_archive":  g.handleMarkArchive,
+		"mark_worlds":   g.handleMarkWorlds,
+		"mark_presence": g.handleMarkPresence,
+		"mark_doctor":   g.handleMarkDoctor,
+		"mark_curate":   g.handleMarkCurate,
+		"mark_promote":  g.handleMarkPromote,
 	}
 }
 

@@ -61,6 +61,30 @@ func TestDoctorAuditsTheScopeThroughTheBackend(t *testing.T) {
 	}
 }
 
+func TestDoctorConfirmsLinksToOtherStoresWhenAsked(t *testing.T) {
+	backend := &fetchtest.Client{
+		ListFn: func(context.Context, fetch.ListRequest) (fetch.Result, error) {
+			return fetch.Result{Response: render.ListResponse("/", []render.ListEntry{{Name: "index.md"}}, "")}, nil
+		},
+		FetchFn: func(_ context.Context, r fetch.FetchRequest) (fetch.Result, error) {
+			if r.Host == "host:6309" && r.Path == "/index.md" {
+				return fetchtest.Head("# Hub\n\n- [x](mark://other/x.md)\n", 1, map[string]string{"tags": "t", "type": "Guide"}), nil
+			}
+			return fetch.Result{Response: protocol.Response{Status: protocol.StatusNotFound}}, nil
+		},
+	}
+	for _, others := range []bool{true, false} {
+		tools := newTools(t, backend, directHooks())
+		if others {
+			tools.CheckOtherStores()
+		}
+		got := tools.Doctor(t.Context(), marktools.DoctorArgs{URL: "/"})
+		if got.IsError || strings.Contains(got.Text, "mark://other/x.md (fetch: not-found)") != others {
+			t.Errorf("other stores checked %v:\n%s", others, got.Text)
+		}
+	}
+}
+
 func TestDoctorRefusesWhatItCannotTrust(t *testing.T) {
 	backend := &fetchtest.Client{
 		ListFn: func(context.Context, fetch.ListRequest) (fetch.Result, error) {

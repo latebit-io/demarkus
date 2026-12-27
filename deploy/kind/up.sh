@@ -665,15 +665,9 @@ for name in mark_fetch mark_publish mark_worlds mark_lookup mark_doctor mark_cur
   grep -q "\"name\":\"$name\"" /tmp/rpc.out || { echo "FAIL: tools/list is missing $name"; exit 1; }
 done
 echo "OK: tools/list names the read, write and directory tools"
-! grep -q "\"name\":\"mark_lookup_all\"" /tmp/rpc.out || { echo "FAIL: tools/list names the retired mark_lookup_all"; exit 1; }
-echo "OK: tools/list leaves out the retired mark_lookup_all"
 
 tool mark_worlds "{}"
 want "mark_worlds lists the configured world" "$WORLD"
-# A fresh kind world has no agent manifest, so the world answers not-found:
-# any protocol status proves the gateway reached the world in process.
-tool mark_discover "{\"url\":\"mark://$WORLD/\"}"
-want "mark_discover reaches the world" "status: "
 
 # Write path: the identity grant reaches the world in process, so the
 # first publish lands with no token minted or projected.
@@ -689,6 +683,8 @@ tool mark_list "{\"url\":\"mark://$WORLD/smoke/\"}"
 want "mark_list shows the document" "tools-$CLIENT_STATE.md"
 tool mark_explore "{\"url\":\"$DOC\"}"
 want "mark_explore returns the card" "## Outline"
+tool mark_explore "{\"url\":\"$DOC\",\"depth\":2}"
+want "mark_explore crawls to a depth" "scope: neighborhood; depth: 2; outcome: complete"
 # The first graph read seeds every world; the gate allows the next check
 # five minutes later, which step 9 waits for.
 FIRST_GRAPH_READ=$(date +%s)
@@ -698,7 +694,7 @@ want "mark_lookup answers from the catalog" "status: ok"
 SEARCH="/smoke/search-$CLIENT_STATE.md"
 tool mark_publish "{\"url\":\"mark://$WORLD$SEARCH\",\"body\":\"# Search\\n\\n## Refunds\\n\\nReturns Promise<Invoice> for $CLIENT_STATE.\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke\"}}"
 want "mark_publish creates the body search document" "version: 1"
-for form in "mark_lookup \"url\":\"mark://$WORLD/\"," "mark_lookup \"url\":\"/smoke/\"," "mark_lookup " "mark_lookup_all \"scope\":\"/smoke/\","; do
+for form in "mark_lookup \"url\":\"mark://$WORLD/\"," "mark_lookup \"url\":\"/smoke/\"," "mark_lookup "; do
   name=${form%% *} SCOPE=${form#* }
   answers "$form finds a word in angle brackets by its section" "all-terms: 1.*$SEARCH#refunds" \
     "$name" "{$SCOPE\"query\":\"invoice $CLIENT_STATE\",\"match\":\"body\",\"verbose\":true}"
@@ -729,15 +725,17 @@ refused "metadata that is not an object is refused" "metadata must be an object"
 # 7b. ADR 0040 mechanics in the gateway: style gate, doctor, curate, promote
 #     dry run; then an archive drops the hub bullet that linked the document.
 #     Only an ancestor index.md is a hub; hub links are relative paths.
+HUB='"$FEDERATION_HUB"'
 HUB_DIR="mark://$WORLD/smoke-$CLIENT_STATE"
 HUB_DOC="$HUB_DIR/index.md"
 LINKED="$HUB_DIR/linked.md"
 tool mark_publish "{\"url\":\"$LINKED\",\"body\":\"No heading \\u2014 and an em dash.\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke\"}}"
 want "a flawed publish lands with a style note" "note: style problems"
-tool mark_publish "{\"url\":\"$HUB_DOC\",\"body\":\"# Smoke hub\\n\\nLinks for the smoke.\\n\\n- [linked](linked.md): the linked document\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke,hub\"}}"
+tool mark_publish "{\"url\":\"$HUB_DOC\",\"body\":\"# Smoke hub\\n\\nLinks for the smoke.\\n\\n- [linked](linked.md): the linked document\\n- [gone](mark://$HUB/gone.md): missing in the hub world\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke,hub\"}}"
 want "mark_publish creates a hub linking it" "version: 1"
 tool mark_doctor "{\"url\":\"$HUB_DIR/\"}"
 want "mark_doctor audits the smoke directory" "hygiene report"
+want "mark_doctor confirms links to other worlds" "mark://$HUB/gone.md (fetch: not-found)"
 tool mark_curate "{\"url\":\"$LINKED\"}"
 want "mark_curate proposes an edit for the flawed document" "proposal: "
 # The server scans every body: a secret is refused, override or not. The
@@ -770,7 +768,6 @@ echo "OK: MCP tool calls end-to-end through the gateway"
 # 8. FEDERATION: an edit reaches the checkpoint of its world in the hub
 #    within quietPeriod + interval + two commits (shard, manifest),
 #    plus 2 s of polling. The deriver holds no token.
-HUB='"$FEDERATION_HUB"'
 QUIET='"$FEDERATION_QUIET_SECONDS"'
 INTERVAL='"$FEDERATION_INTERVAL_SECONDS"'
 MANIFEST="mark://$HUB/graph/worlds/$WORLD/manifest.md"
@@ -821,12 +818,12 @@ echo "OK: the edit reached the hub /graph.md in $(($(date +%s) - START)) s (boun
 #    waits for it: the shape of a graph read minutes after a write.
 WAIT=$((FIRST_GRAPH_READ + 305 - $(date +%s)))
 if [ "$WAIT" -gt 0 ]; then echo "--- waiting ${WAIT}s for the seed gate"; sleep "$WAIT"; fi
-tool mark_backlinks "{\"url\":\"$DOC\"}"
+tool mark_explore "{\"url\":\"$DOC\",\"direction\":\"incoming\"}"
 want "the federation document backlinks the smoke document" "$FED_PATH"
 if grep -q "revision-conflict" /tmp/rpc.out; then
   echo "FAIL: the write observation and its checkpoint row read as a revision conflict"; cat /tmp/rpc.out; exit 1
 fi
-want "the write and its checkpoint row are one fresh source" "$FED_PATH)[^]]*freshness: fresh"
+want "the write and its checkpoint row are one fresh source" "$FED_PATH/v1[^[]*.freshness: fresh"
 tool mark_archive "{\"url\":\"mark://$WORLD$FED_PATH\"}"
 want "mark_archive retires the federation smoke document" "archived: true"
 '

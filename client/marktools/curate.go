@@ -136,10 +136,7 @@ func (t *Tools) curateScope(ctx context.Context, target Target, args CurateArgs,
 // keeps the links that name a section. No store, or a source that could not
 // be read, is a note: the list is then partial, never claimed complete.
 func (t *Tools) anchoredInbound(ctx context.Context, target Target) (inbound []curate.Inbound, notes []string) {
-	if t.hooks.Graph == nil {
-		return nil, []string{"inbound links unknown: this server has no graph store"}
-	}
-	scope, err := t.hooks.Graph(ctx)
+	scope, err := t.graphScope(ctx)
 	if err != nil {
 		return nil, []string{"inbound links unknown: " + err.Error()}
 	}
@@ -153,7 +150,7 @@ func (t *Tools) anchoredInbound(ctx context.Context, target Target) (inbound []c
 		}
 	}
 	if len(sources) == 0 {
-		return nil, []string{"no inbound links in the graph store; run mark_graph first if the store is cold"}
+		return nil, []string{"no inbound links in the graph store; run mark_explore with depth on the hub first if the store is cold"}
 	}
 	if len(sources) > curateSources {
 		notes = append(notes, fmt.Sprintf("inbound links read from the first %d of %d linking documents", curateSources, len(sources)))

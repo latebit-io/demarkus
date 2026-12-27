@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -102,6 +103,51 @@ func TestLinkChecks(t *testing.T) {
 	}
 	if got := findings(r, CheckMissingHub); len(got) != 1 || !strings.HasPrefix(got[0], "/journal/:") {
 		t.Fatalf("missing hub: %v", got)
+	}
+}
+
+func TestLinksToOtherStoresAreConfirmed(t *testing.T) {
+	docs := map[string]fakeDoc{
+		"/index.md": tagged("# Hub\n\n- [live](mark://other/live.md#part)\n- [gone](mark://other/gone.md)\n- [old](mark://other/old.md)\n- [dark](mark://dark/x.md)\n- [web](https://example.com/)\n"),
+		"/a.md":     tagged("# A\n\nSummary.\n\n[gone](mark://other/gone.md)\n"),
+	}
+	reads := map[string]int{}
+	elsewhere := func(_ context.Context, url string) (protocol.Response, error) {
+		reads[url]++
+		switch url {
+		case "mark://other/live.md":
+			return protocol.Response{Status: protocol.StatusOK}, nil
+		case "mark://other/old.md":
+			return protocol.Response{Status: protocol.StatusArchived}, nil
+		case "mark://dark/x.md":
+			return protocol.Response{}, errors.New("unknown world")
+		}
+		return protocol.Response{Status: protocol.StatusNotFound}, nil
+	}
+	r, err := Run(t.Context(), newFake(docs), Options{Scope: "/", Elsewhere: elsewhere})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(findings(r, CheckBrokenLinks), "\n"); strings.Count(got, "mark://other/gone.md (fetch: not-found)") != 2 || !strings.Contains(got, "mark://other/old.md (fetch: archived)") || strings.Contains(got, "live.md") {
+		t.Errorf("broken links:\n%s", got)
+	}
+	if got := findings(r, CheckUnresolved); len(got) != 1 || !strings.Contains(got[0], "mark://dark/x.md (fetch: error)") {
+		t.Errorf("unresolved = %v", got)
+	}
+	if len(reads) != 4 || reads["mark://other/gone.md"] != 1 {
+		t.Errorf("reads = %v, want each target once", reads)
+	}
+	for _, f := range r.Findings {
+		if f.Check == CheckBrokenLinks && f.Fixable {
+			t.Errorf("a link to another store was planned as a fix: %+v", f)
+		}
+	}
+	r, err = Run(t.Context(), newFake(docs), Options{Scope: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := append(findings(r, CheckBrokenLinks), findings(r, CheckUnresolved)...); len(got) != 0 {
+		t.Errorf("without a reader, links to other stores are not judged: %v", got)
 	}
 }
 

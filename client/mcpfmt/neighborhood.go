@@ -14,13 +14,7 @@ import (
 const neighborhoodPageSize = 10
 
 // ExploreDescription keeps default and explicit navigation behavior consistent.
-const ExploreDescription = "Orient around one document: outline, outbound links, backlinks, siblings (10 each). Relation query arguments request grouped, paginated neighborhoods."
-
-// RevalidatesBacklinks decides when explore pays for source revalidation:
-// only relation queries that read incoming edges. Default explore reads the cache.
-func RevalidatesBacklinks(req *mcp.CallToolRequest) bool {
-	return NeighborhoodRequested(req) && NeighborhoodOptions(req).Direction != graphstore.NeighborhoodOutgoing
-}
+const ExploreDescription = "Orient around one document: outline, outbound links, backlinks, siblings (10 each). Relation query arguments request grouped, paginated neighborhoods with fresh backlinks; depth adds a link crawl."
 
 // NeighborhoodRequested preserves lean defaults for existing URL-only callers.
 func NeighborhoodRequested(req *mcp.CallToolRequest) bool {
@@ -38,7 +32,7 @@ func FormatExploreBacklinks(backlinks []graphstore.BacklinkEntry) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Backlinks (%d)\n", len(backlinks))
 	if len(backlinks) == 0 {
-		b.WriteString("(none recorded)\n")
+		b.WriteString("(none recorded; depth on a hub crawls for them)\n")
 	}
 	for _, link := range backlinks[:min(len(backlinks), neighborhoodPageSize)] {
 		annotation := graph.EdgeAnnotation(link.Rel, link.Label, link.Anchor, link.Count) + link.Observation.Annotation()

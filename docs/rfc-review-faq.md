@@ -44,7 +44,7 @@ Primary: `mark_lookup` catalog queries. Secondary: graph traversal and hub pages
 - Lookup matches a query against declared tags and titles; returns an importance-ranked table (path, importance, title, tags).
 - Filters: `tag=`, `modified-after=`, `modified-before=`, plus any `key=value` matching a declared metadata value exactly. Not full-text search; untagged documents are invisible to it.
 - From a hit: `mark_explore` to orient, `mark_fetch url#anchor` for the sections needed.
-- Backstops: `index.md` hubs, `mark_backlinks` / `mark_graph` for link traversal, `mark_discover` for a server's manifest.
+- Backstops: `index.md` hubs, `mark_explore` for link traversal (`direction`, `depth`), `/.well-known/agent-manifest.md` for a server's manifest.
 
 ## How is relevance decided?
 
@@ -71,13 +71,13 @@ The agent chooses it, following guidance injected at session start. Nothing comp
 
 ## How does the document graph work?
 
-`mark_graph` crawls outbound `mark://` links (depth default 2, max 5, capped at 200 nodes,
+`mark_explore` with `depth` crawls outbound `mark://` links (max 5, capped at 200 nodes,
 so a deep crawl usually stops on the node cap rather than the depth limit).
 
 - Edges carry provenance: link label, source section anchor, occurrence count.
 - Typed relations come from `rel-<predicate>` publisher metadata, e.g. `rel-supersedes`.
-- Crawls persist to a graph store that answers `mark_backlinks`; a cold gateway seeds it from the hub's checkpoints, with `/graph.md` as fallback, and local crawls take precedence.
-- `mark_graph_publish` republishes the store as `/graph.md` (the legacy single-document form; generated doc, default retention 20). In a knowledge system the server's deriver checkpoints version-pinned per-world shards into the hub.
+- Crawls persist to a graph store that answers backlinks; a cold gateway seeds it from the hub's checkpoints, with `/graph.md` as fallback, and local crawls take precedence.
+- `demarkus graph export` renders the store as the single-document `/graph.md` form. In a knowledge system the server's deriver checkpoints version-pinned per-world shards into the hub.
 
 ## How is the graph built world to world?
 
@@ -88,7 +88,7 @@ The knowledge server derives it in process (ADR 0050); the gateways read what it
 - A world that stops answering keeps its last checkpoint; nothing is dropped until the world changes again.
 - Cross-world links are ordinary `mark://{worldName}/{path}` links, so an edge from one world to another is just a link the deriver extracted.
 - The gateway's own graph store is in-memory and pod-scoped. It loads the hub's checkpoints, or `/graph.md`, on demand so a fresh pod answers backlinks without crawling.
-- A world with no checkpoint yet falls back to on-demand `mark_graph` crawls only.
+- A world with no checkpoint yet falls back to on-demand crawls only.
 
 ## Is edge information there to guide agents to relevant information?
 
@@ -108,7 +108,7 @@ Catalog and graph evidence before bodies.
 - Backlink provenance: label, anchor, count, `rel-` type.
 - `mark_explore`: outline, links, backlinks, siblings in one call.
 - Staged reading: `mark_fetch` returns an outline once a body reaches 8KB, so the agent targets a `#section` anchor.
-- `mark_discover` manifests and hub `index.md` pages set context first.
+- Agent manifests and hub `index.md` pages set context first.
 
 ## Why deploy a knowledge system on k8s?
 
@@ -176,21 +176,19 @@ Thirteen `mark_*` MCP tools.
 |------|-------------|
 | `mark_fetch` | Fetch a document or `#section`; bodies of 8KB or more return an outline |
 | `mark_list` | List one directory page; follow `next-cursor` until `complete`; archived hidden by default |
-| `mark_explore` | One doc's outline, outbound links, backlinks, and siblings in one call |
+| `mark_explore` | One doc's outline, outbound links, backlinks, and siblings in one call; `direction` pages its relations, `depth` crawls |
 | `mark_lookup` | Catalog lookup: importance-ranked matches on tags and titles |
 | `mark_publish` | Create or update a document; metadata, optimistic concurrency, diff3 on conflict |
 | `mark_append` | Append to an existing document; the server carries its catalog metadata forward |
 | `mark_archive` | Archive a document; body and catalog entry withdrawn, history preserved |
 | `mark_versions` | Version history with hash-chain validation |
-| `mark_graph` | Crawl outbound `mark://` links; persists edges to the graph store |
-| `mark_backlinks` | What links here, with edge provenance |
-| `mark_graph_export` | Export the graph store as publishable markdown |
-| `mark_graph_publish` | Export and publish the graph as legacy `/graph.md` (retention default 20); sharded snapshots are the agent's job |
-| `mark_discover` | Fetch a server's agent manifest |
+| `mark_doctor` | Read-only hygiene audit of a store or directory |
+| `mark_curate` | Bring one document or a directory into shape, applied by proposal hash |
+| `mark_promote` | One phase of a promotion to a shared knowledge system |
 
 ## What tools does the knowledge plugin expose?
 
-The same 15 MCP tools as the memory plugin, kept at parity so the vocabulary does not
+The same 11 MCP tools as the memory plugin, kept at parity so the vocabulary does not
 change with transport. URLs address worlds by logical name instead of host:port. On top
 of those:
 
@@ -202,8 +200,9 @@ of those:
 | `/knowledge` | command | List joined systems and show each `root` hub index |
 | `/knowledge-doctor` | command | Read-only hygiene audit: orphans, broken links, untagged and policy-noncompliant docs, ADR gaps, duplicates |
 | `knowledge-promote` | skill | The curation cascade that lands a staged document in the catalog; invoked by the memory plugin's `/promote` |
+| `knowledge-drift` | skill | Once per working session in a repository: catalog documents written from it that later commits outdated |
 
-With the two broker-only tools the brokered surface is 17 MCP tools. Writes pass a per-world writer allowlist with one shared per-world token; SSO is the org gate.
+With `mark_worlds` and `mark_presence` the brokered surface is 13 MCP tools. Writes pass a per-world writer allowlist with one shared per-world token; SSO is the org gate.
 
 ## How is knowledge formatted and held to a standard?
 

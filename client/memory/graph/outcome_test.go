@@ -55,7 +55,7 @@ func TestCrawlBounds(t *testing.T) {
 			if len(f.calls) != tt.wantNodes || g.Outcome.Admitted > opts.MaxNodes || g.Outcome.PeakWorkers > opts.Workers || g.Outcome.PeakFrontier > opts.MaxFrontier {
 				t.Fatalf("work exceeded limits: %+v, fetches=%d", g.Outcome, len(f.calls))
 			}
-			if len(Summary(g, "mark://host/root.md")) > opts.MaxOutputBytes || g.Outcome.FetchedBytes > opts.MaxFetchBytes {
+			if len(Summary(g, "mark://host/root.md", g.NodeCount())) > opts.MaxOutputBytes || g.Outcome.FetchedBytes > opts.MaxFetchBytes {
 				t.Fatal("byte limits exceeded")
 			}
 			if tt.name == "output-cap" && (g.EdgeCount() == 0 || !g.GetNode("mark://host/root.md").Incomplete) {
@@ -131,7 +131,11 @@ func TestCrawlFailedPeers(t *testing.T) {
 			if !errors.Is(err, ErrIncomplete) || g.Outcome.Failures != 1 || g.EdgeCount() != 3 || g.NodeCount() != 3 {
 				t.Fatalf("failed peer lost valid neighborhood: %+v, %v", g.Outcome, err)
 			}
-			if status == "transport" && !strings.Contains(Summary(g, "mark://host/root.md"), "peer disconnected") {
+			summary := Summary(g, "mark://host/root.md", g.NodeCount())
+			if !strings.Contains(summary, "Not ok (1):") || !strings.Contains(summary, "mark://peer/bad.md") {
+				t.Fatalf("failed peer not named: %s", summary)
+			}
+			if status == "transport" && !strings.Contains(summary, "peer disconnected") {
 				t.Fatal("fetch error was swallowed")
 			}
 		})
@@ -162,7 +166,7 @@ func TestCrawlRetainsMinimalRootWithinOutputBudget(t *testing.T) {
 	if n := g.GetNode(root); n == nil || !n.Incomplete || n.Depth != 0 || n.Title != "" {
 		t.Fatalf("root observation = %+v, want minimal incomplete root", n)
 	}
-	if len(Summary(g, root)) > 1024 || len(f.calls) != 1 {
+	if len(Summary(g, root, g.NodeCount())) > 1024 || len(f.calls) != 1 {
 		t.Fatal("root retention exceeded output or fetch budget")
 	}
 }
@@ -189,7 +193,7 @@ func TestCrawlRetainsMinimalChildWithinOutputBudget(t *testing.T) {
 	if n := g.GetNode(child); n == nil || !n.Incomplete || n.Depth != 1 {
 		t.Fatalf("child observation = %+v, want depth 1 incomplete node", n)
 	}
-	if g.EdgeCount() != 1 || len(Summary(g, root)) > 1024 {
+	if g.EdgeCount() != 1 || len(Summary(g, root, g.NodeCount())) > 1024 {
 		t.Fatal("fallback lost edge or exceeded output budget")
 	}
 }

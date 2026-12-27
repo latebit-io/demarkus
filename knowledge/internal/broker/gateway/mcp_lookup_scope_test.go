@@ -82,20 +82,6 @@ func TestLookupRefusesAMalformedURL(t *testing.T) {
 	}
 }
 
-func TestRetiredLookupAllValidatesItsScope(t *testing.T) {
-	for scope, want := range map[string]string{"docs/": "unsupported scheme", "mark://team-a/": "unsupported scheme", "//team-a/": "mark://{worldName}/{path}", "/docs/\nlimit: 1000": "control characters"} {
-		d := authWorlds()
-		g := newGatewayWithDispatcher(t, mcpTestConfig(), d)
-		res, err := g.handleMarkLookupAll(withAliceClaims(t.Context()), callToolReq("mark_lookup_all", map[string]any{"query": "auth", "scope": scope}))
-		if err != nil || !res.IsError || !strings.Contains(toolResultText(t, res), want) {
-			t.Errorf("scope %q: err %v res %+v, want a refusal with %q", scope, err, res, want)
-		}
-		if got := searched(d); len(got) != 0 {
-			t.Errorf("scope %q searched %v", scope, got)
-		}
-	}
-}
-
 func TestLookupMissingRootIsAFailure(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
@@ -156,35 +142,6 @@ func TestLookupAcrossWorldsWithoutTheDirectory(t *testing.T) {
 	}
 }
 
-func TestRetiredLookupAllStillAnswers(t *testing.T) {
-	g := newGatewayWithDispatcher(t, mcpTestConfig(), authWorlds())
-	logs := captureLogs(g)
-	call := func(params string) string {
-		t.Helper()
-		message := g.mcpServer.HandleMessage(withAliceClaims(t.Context()), []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+params+`}`))
-		response, ok := message.(mcp.JSONRPCResponse)
-		if !ok {
-			t.Fatalf("%s: message = %+v, want a response", params, message)
-		}
-		result, ok := response.Result.(*mcp.CallToolResult)
-		if !ok || result.IsError {
-			t.Fatalf("%s: result = %+v", params, response.Result)
-		}
-		return toolResultText(t, result)
-	}
-	for old, current := range map[string]string{
-		`{"name":"mark_lookup_all","arguments":{"query":"auth"}}`:                                            `{"name":"mark_lookup","arguments":{"query":"auth"}}`,
-		`{"name":"mark_lookup_all","arguments":{"query":"auth","scope":"/my docs/100%/?#/","match":"body"}}`: `{"name":"mark_lookup","arguments":{"query":"auth","url":"/my%20docs/100%25/%3F%23/","match":"body"}}`,
-	} {
-		if got, want := call(old), call(current); got != want {
-			t.Errorf("%s answered\n%s\n%s answered\n%s", old, got, current, want)
-		}
-	}
-	if want := `"msg":"retired tool called","tool":"mark_lookup_all","client":`; strings.Count(logs.String(), want) != 2 {
-		t.Errorf("want two %s in:\n%s", want, logs.String())
-	}
-}
-
 func TestMemoryLookupWithoutAWorldStaysHome(t *testing.T) {
 	for url, want := range map[string]string{"": "alice-w/", "/plans/": "alice-w/plans/"} {
 		d := authWorlds()
@@ -203,7 +160,6 @@ func TestMemoryLookupRefusesForeignWorlds(t *testing.T) {
 	for _, call := range []mcp.CallToolRequest{
 		callToolReq("mark_lookup", map[string]any{"query": "auth", "url": "//bob-w/"}),
 		callToolReq("mark_lookup", map[string]any{"query": "auth", "url": "mark://bob-w/"}),
-		callToolReq("mark_lookup_all", map[string]any{"query": "auth"}),
 	} {
 		d := authWorlds()
 		g := newMemoryGateway(t, brokertest.NewMemoryConfig(), d)

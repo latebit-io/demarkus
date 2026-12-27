@@ -50,7 +50,7 @@ calls=(
   'mark_append|{"url":"/fixture/","route":"today","tags":"fixture,journal","body":"\n## Captured\n\nUpgrade fixture written by the released plugin.\n"}'
   'mark_publish|{"url":"/fixture/old.md","expected_version":0,"body":"# Old note\n\nSuperseded.\n","metadata":{"type":"Note","tags":"fixture","importance":"0.2"}}'
   'mark_archive|{"url":"/fixture/old.md"}'
-  'mark_graph|{"url":"/fixture/index.md"}'
+  'mark_explore|{"url":"/fixture/index.md","depth":2}'
 )
 {
   printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"capture","version":"1"}}}'
@@ -65,7 +65,8 @@ calls=(
 # Every call needs a successful result: a JSON-RPC error, a tool error or a
 # missing response fails the capture.
 if ! jq -se --argjson n "${#calls[@]}" \
-  '[.[] | select((.id // 0) > 0 and .result != null and ((.result.isError // false) | not))] | length == $n' \
+  '([.[] | select((.id // 0) > 0 and .result != null and ((.result.isError // false) | not))] | length == $n)
+    and any(.[]; .result.content[0].text? // "" | contains("## Crawl"))' \
   /tmp/mcp.log >/dev/null; then
   cat /tmp/mcp.log >&2
   exit 1

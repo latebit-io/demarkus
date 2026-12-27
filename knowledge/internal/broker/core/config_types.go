@@ -162,15 +162,12 @@ type ServerConfig struct {
 	Memory GatewayConfig `yaml:"memory"`
 }
 
-// GatewayConfig is one gateway's public identity and tool surface.
+// GatewayConfig is one gateway's public identity.
 type GatewayConfig struct {
 	// PublicURL is the gateway's base URL, the hostname requests carry and
 	// the RFC 9728 resource metadata. The knowledge gateway defaults it to
 	// Server.PublicURL; the memory gateway is off without one.
 	PublicURL string `yaml:"publicURL"`
-	// ToolProfile selects the tool surface: "lean" omits operator and
-	// federation tools; "full" (default) keeps every tool.
-	ToolProfile string `yaml:"toolProfile"`
 }
 
 // StateBucketName is StateBucket without its gs:// scheme.

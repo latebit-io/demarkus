@@ -94,8 +94,6 @@ func (g *Gateway) hubBranding(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// Public cache for what is left of the entry's minute, so a rebrand never
-	// sits in an HTTP cache past the TTL; the library re-reads every minute.
 	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(max(entry.until.Sub(now), 0)/time.Second)))
 	if _, err := io.WriteString(w, entry.body); err != nil {
 		g.deps.Log.DebugContext(r.Context(), "broker: hub branding write failed", "doc", doc, "err", err)

@@ -122,13 +122,13 @@ func TestSplitMcpHarnessLeavesChildArgsAlone(t *testing.T) {
 }
 
 func TestSetEnvReplacesInheritedValue(t *testing.T) {
-	env := setEnv([]string{"HOME=/h", "DEMARKUS_MCP_PROFILE=full", "PATH=/bin"}, "DEMARKUS_MCP_PROFILE", "lean")
-	if len(env) != 3 || env[2] != "DEMARKUS_MCP_PROFILE=lean" || env[0] != "HOME=/h" || env[1] != "PATH=/bin" {
+	env := setEnv([]string{"HOME=/h", "DEMARKUS_MCP_SOUL_PROMPTS=on", "PATH=/bin"}, "DEMARKUS_MCP_SOUL_PROMPTS", "off")
+	if len(env) != 3 || env[2] != "DEMARKUS_MCP_SOUL_PROMPTS=off" || env[0] != "HOME=/h" || env[1] != "PATH=/bin" {
 		t.Fatalf("env = %v", env)
 	}
 	for _, entry := range env[:2] {
-		if strings.HasPrefix(entry, "DEMARKUS_MCP_PROFILE=") {
-			t.Fatalf("inherited profile survived: %v", env)
+		if strings.HasPrefix(entry, "DEMARKUS_MCP_SOUL_PROMPTS=") {
+			t.Fatalf("inherited value survived: %v", env)
 		}
 	}
 }
@@ -150,8 +150,20 @@ func TestMcpServeEnvScopesTheToolProvider(t *testing.T) {
 	}
 }
 
+func TestMcpServeEnvHidesRetiredToolsOfOlderBinaries(t *testing.T) {
+	var got []string
+	for _, entry := range mcpServeEnv([]string{"DEMARKUS_MCP_PROFILE=full"}, "", "") {
+		if strings.HasPrefix(entry, "DEMARKUS_MCP_PROFILE=") {
+			got = append(got, entry)
+		}
+	}
+	if !slices.Equal(got, []string{"DEMARKUS_MCP_PROFILE=lean"}) {
+		t.Fatalf("profile entries = %v, want one lean", got)
+	}
+}
+
 func TestMcpServeEnvScopesAuthToTheCatalogToken(t *testing.T) {
-	inherited := []string{"PATH=/bin", "DEMARKUS_AUTH=users-other-token", "DEMARKUS_MCP_PROFILE=full"}
+	inherited := []string{"PATH=/bin", "DEMARKUS_AUTH=users-other-token", "DEMARKUS_MCP_SOUL_PROMPTS=on"}
 	tests := []struct {
 		name     string
 		token    string
@@ -162,20 +174,20 @@ func TestMcpServeEnvScopesAuthToTheCatalogToken(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var auth, profile []string
+			var auth, prompts []string
 			for _, entry := range mcpServeEnv(inherited, tt.token, "") {
 				switch {
 				case strings.HasPrefix(entry, "DEMARKUS_AUTH="):
 					auth = append(auth, entry)
-				case strings.HasPrefix(entry, "DEMARKUS_MCP_PROFILE="):
-					profile = append(profile, entry)
+				case strings.HasPrefix(entry, "DEMARKUS_MCP_SOUL_PROMPTS="):
+					prompts = append(prompts, entry)
 				}
 			}
 			if !slices.Equal(auth, tt.wantAuth) {
 				t.Errorf("DEMARKUS_AUTH entries = %v, want %v", auth, tt.wantAuth)
 			}
-			if !slices.Equal(profile, []string{"DEMARKUS_MCP_PROFILE=lean"}) {
-				t.Errorf("profile entries = %v, want one lean entry", profile)
+			if !slices.Equal(prompts, []string{"DEMARKUS_MCP_SOUL_PROMPTS=off"}) {
+				t.Errorf("soul prompt entries = %v, want one off", prompts)
 			}
 		})
 	}

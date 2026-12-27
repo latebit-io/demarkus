@@ -34,11 +34,6 @@ func ClientName(ctx context.Context) string {
 	return UnknownClient
 }
 
-// defaultGraphRetention bounds the published graph's version history: it is
-// a generated artifact republished wholesale, and 20 versions is enough to
-// debug a bad crawl.
-const defaultGraphRetention = 20
-
 // Required is a string argument the tool cannot run without; a missing or non
 // string value is refused as "<name> is required".
 func Required(req *mcp.CallToolRequest, name string) (string, error) {
@@ -49,15 +44,13 @@ func Required(req *mcp.CallToolRequest, name string) (string, error) {
 	return value, nil
 }
 
-// URL is the required url argument.
+// URL is the required url argument, never blank.
 func URL(req *mcp.CallToolRequest) (string, error) {
-	return Required(req, "url")
-}
-
-// OptionalURL is the url argument, "" when absent: the body then reads it as
-// the surface's default server, or refuses it.
-func OptionalURL(req *mcp.CallToolRequest) string {
-	return req.GetString("url", "")
+	url, err := Required(req, "url")
+	if err == nil && strings.TrimSpace(url) == "" {
+		err = errors.New("url is required")
+	}
+	return url, err
 }
 
 func metadata(args map[string]any) (map[string]string, error) {
@@ -87,7 +80,7 @@ func metadata(args map[string]any) (map[string]string, error) {
 
 // Fetch binds mark_fetch.
 func Fetch(req *mcp.CallToolRequest) (marktools.FetchArgs, error) {
-	url, err := Required(req, "url")
+	url, err := URL(req)
 	if err != nil {
 		return marktools.FetchArgs{}, err
 	}
@@ -96,23 +89,21 @@ func Fetch(req *mcp.CallToolRequest) (marktools.FetchArgs, error) {
 
 // Explore binds mark_explore; the relations page is read only when asked for.
 func Explore(req *mcp.CallToolRequest) (marktools.ExploreArgs, error) {
-	url, err := Required(req, "url")
+	url, err := URL(req)
 	if err != nil {
 		return marktools.ExploreArgs{}, err
 	}
-	args := marktools.ExploreArgs{URL: url}
+	args := marktools.ExploreArgs{URL: url, Depth: req.GetInt("depth", 0)}
 	if mcpfmt.NeighborhoodRequested(req) {
-		args.Relations = &marktools.RelationsArgs{
-			Options:    mcpfmt.NeighborhoodOptions(req),
-			Revalidate: mcpfmt.RevalidatesBacklinks(req),
-		}
+		options := mcpfmt.NeighborhoodOptions(req)
+		args.Relations = &options
 	}
 	return args, nil
 }
 
 // List binds mark_list. page_size stays the raw value; the body validates it.
 func List(req *mcp.CallToolRequest) (marktools.ListArgs, error) {
-	url, err := Required(req, "url")
+	url, err := URL(req)
 	if err != nil {
 		return marktools.ListArgs{}, err
 	}
@@ -172,7 +163,7 @@ func lookupURL(req *mcp.CallToolRequest) (string, error) {
 // nil and the body refuses it; a metadata value that is not an object is
 // refused here, before anything is sent.
 func Publish(req *mcp.CallToolRequest) (marktools.PublishArgs, error) {
-	url, err := Required(req, "url")
+	url, err := URL(req)
 	if err != nil {
 		return marktools.PublishArgs{}, err
 	}
@@ -192,7 +183,7 @@ func Publish(req *mcp.CallToolRequest) (marktools.PublishArgs, error) {
 
 // Append binds mark_append; an absent expected_version is 0, resolved by the body.
 func Append(req *mcp.CallToolRequest) (marktools.AppendArgs, error) {
-	url, err := Required(req, "url")
+	url, err := URL(req)
 	if err != nil {
 		return marktools.AppendArgs{}, err
 	}
@@ -204,27 +195,6 @@ func Append(req *mcp.CallToolRequest) (marktools.AppendArgs, error) {
 		URL: url, Body: body, ExpectedVersion: req.GetInt("expected_version", 0),
 		Route: req.GetString("route", ""), Tags: req.GetString("tags", ""),
 	}, nil
-}
-
-// Graph binds mark_graph; the depth is the body's default when absent, and
-// an explicit 0 is the shallowest crawl, not the default.
-func Graph(req *mcp.CallToolRequest) (marktools.GraphArgs, error) {
-	url, err := Required(req, "url")
-	if err != nil {
-		return marktools.GraphArgs{}, err
-	}
-	depth := req.GetInt("depth", marktools.DefaultGraphDepth)
-	return marktools.GraphArgs{URL: url, Depth: max(1, depth)}, nil
-}
-
-// GraphPublish binds mark_graph_publish; the url is read as given and the
-// body refuses an empty one.
-func GraphPublish(req *mcp.CallToolRequest) marktools.GraphPublishArgs {
-	args := marktools.GraphPublishArgs{URL: OptionalURL(req), Retention: req.GetInt("retention", defaultGraphRetention)}
-	if version, err := req.RequireInt("expected_version"); err == nil {
-		args.ExpectedVersion = &version
-	}
-	return args
 }
 
 // Archive binds mark_archive's arguments.

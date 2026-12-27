@@ -446,15 +446,6 @@ func TestRetentionGate(t *testing.T) {
 		}
 	})
 
-	t.Run("graph publish is exempt", func(t *testing.T) {
-		// mark_graph_publish sets retention by design on a generated document;
-		// its verb parses as "graph_publish" so neither write gate fires.
-		d := mustEval(t, withRetention("demarkus_memory_mark_graph_publish", "20"))
-		if d.Decision != "allow" {
-			t.Fatalf("want allow, got %q (%s)", d.Decision, d.Reason)
-		}
-	})
-
 	t.Run("strictness env override", func(t *testing.T) {
 		t.Setenv("DEMARKUS_RETENTION_STRICTNESS", "warn")
 		if d := mustEval(t, withRetention("demarkus_memory_mark_publish", "20")); d.Decision != "warn" {

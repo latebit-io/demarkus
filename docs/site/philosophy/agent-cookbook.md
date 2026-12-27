@@ -44,12 +44,12 @@ The document graph is the navigation system. Keeping it clean preserves usabilit
 **Goal:** Find related content by following inbound links.
 
 **Workflow:**
-1. Agent crawls the graph from a starting document using `mark_graph`.
-2. Agent queries `mark_backlinks` for a specific page to find what links to it.
+1. Agent crawls the graph from a starting document using `mark_explore` with `depth`.
+2. Agent calls `mark_explore` with `direction: incoming` on a specific page to find what links to it.
 3. Agent reads the linking documents to gather context and discover related topics.
 4. Graph persists at `~/.mark/graph.json`; each session builds on previous crawls.
 
-Each backlink carries provenance (the link's label text, the source section anchor it appears under, and an occurrence count), so the agent knows *why* and *where* a document links before fetching it. Publishers can also declare typed relations via `rel-<predicate>` metadata keys (`rel-supersedes: /adr/0002.md`, comma-separated for multiple targets); crawls ingest these as typed edges, so `mark_backlinks` can answer "what replaced this" (`[supersedes]`), not just "what mentions this".
+Each backlink carries provenance (the link's label text, the source section anchor it appears under, and an occurrence count), so the agent knows *why* and *where* a document links before fetching it. Publishers can also declare typed relations via `rel-<predicate>` metadata keys (`rel-supersedes: /adr/0002.md`, comma-separated for multiple targets); crawls ingest these as typed edges, so `mark_explore` can answer "what replaced this" (`[supersedes]`), not just "what mentions this".
 
 **Why it works:**
 Knowing who links *to* a page is as valuable as knowing what it links *to*. Agents build richer knowledge maps over multiple sessions without re-crawling.
@@ -124,7 +124,7 @@ Maintains integrity and auditability.
 **Goal:** Share your crawled graph so other agents can discover the topology without recrawling.
 
 **Workflow:**
-1. An agent crawls its servers with `mark_graph` and publishes the result with `mark_graph_publish` as a `/graph.md` export.
+1. An operator crawls their servers with `demarkus graph`, exports the result with `demarkus graph export` and publishes it as `/graph.md`.
 2. In a knowledge system, the server's deriver does this continuously: it checkpoints every world's graph into the hub and renders the hub's `/graph.md`.
 3. Another MCP client or gateway fetches the export and seeds its graph store from it.
 4. The client answers backlinks over the complete generation without re-fetching every original document.

@@ -58,7 +58,7 @@ func TestCurateReportsWithInboundLinks(t *testing.T) {
 	}
 	// Without a graph store the inbound list is a stated gap, not an empty claim.
 	plain := newTools(t, backend, directHooks()).Curate(t.Context(), marktools.CurateArgs{URL: "/doc.md"})
-	if plain.IsError || !strings.Contains(plain.Text, "note: inbound links unknown: this server has no graph store") {
+	if plain.IsError || !strings.Contains(plain.Text, "note: inbound links unknown: graph store not available") {
 		t.Errorf("no store = %+v", plain)
 	}
 }

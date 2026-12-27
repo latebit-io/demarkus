@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/latebit-io/demarkus/client/mcpfmt"
+	"github.com/mark3labs/mcp-go/mcp"
 )
 
 func TestMCPURLFormStatedOnceInInstructions(t *testing.T) {
@@ -29,48 +30,21 @@ func TestMCPURLFormStatedOnceInInstructions(t *testing.T) {
 	}
 }
 
-// Wire bytes of tools/list per profile with five percent headroom; o200k is
-// about 4.1 bytes per token (2026-10-12). Raise only with a measured offset.
 const (
-	knowledgeFullSchemaBudgetBytes = 13491
-	knowledgeLeanSchemaBudgetBytes = 12751
-	memoryFullSchemaBudgetBytes    = 12410
-	memoryLeanSchemaBudgetBytes    = 11980
+	knowledgeSchemaBudgetBytes = 11870
+	memorySchemaBudgetBytes    = 11630
 )
 
-func TestGatewayToolProfilesAndBudget(t *testing.T) {
-	cases := []struct {
-		name                   string
-		profile                *Profile
-		fullBudget, leanBudget int
+func TestGatewayToolSchemaBudget(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tools  []mcp.Tool
+		budget int
 	}{
-		{"knowledge", KnowledgeProfile(), knowledgeFullSchemaBudgetBytes, knowledgeLeanSchemaBudgetBytes},
-		{"memory", MemoryProfile(), memoryFullSchemaBudgetBytes, memoryLeanSchemaBudgetBytes},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			advanced := 0
-			for _, tool := range tc.profile.Tools {
-				if mcpfmt.AdvancedTools[tool.Name] {
-					advanced++
-				}
-			}
-			full := mcpfmt.ProfileTools(mcpfmt.ProfileFull, tc.profile.Tools)
-			lean := mcpfmt.ProfileTools(mcpfmt.ProfileLean, tc.profile.Tools)
-			if len(full) != len(tc.profile.Tools) || len(lean) != len(tc.profile.Tools)-advanced {
-				t.Fatalf("full = %d, lean = %d, want %d and %d", len(full), len(lean), len(tc.profile.Tools), len(tc.profile.Tools)-advanced)
-			}
-			for _, tool := range lean {
-				if mcpfmt.AdvancedTools[tool.Name] {
-					t.Errorf("lean profile exposes %s", tool.Name)
-				}
-			}
-			if err := mcpfmt.CheckSchemaBudget(full, tc.fullBudget); err != nil {
-				t.Error(err)
-			}
-			if err := mcpfmt.CheckSchemaBudget(lean, tc.leanBudget); err != nil {
-				t.Error(err)
-			}
-		})
+		"knowledge": {KnowledgeProfile().Tools, knowledgeSchemaBudgetBytes},
+		"memory":    {MemoryProfile().Tools, memorySchemaBudgetBytes},
+	} {
+		if err := mcpfmt.CheckSchemaBudget(tc.tools, tc.budget); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

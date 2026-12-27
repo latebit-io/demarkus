@@ -39,10 +39,7 @@ func workflow(defaultHost string) *mcpfmt.Workflow {
 	}
 }
 
-// registerPrompts wires orient always. Recall, whats-new and the soul prompts
-// look the -host store up by bare path, so they need one; the soul prompts
-// also stay out where a plugin (lean profile) already ships them.
-func registerPrompts(s *mcpserver.MCPServer, defaultHost, profile string) {
+func registerPrompts(s *mcpserver.MCPServer, defaultHost string, soulPrompts bool) {
 	prompts := workflow(defaultHost).Prompts()
 	if defaultHost == "" {
 		prompts = prompts[:1]
@@ -50,7 +47,7 @@ func registerPrompts(s *mcpserver.MCPServer, defaultHost, profile string) {
 	for _, p := range prompts {
 		s.AddPrompt(p.Prompt, p.Handler)
 	}
-	if defaultHost == "" || profile == mcpfmt.ProfileLean {
+	if defaultHost == "" || !soulPrompts {
 		return
 	}
 	prompts, err := mcpfmt.LoadPrompts(soulPromptFS, "prompts/memory/commands")

@@ -6,9 +6,6 @@ import (
 	"github.com/latebit-io/demarkus/client/mcpfmt/mcpfmttest"
 )
 
-// TestAgentSurfaceGolden pins tools/list and the server instructions of both
-// gateway profiles; the lean tool profile is a filter
-// TestGatewayToolProfilesAndBudget checks.
 func TestAgentSurfaceGolden(t *testing.T) {
 	for name, profile := range map[string]*Profile{"knowledge": KnowledgeProfile(), "memory": MemoryProfile()} {
 		t.Run(name, func(t *testing.T) {

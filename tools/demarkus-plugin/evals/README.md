@@ -11,9 +11,8 @@ The MCP server is mocked. `tools/evalmocks` renders the mocks from the code so
 a case fails when the code lacks what the prompt expects, instead of passing
 against a hand-written answer:
 
-- `mocks/demarkus-memory/_tools.json` wraps the `demarkus-mcp` lean tools/list
-  golden (`tools-host-lean.json`), the profile the plugin starts the server
-  with.
+- `mocks/demarkus-memory/_tools.json` wraps the `demarkus-mcp` tools/list golden
+  (`tools-host.json`).
 - `steering-doc/prompt.md` carries the `demarkus-mcp` instructions golden
   (`instructions-host.txt`) as `append_system_prompt`: a mock sends no
   initialize result, so this is how the read contract reaches the agent.

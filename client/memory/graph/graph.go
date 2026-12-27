@@ -19,6 +19,7 @@ type Node struct {
 	LinkCount     int
 	Incomplete    bool
 	Error         string
+	failed        bool
 }
 
 // Edge represents a directed link from one document to another.

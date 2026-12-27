@@ -33,8 +33,7 @@ type Profile struct {
 	// baseline rules.
 	StyleGuide string
 	// Tools is the tool surface this profile registers.
-	Tools   []mcp.Tool
-	Retired []string
+	Tools []mcp.Tool
 	// PromotePhases are the mark_promote phases this profile serves: the
 	// knowledge side checks and publishes, the memory side stages and stamps.
 	PromotePhases []string
@@ -49,7 +48,6 @@ func KnowledgeProfile() *Profile {
 		Instructions:  knowledgeInstructions,
 		StyleGuide:    gate.KnowledgeGuide,
 		Tools:         mcpTools(),
-		Retired:       []string{retiredLookupAll},
 		PromotePhases: promote.KnowledgePhases,
 	}
 }
@@ -71,9 +69,6 @@ func MemoryProfile() *Profile {
 			markPublishTool(),
 			markAppendTool(),
 			markArchiveTool(),
-			markDiscoverTool(),
-			markBacklinksTool(),
-			markGraphTool(),
 			markWorldsSelfTool(),
 			markDoctorTool(),
 			markCurateTool(),
