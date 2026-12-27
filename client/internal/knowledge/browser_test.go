@@ -123,7 +123,8 @@ func TestBrowserRequests(t *testing.T) {
 		tool string
 		args map[string]any
 	}{
-		{Request{Action: "search", Target: "guide", Verbose: true}, "mark_lookup_all", map[string]any{"query": "guide", "verbose": true}},
+		{Request{Action: "search", Target: "guide", Verbose: true}, "mark_lookup", map[string]any{"query": "guide", "verbose": true}},
+		{Request{Action: "search", Target: "guide", Scope: "/my docs/100%/"}, "mark_lookup", map[string]any{"query": "guide", "url": "/my%20docs/100%25/"}},
 		{Request{Action: "list", Target: "mark://team", Cursor: "continue", IncludeArchived: true, Limit: 2}, "mark_list",
 			map[string]any{"url": "mark://team/", "cursor": "continue", "page_size": 2, "include_archived": true}},
 		{Request{Action: "lookup", Target: "café", Scope: "mark://team/notes/", Match: "body", Filter: "topic=test", Limit: 3}, "mark_lookup",
@@ -138,6 +139,8 @@ func TestBrowserRequests(t *testing.T) {
 	for _, r := range []Request{
 		{Action: "lookup", Target: "test", Scope: "mark://team:6309/"},
 		{Action: "lookup", Target: "test", Scope: "mark://team/", Match: "similar"},
+		{Action: "search", Target: "test", Scope: "docs/"},
+		{Action: "search", Target: "test", Scope: "mark://team/"},
 		{Action: "list", Target: "mark://team", Limit: -1},
 		{Action: "list", Target: "mark://team", Limit: protocol.MaxListPageSize + 1},
 	} {

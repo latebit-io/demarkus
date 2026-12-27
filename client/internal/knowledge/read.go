@@ -30,7 +30,6 @@ func (r Request) tool() (name string, args map[string]any, err error) {
 	case "worlds":
 		return "mark_worlds", args, nil
 	case "search", "lookup":
-		name = "mark_lookup_all"
 		if r.Verbose {
 			args["verbose"] = true
 		}
@@ -40,9 +39,11 @@ func (r Request) tool() (name string, args map[string]any, err error) {
 				return "", nil, err
 			}
 			args["url"], args["verbose"] = target.String(), true
-			name = "mark_lookup"
 		} else if r.Scope != "" {
-			args["scope"] = r.Scope
+			if err := protocol.ValidateRequestPath(r.Scope); err != nil {
+				return "", nil, fmt.Errorf("search scope: %w", err)
+			}
+			args["url"] = (&url.URL{Path: r.Scope}).String()
 		}
 		if strings.TrimSpace(r.Target) == "" {
 			return "", nil, errors.New("enter a search query")
@@ -63,7 +64,7 @@ func (r Request) tool() (name string, args map[string]any, err error) {
 		if r.Filter != "" {
 			args["filter"] = r.Filter
 		}
-		return name, args, nil
+		return "mark_lookup", args, nil
 	case "fetch", "versions", "list":
 		target, err := worldURL(r.Target, r.Action == "fetch")
 		if err != nil {
@@ -120,7 +121,7 @@ func readPage(ctx context.Context, c *client.Client, tool string, args map[strin
 		return "", err
 	}
 	status, _, _ := strings.Cut(text, "\n")
-	if status != "status: ok" && (tool != "mark_lookup_all" || status != "status: partial") {
+	if status != "status: ok" && (tool != "mark_lookup" || status != "status: partial") {
 		return "", fmt.Errorf("%s: %s", tool, hiddentext.Reveal(strings.TrimSpace(text)))
 	}
 	return text, nil
