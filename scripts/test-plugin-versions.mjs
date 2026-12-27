@@ -186,18 +186,24 @@ test("the tools release waits for the versions it pins, one run at a time", () =
   assert.match(release, /\nconcurrency:\n {2}group: release\n {2}queue: max\n/);
 });
 
-test("a server or client release cuts a tools patch even when tools is already tagged", (t) => {
+test("a companion release or an unfinished tools release cuts a tools patch", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "tools version "));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { cwd, stdio: "pipe" });
   git("init", "--quiet");
   git("commit", "--quiet", "--allow-empty", "--message", "first");
   for (const tag of ["tools/v0.9.0", "tools/v0.10.9", "server/v1.0.0"]) git("tag", tag);
-  const version = (...args) => execFileSync("bash", [join(repo, ".github/scripts/tools-version.sh"), ...args], { cwd, encoding: "utf8" });
+  writeFileSync(join(cwd, "gh"), '#!/bin/sh\n[ -n "$PUBLISHED" ] && echo "tools/v$PUBLISHED"\n', { mode: 0o755 });
+  const versionAfter = (published, ...args) => execFileSync("bash", [join(repo, ".github/scripts/tools-version.sh"), ...args], {
+    cwd, encoding: "utf8", stdio: "pipe", env: { PATH: cwd + ":" + process.env.PATH, PUBLISHED: published },
+  });
+  const version = (...args) => versionAfter("0.10.9", ...args);
   assert.equal(version("0.11.0", "false"), "version=0.11.0\nshould_release=true\n");
   assert.equal(version("0.11.0", "true"), "version=0.11.0\nshould_release=true\n");
   assert.equal(version("0.10.9", "false"), "version=0.10.9\nshould_release=false\n");
   assert.equal(version("0.10.9", "true"), "version=0.10.10\nshould_release=true\n");
+  assert.equal(versionAfter("0.9.0", "0.10.9", "false"), "version=0.10.10\nshould_release=true\n");
+  assert.throws(() => versionAfter("", "0.10.9", "false"));
 });
 
 test("a manual release run on main checks every component", () => {

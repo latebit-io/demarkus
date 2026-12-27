@@ -398,7 +398,7 @@ download_and_verify_asset() {
 install_binary_atomic() {
   local src="$1" dest="$2"
   if [ -L "$dest" ]; then
-    dest=$(readlink -f "$dest") || {
+    dest=$($SUDO readlink -f "$dest") || {
       log_error "Cannot resolve the link $2"
       return 1
     }
@@ -407,6 +407,7 @@ install_binary_atomic() {
 
   if ! $SUDO install -m 755 "$src" "$stage" || ! $SUDO mv -f "$stage" "$dest"; then
     $SUDO rm -f "$stage"
+    log_error "Cannot replace ${dest}: its directory must be writable and have free space"
     return 1
   fi
 }

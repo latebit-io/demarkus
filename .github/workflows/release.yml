@@ -245,6 +245,8 @@ jobs:
       - name: Check if version changed
         id: check
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.semver.outputs.version }}
           COMPANION_RELEASED: ${{ needs.semver-server.outputs.should_release == 'true' || needs.semver-client.outputs.should_release == 'true' }}
         run: bash .github/scripts/tools-version.sh "$VERSION" "$COMPANION_RELEASED" | tee -a "$GITHUB_OUTPUT"

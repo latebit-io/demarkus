@@ -161,6 +161,15 @@ install_binary_atomic "$TMP/new-binary" "$TMP/bin/demarkus-linked" || fail "link
 [ -L "$TMP/bin/demarkus-linked" ] || fail "the link was replaced by a file"
 grep -q "^new$" "$TARGET" || fail "the linked binary was not updated"
 
+printf 'old\n' > "$TARGET"
+(
+  SUDO=as_root
+  as_root() { AS_ROOT=1 "$@"; }
+  readlink() { [ "${AS_ROOT:-}" = 1 ] && command readlink "$@"; }
+  install_binary_atomic "$TMP/new-binary" "$TMP/bin/demarkus-linked"
+) || fail "a link only root can resolve was refused"
+grep -q "^new$" "$TARGET" || fail "the binary behind a root-only link was not updated"
+
 ln -s "$TMP/missing/demarkus" "$TMP/bin/demarkus-dangling"
 if install_binary_atomic "$TMP/new-binary" "$TMP/bin/demarkus-dangling" 2>/dev/null; then
   fail "a link that cannot be resolved was reported as installed"
