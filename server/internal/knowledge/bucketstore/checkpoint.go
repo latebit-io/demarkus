@@ -40,12 +40,10 @@ const (
 	// minCheckpointGrace leaves a compactor that reused bytes just younger
 	// than freshenAge time to finish (checkpointTimeout) before they can go.
 	minCheckpointGrace = 2 * freshenAge
-	// Minimum slot and pruned-blob age; the newest backlogChanges stay longer.
-	slotRetention = 24 * time.Hour
-	// Unconfirmed this long, a replica reloads before trusting missing slots.
-	staleAfter     = slotRetention / 2
-	backlogChanges = changefeed.DefaultRingSize
-	backlogMaxAge  = 30 * 24 * time.Hour
+	slotRetention      = 24 * time.Hour
+	staleAfter         = slotRetention / 2
+	backlogChanges     = changefeed.DefaultRingSize
+	backlogMaxAge      = 30 * 24 * time.Hour
 	// collectStep bounds the pruned blobs one step reads and deletes, and the
 	// entries of one manifest part, so a step always finishes a part.
 	collectStep = 512
@@ -220,11 +218,11 @@ func (store *Store) step(ctx context.Context) (bool, error) {
 	store.logger.Info("checkpoint written", "world", store.worldID, "sequence", target.Sequence, "served", snap.Sequence)
 	plan, err := store.planDrop(ctx)
 	if err == nil {
-		err = errors.Join(store.applyDrop(ctx, plan), store.dropSlots(ctx, plan))
-	}
-	// A checkpoint a failed drop left behind may still retain pruned versions.
-	if err == nil {
-		store.collectBlobs(ctx, plan)
+		err = store.applyDrop(ctx, plan)
+		if err == nil {
+			store.collectBlobs(ctx, plan)
+		}
+		err = errors.Join(err, store.dropSlots(ctx, plan))
 	}
 	if err != nil {
 		store.logger.Warn("old checkpoints or slots not dropped; a later checkpoint retries", "world", store.worldID, "error", err)
