@@ -3,10 +3,12 @@ package bucketstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/server/blob"
 	"github.com/latebit-io/demarkus/server/internal/backend"
 	"github.com/latebit-io/demarkus/server/internal/changefeed"
 )
@@ -27,16 +29,13 @@ func slotsAt(t *testing.T, age time.Duration, kept int64) (*clockedStore, *Store
 // changes besides.
 func checkpointedLog(t *testing.T, writer *Store, kept int64) {
 	t.Helper()
-	writer.slotsKept = kept
+	writer.backlogChanges = kept
 	for _, sequence := range []int64{10, 12, 14, 16} {
 		publishSeq(t, writer, sequence)
 		mustSucceed(t, writer.checkpoint(context.Background()))
 	}
 }
 
-// A slot goes once the oldest kept checkpoint covers it and it is past the
-// retention; younger slots, those after the oldest kept checkpoint, and those
-// holding the newest kept changes stay.
 func TestSlotsGoAfterTheRetention(t *testing.T) {
 	tests := []struct {
 		name string
@@ -47,7 +46,9 @@ func TestSlotsGoAfterTheRetention(t *testing.T) {
 		{name: "past the retention", age: slotRetention + time.Hour, gone: 12},
 		{name: "within the retention", age: slotRetention - time.Hour, gone: 1},
 		{name: "a backlog past the checkpoints", age: slotRetention + time.Hour, kept: 6, gone: 10},
-		{name: "a backlog longer than the log", age: slotRetention + time.Hour, kept: backlogKept, gone: 1},
+		{name: "a backlog longer than the log", age: slotRetention + time.Hour, kept: backlogChanges, gone: 1},
+		{name: "a backlog within its age", age: backlogMaxAge - time.Hour, kept: backlogChanges, gone: 1},
+		{name: "a backlog past its age", age: backlogMaxAge + time.Hour, kept: backlogChanges, gone: 12},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,6 +59,88 @@ func TestSlotsGoAfterTheRetention(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBacklogDropsOnlyItsAgedSlots(t *testing.T) {
+	objects := newClockedStore(t)
+	objects.writtenAgo(backlogMaxAge + time.Hour)
+	writer := manualSite(objects).open(t, 2)
+	publishSeq(t, writer, 6)
+	objects.writtenAgo(slotRetention + time.Hour)
+	checkpointedLog(t, writer, backlogChanges)
+	for first := int64(2); first <= 16; first++ {
+		if kept := exists(t, objects, slotKey(first)); kept != (first > 6) {
+			t.Errorf("slot %d kept = %v, want only slots through 6 collected", first, kept)
+		}
+	}
+	backlogReplays(t, behindCheckpoint(t, objects, 16), 6, 16)
+}
+
+type slowFailedDelete struct {
+	blob.Store
+	key string
+}
+
+func (s slowFailedDelete) Delete(ctx context.Context, key string, generation blob.Generation) error {
+	if key == s.key {
+		time.Sleep(20 * time.Millisecond)
+		return blob.ErrUnavailable
+	}
+	return s.Store.Delete(ctx, key, generation)
+}
+
+func TestFailedBacklogDropLeavesNoGap(t *testing.T) {
+	objects := newClockedStore(t)
+	objects.writtenAgo(backlogMaxAge + time.Hour)
+	checkpointedLog(t, manualSite(slowFailedDelete{objects, slotKey(6)}).open(t, 2), backlogChanges)
+	for first := int64(2); first <= 16; first++ {
+		if kept := exists(t, objects, slotKey(first)); kept != (first >= 6) {
+			t.Errorf("slot %d kept = %v, want slots 2 through 5 collected", first, kept)
+		}
+	}
+	backlogReplays(t, behindCheckpoint(t, objects, 16), 5, 16)
+}
+
+func TestFailedDropBelowTheBacklogKeepsTheBacklog(t *testing.T) {
+	objects := newClockedStore(t)
+	objects.writtenAgo(backlogMaxAge + time.Hour)
+	checkpointedLog(t, manualSite(slowFailedDelete{objects, slotKey(6)}).open(t, 2), 16-6)
+	for first := int64(6); first <= 16; first++ {
+		if !exists(t, objects, slotKey(first)) {
+			t.Errorf("slot %d was collected past the failed delete of slot 6", first)
+		}
+	}
+}
+
+func TestSlotReachingIntoTheBacklogStays(t *testing.T) {
+	objects := newClockedStore(t)
+	objects.writtenAgo(slotRetention + time.Hour)
+	staged := &blobCreates{Store: objects, created: make(chan struct{}, 32)}
+	holds := newSlotHolds(t, staged, 2)
+	site := manualSite(holds)
+	site.noHedge = true
+	writer := site.open(t, 2)
+	write := func(path string) <-chan writeOutcome {
+		return publishAsync(context.Background(), writer, backend.WriteRequest{Path: path, Content: []byte("# n\n")})
+	}
+	outcomes := fillPipeline(t, holds, staged, write)
+	for queued := 1; queued <= 4; queued++ {
+		outcomes = append(outcomes, write(fmt.Sprintf("/queued-%d.md", queued)))
+		waitQueued(t, writer, queued)
+	}
+	holds.holds[2].open()
+	for _, outcome := range outcomes {
+		mustSucceed(t, (<-outcome).err)
+	}
+	if exists(t, objects, slotKey(6)) || !exists(t, objects, slotKey(5)) {
+		t.Fatal("want one slot holding changes 5 through 8")
+	}
+	checkpointedLog(t, writer, 16-6)
+	for _, first := range []int64{2, 3, 4, 5, 9, 16} {
+		if kept := exists(t, objects, slotKey(first)); kept != (first >= 5) {
+			t.Errorf("slot %d kept = %v, want slots 2 through 4 collected", first, kept)
+		}
 	}
 }
 

@@ -40,15 +40,12 @@ const (
 	// minCheckpointGrace leaves a compactor that reused bytes just younger
 	// than freshenAge time to finish (checkpointTimeout) before they can go.
 	minCheckpointGrace = 2 * freshenAge
-	// A slot the oldest kept checkpoint covers goes once slotRetention old, for
-	// resumes and the deriver's cursors; a pruned blob too, for lagging readers.
-	// A replica unconfirmed for staleAfter reloads before trusting a missing slot.
+	// Minimum slot and pruned-blob age; the newest backlogChanges stay longer.
 	slotRetention = 24 * time.Hour
-	staleAfter    = slotRetention / 2
-	// backlogKept is how many of the newest changes the log keeps past
-	// slotRetention: a quiet world still replays a backlog (SPEC §6.8), which
-	// Hub.Reach caps at a ring.
-	backlogKept = changefeed.DefaultRingSize
+	// Unconfirmed this long, a replica reloads before trusting missing slots.
+	staleAfter     = slotRetention / 2
+	backlogChanges = changefeed.DefaultRingSize
+	backlogMaxAge  = 30 * 24 * time.Hour
 	// collectStep bounds the pruned blobs one step reads and deletes, and the
 	// entries of one manifest part, so a step always finishes a part.
 	collectStep = 512
