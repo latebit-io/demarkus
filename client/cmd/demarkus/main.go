@@ -326,7 +326,8 @@ func editMain(ctx context.Context, args []string) {
 		log.Fatal(err)
 	}
 	// Checked before the editor opens, so a document that cannot be edited costs no typing.
-	if _, err := editedFrom(result.Response, ""); err != nil {
+	edited, err := editedFrom(result.Response)
+	if err != nil {
 		log.Fatal(err)
 	}
 	original := result.Response.Body
@@ -335,56 +336,60 @@ func editMain(ctx context.Context, args []string) {
 		fmt.Fprintf(os.Stderr, "Document not found, creating new document.\n")
 	}
 
-	newBody, err := editInEditor(editorFields, original)
+	edited.editorWork, err = editInEditor(editorFields, original)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	if strings.TrimSpace(newBody) == "" {
+	if strings.TrimSpace(edited.body) == "" {
+		removeEditFile(edited.file)
 		fmt.Fprintln(os.Stderr, "Document is empty, skipping publish.")
 		os.Exit(1)
 	}
 
-	if newBody == original {
+	if edited.body == original {
+		removeEditFile(edited.file)
 		fmt.Fprintln(os.Stderr, "No changes, skipping publish.")
 		return
 	}
 
-	if code := saveEdit(directDoc(client, host, path, token), result.Response, newBody); code != 0 {
+	if code := saveEdit(directDoc(client, host, path, token), edited); code != 0 {
 		os.Exit(code)
 	}
 }
 
-// editInEditor opens original in the editor through a temp file and returns
-// what was saved there.
-func editInEditor(editorFields []string, original string) (string, error) {
-	tmpFile, err := os.CreateTemp("", "demarkus-edit-*.md")
+type editorWork struct {
+	file string
+	body string
+}
+
+func editInEditor(editorFields []string, original string) (editorWork, error) {
+	file, err := saveWork(original)
 	if err != nil {
-		return "", fmt.Errorf("create temp file: %w", err)
+		return editorWork{}, fmt.Errorf("write temp file: %w", err)
 	}
-	defer removeEditFile(tmpFile.Name())
-	if _, err := tmpFile.WriteString(original); err != nil {
-		return "", fmt.Errorf("write temp file: %w", errors.Join(err, tmpFile.Close()))
-	}
-	if err := tmpFile.Close(); err != nil {
-		return "", fmt.Errorf("close temp file: %w", err)
-	}
-	name, args := editorCommand(editorFields, tmpFile.Name())
+	name, args := editorCommand(editorFields, file)
 	cmd := exec.Command(name, args...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("editor exited with error: %w", err)
-	}
-	edited, err := os.ReadFile(tmpFile.Name())
+	runErr := cmd.Run()
+	edited, err := os.ReadFile(file)
 	if err != nil {
-		return "", fmt.Errorf("read temp file: %w", err)
+		return editorWork{}, errors.Join(runErr, fmt.Errorf("read the edited file: %w", err))
 	}
-	return string(edited), nil
+	work := editorWork{file: file, body: string(edited)}
+	if runErr == nil {
+		return work, nil
+	}
+	runErr = fmt.Errorf("editor exited with error: %w", runErr)
+	if work.body == "" || work.body == original {
+		removeEditFile(file)
+		return editorWork{}, runErr
+	}
+	return editorWork{}, fmt.Errorf("%w\n%s", runErr, savedNotice(file))
 }
 
-// removeEditFile deletes edit's temp file; a leftover holds only what the user just saw.
 func removeEditFile(name string) {
 	if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Printf("remove temp file: %v", err)

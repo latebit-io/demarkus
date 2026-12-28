@@ -93,33 +93,57 @@ func main() {
 		os.Exit(1)
 	}
 
-	s := store.New(*root)
-	doc, err := s.Write(*path, content, nil)
-	if storefmt.Committed(err) {
-		// A server holding the root open indexes again on its next read.
-		if markErr := s.MarkChanged(); markErr != nil {
-			err = errors.Join(err, fmt.Errorf("%w: a running server serves the old index until restarted: %w", storefmt.ErrCommittedNotSynced, markErr))
-		}
-	}
-	if errors.Is(err, storefmt.ErrCommittedNotSynced) {
-		// The version is current; only its directory sync or the server
-		// notice failed, which the exit status reports so scripts can tell.
-		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
-		fmt.Fprintf(os.Stderr, "published %s v%d\n", *path, doc.Version)
-		os.Exit(exitNotSynced)
-	}
-	if err != nil {
-		if errors.Is(err, storefmt.ErrNotModified) {
-			if doc != nil {
-				fmt.Fprintf(os.Stderr, "unchanged (v%d)\n", doc.Version)
-			} else {
-				fmt.Fprintf(os.Stderr, "unchanged\n")
-			}
-			return
-		}
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
+	os.Exit(publish(store.New(*root), *path, content))
+}
 
-	fmt.Fprintf(os.Stderr, "published %s v%d\n", *path, doc.Version)
+func publish(s *store.Store, path string, content []byte) (exit int) {
+	unsettled := finishInterrupted(s, path)
+	if !storefmt.Committed(unsettled) {
+		fmt.Fprintf(os.Stderr, "error: %v\n", unsettled)
+		return 1
+	}
+	doc, err := s.Write(path, content, nil)
+	switch {
+	case storefmt.Committed(err):
+		if err = errors.Join(err, notifyServer(s)); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: %v\n", err)
+			exit = exitNotSynced
+		}
+		fmt.Fprintf(os.Stderr, "published %s v%d\n", path, doc.Version)
+		return exit
+	case errors.Is(err, storefmt.ErrNotModified) && doc != nil:
+		fmt.Fprintf(os.Stderr, "unchanged (v%d)\n", doc.Version)
+	case errors.Is(err, storefmt.ErrNotModified):
+		fmt.Fprintf(os.Stderr, "unchanged\n")
+	default:
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	if unsettled != nil {
+		return exitNotSynced
+	}
+	return 0
+}
+
+func finishInterrupted(s *store.Store, path string) error {
+	finished, err := s.FinishInterrupted(path)
+	if finished != nil {
+		fmt.Fprintf(os.Stderr, "finished an interrupted publish of %s as v%d\n", path, finished.Version)
+		err = errors.Join(err, notifyServer(s))
+	}
+	aside := errors.Is(err, store.ErrSetAside)
+	if err != nil && (aside || storefmt.Committed(err)) {
+		fmt.Fprintf(os.Stderr, "warning: interrupted publish: %v\n", err)
+	}
+	if aside {
+		return nil
+	}
+	return err
+}
+
+func notifyServer(s *store.Store) error {
+	if err := s.MarkChanged(); err != nil {
+		return fmt.Errorf("%w: a running server serves the old index until restarted: %w", storefmt.ErrCommittedNotSynced, err)
+	}
+	return nil
 }

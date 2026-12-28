@@ -360,22 +360,10 @@ func (s *Store) VerifyChain(reqPath string) error {
 			return fmt.Errorf("read v%d: %w", current.Version, err)
 		}
 		if index > 0 && chainErr == nil {
-			recorded := storefmt.ExtractPreviousHash(currentData)
-			if recorded == "" {
-				chainErr = fmt.Errorf("%w: v%d missing previous-hash", storefmt.ErrIntegrity, current.Version)
-			} else if expected := "sha256-" + storefmt.StoredETag(previousData); recorded != expected {
-				chainErr = fmt.Errorf("%w: v%d chain broken: previous-hash mismatch (want %s, got %s)",
-					storefmt.ErrIntegrity, current.Version, expected, recorded)
-			}
+			chainErr = verifyLink(previousData, currentData, current.Version)
 		}
 		if formatErr == nil {
-			header, inspectErr := storefmt.InspectStoredVersion(currentData)
-			if inspectErr == nil {
-				inspectErr = header.CheckNames(docPath, current.Version)
-			}
-			if inspectErr != nil {
-				formatErr = fmt.Errorf("%w: v%d: %v", storefmt.ErrIntegrity, current.Version, inspectErr)
-			}
+			formatErr = verifyFormat(currentData, docPath, current.Version)
 		}
 		previousData = currentData
 	}

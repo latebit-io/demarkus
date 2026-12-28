@@ -74,8 +74,8 @@ jobs:
               - 'knowledge/cmd/demarkus-knowledge/Dockerfile'
             install:
               - 'install.sh'
-              - 'install-readonly.sh'
               - 'scripts/test-install-checksum.sh'
+              - 'scripts/test-install-stop-last.sh'
               - 'scripts/test-install-renewal.sh'
               - 'scripts/test-install-restart.sh'
               - 'scripts/test-install-update-stack.sh'
@@ -418,6 +418,8 @@ jobs:
         run: bash scripts/test-install-update-stack.sh
       - name: Test checksum verification fails closed
         run: bash scripts/test-install-checksum.sh
+      - name: Test install stops the server last
+        run: bash scripts/test-install-stop-last.sh
       - name: Test update stops and verifies only the installed server
         run: bash scripts/test-install-restart.sh
       - name: Test macOS uninstall keeps plugin state

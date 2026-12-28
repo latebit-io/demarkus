@@ -45,7 +45,7 @@ func TestBuildIndexObservedWalksCurrentDocuments(t *testing.T) {
 	}
 
 	got := make(map[string]storefmt.CurrentDoc)
-	if err := s.BuildIndexObserved(func(d storefmt.CurrentDoc) { got[d.Path] = d }); err != nil {
+	if err := s.BuildIndexObserved(func(d storefmt.CurrentDoc) { got[d.Path] = d }, nil); err != nil {
 		t.Fatalf("BuildIndexObserved: %v", err)
 	}
 
@@ -77,7 +77,7 @@ func TestBuildIndexObservedWalksCurrentDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = make(map[string]storefmt.CurrentDoc)
-	if err := s.BuildIndexObserved(func(d storefmt.CurrentDoc) { got[d.Path] = d }); err != nil {
+	if err := s.BuildIndexObserved(func(d storefmt.CurrentDoc) { got[d.Path] = d }, nil); err != nil {
 		t.Fatalf("BuildIndexObserved after explicit false: %v", err)
 	}
 	if _, ok := got["/legacy.md"]; !ok || len(got) != 3 {

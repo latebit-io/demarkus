@@ -964,6 +964,27 @@ stop_installed_server() {
   [ -z "$pids" ]
 }
 
+stop_service() {
+  if [ "$PLATFORM" = "linux" ]; then
+    $SUDO systemctl stop demarkus 2>/dev/null || true
+  elif [ "$PLATFORM" = "darwin" ]; then
+    local plist="$HOME/Library/LaunchAgents/io.latebit.demarkus.plist"
+    if [ -f "$plist" ]; then
+      local macos_major
+      macos_major=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
+      if [ "${macos_major:-0}" -ge 14 ] 2>/dev/null; then
+        launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
+      else
+        launchctl unload "$plist" 2>/dev/null || true
+      fi
+    fi
+  fi
+  if ! stop_installed_server; then
+    log_error "Could not stop ${INSTALL_DIR}/demarkus-server"
+    exit 1
+  fi
+}
+
 # verify_server_running needs two good probes a second apart, so a server
 # that starts and dies at once does not pass.
 verify_server_running() {
@@ -1548,57 +1569,23 @@ do_install() {
     log_info "Existing installation detected (v${existing_version})"
   fi
 
-  # Stop service before binary replacement (avoids "Text file busy")
-  local running_pids
-  running_pids=$(installed_server_pids) || exit 1
-  if [ -n "$running_pids" ]; then
-    log_info "Stopping running service before replacing binaries"
-    if [ "$PLATFORM" = "linux" ]; then
-      $SUDO systemctl stop demarkus 2>/dev/null || true
-    elif [ "$PLATFORM" = "darwin" ]; then
-      local plist="$HOME/Library/LaunchAgents/io.latebit.demarkus.plist"
-      if [ -f "$plist" ]; then
-        local macos_major
-        macos_major=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
-        if [ "${macos_major:-0}" -ge 14 ] 2>/dev/null; then
-          launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
-        else
-          launchctl unload "$plist" 2>/dev/null || true
-        fi
-      fi
-    fi
-    # Handles manually started processes the service manager does not own.
-    if ! stop_installed_server; then
-      log_error "Could not stop ${INSTALL_DIR}/demarkus-server"
-      exit 1
-    fi
-  fi
-
   _TMPDIR=$(mktemp -d) || {
     log_error "Failed to create temporary directory"
     exit 1
   }
 
-  # Download and install server binaries
   download_and_verify "server" "$version" "$_TMPDIR"
-  install_binaries "$_TMPDIR" "demarkus-server"
 
-  # Download and install client binaries (separate archives)
   local client_version
   client_version=$(fetch_latest_version "client")
   if [ -n "$client_version" ]; then
     download_and_verify "client" "$client_version" "$_TMPDIR"
-    install_binaries "$_TMPDIR" "demarkus"
     download_and_verify_asset "demarkus-tui" "$client_version" "client" "$_TMPDIR"
-    install_binaries "$_TMPDIR" "demarkus-tui"
     download_and_verify_asset "demarkus-mcp" "$client_version" "client" "$_TMPDIR"
-    install_binaries "$_TMPDIR" "demarkus-mcp"
   else
     log_warn "Could not find client release, skipping client install"
   fi
 
-  # Download and install admin CLIs from the tools/ release.
-  # demarkus-token + demarkus-publish moved out of the server archive in §6.7.A.
   local tools_version
   tools_version=$(fetch_latest_version "tools")
   if [ -z "$tools_version" ]; then
@@ -1611,9 +1598,13 @@ do_install() {
     "${_TMPDIR}/demarkus-tools_checksums.txt" 2>/dev/null \
     || { log_error "Could not download tools checksums"; exit 1; }
   download_and_verify_asset "demarkus-token" "$tools_version" "tools" "$_TMPDIR"
-  install_binaries "$_TMPDIR" "demarkus-token"
   download_and_verify_asset "demarkus-publish" "$tools_version" "tools" "$_TMPDIR"
-  install_binaries "$_TMPDIR" "demarkus-publish"
+
+  install_binaries "$_TMPDIR" "demarkus-server"
+  if [ -n "$client_version" ]; then
+    install_binaries "$_TMPDIR" "demarkus" "demarkus-tui" "demarkus-mcp"
+  fi
+  install_binaries "$_TMPDIR" "demarkus-token" "demarkus-publish"
 
   # Create user before directories (chown needs the user to exist)
   create_system_user
@@ -1688,6 +1679,13 @@ do_install() {
   if [ "$PLATFORM" = "linux" ] && command -v ufw >/dev/null 2>&1; then
     ufw allow 6309/udp >/dev/null 2>&1 || true
     log_info "Opened UDP port 6309 in firewall"
+  fi
+
+  local running_pids
+  running_pids=$(installed_server_pids) || exit 1
+  if [ -n "$running_pids" ]; then
+    log_info "Stopping the running server"
+    stop_service
   fi
 
   # Always (re)generate service config to pick up new binaries, TLS paths, etc.
@@ -1881,11 +1879,9 @@ do_install_client() {
   }
 
   download_and_verify "client" "$version" "$_TMPDIR"
-  install_binaries "$_TMPDIR" "demarkus"
   download_and_verify_asset "demarkus-tui" "$version" "client" "$_TMPDIR"
-  install_binaries "$_TMPDIR" "demarkus-tui"
   download_and_verify_asset "demarkus-mcp" "$version" "client" "$_TMPDIR"
-  install_binaries "$_TMPDIR" "demarkus-mcp"
+  install_binaries "$_TMPDIR" "demarkus" "demarkus-tui" "demarkus-mcp"
 
   echo ""
   log_step "Client installed"
@@ -2098,25 +2094,7 @@ _do_update_inner() {
   # Run migrations before replacing binaries
   migrate "$from" "$to"
 
-  # Stop service before replacing binaries (avoids "Text file busy")
-  if [ "$PLATFORM" = "linux" ]; then
-    $SUDO systemctl stop demarkus 2>/dev/null || true
-  elif [ "$PLATFORM" = "darwin" ]; then
-    local plist="$HOME/Library/LaunchAgents/io.latebit.demarkus.plist"
-    if [ -f "$plist" ]; then
-      local macos_major
-      macos_major=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
-      if [ "${macos_major:-0}" -ge 14 ] 2>/dev/null; then
-        launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
-      else
-        launchctl unload "$plist" 2>/dev/null || true
-      fi
-    fi
-  fi
-  if ! stop_installed_server; then
-    log_error "Could not stop ${INSTALL_DIR}/demarkus-server"
-    exit 1
-  fi
+  stop_service
 
   # Replace binaries
   install_binaries "$_TMPDIR" "demarkus-server"

@@ -170,56 +170,101 @@ func removeCreated(created []string) error {
 	return errors.Join(errs...)
 }
 
-// createVersionFile writes and syncs a new version and returns its mtime, read
-// here so nothing fallible sits between the pointer swap and the index update.
-// O_EXCL is the immutability guard: an existing file fails the create.
+var (
+	linkFile   = os.Link
+	renameFile = os.Rename
+)
+
 func createVersionFile(vFile string, stored []byte, version int) (time.Time, error) {
-	f, err := os.OpenFile(vFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // read-only installs publish as root, serve as another user
+	pending, err := hiddenSibling(vFile, ".pending-")
 	if err != nil {
-		if os.IsExist(err) {
-			return time.Time{}, fmt.Errorf("version %d: %w", version, storefmt.ErrVersionExists)
+		return time.Time{}, err
+	}
+	modified, err := writeSynced(pending, stored)
+	if err != nil {
+		return time.Time{}, err
+	}
+	linkErr := linkFile(pending, vFile)
+	if linkErr != nil && !errors.Is(linkErr, os.ErrExist) {
+		linkErr = renameNew(pending, vFile)
+	}
+	if err := removeIfPresent(pending); err != nil {
+		if linkErr == nil {
+			err = errors.Join(err, removeIfPresent(vFile))
 		}
-		return time.Time{}, fmt.Errorf("create version file: %w", err)
+		return time.Time{}, err
 	}
-	if _, err := f.Write(stored); err != nil {
-		return time.Time{}, errors.Join(fmt.Errorf("write version file: %w", err), f.Close(), removeIfPresent(vFile))
+	if errors.Is(linkErr, os.ErrExist) {
+		return time.Time{}, fmt.Errorf("version %d: %w", version, storefmt.ErrVersionExists)
 	}
-	if err := syncFile(f); err != nil {
-		return time.Time{}, errors.Join(fmt.Errorf("sync version file: %w", err), f.Close(), removeIfPresent(vFile))
-	}
-	info, err := statFile(f)
-	if err != nil {
-		return time.Time{}, errors.Join(fmt.Errorf("stat version file: %w", err), f.Close(), removeIfPresent(vFile))
-	}
-	if err := f.Close(); err != nil {
-		return time.Time{}, errors.Join(fmt.Errorf("close version file: %w", err), removeIfPresent(vFile))
+	if linkErr != nil {
+		return time.Time{}, linkErr
 	}
 	if err := syncDir(filepath.Dir(vFile)); err != nil {
 		return time.Time{}, errors.Join(err, removeIfPresent(vFile))
 	}
+	return modified, nil
+}
+
+func renameNew(from, to string) error {
+	reserved, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("reserve version file: %w", err)
+	}
+	if err := errors.Join(reserved.Close(), renameFile(from, to)); err != nil {
+		return errors.Join(fmt.Errorf("fill version file: %w", err), removeIfPresent(to))
+	}
+	return nil
+}
+
+func writeSynced(file string, data []byte) (time.Time, error) {
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // read-only installs publish as root, serve as another user
+	if err != nil {
+		return time.Time{}, fmt.Errorf("create version file: %w", err)
+	}
+	if _, err := f.Write(data); err != nil {
+		return time.Time{}, errors.Join(fmt.Errorf("write version file: %w", err), f.Close(), removeIfPresent(file))
+	}
+	if err := syncFile(f); err != nil {
+		return time.Time{}, errors.Join(fmt.Errorf("sync version file: %w", err), f.Close(), removeIfPresent(file))
+	}
+	info, err := statFile(f)
+	if err != nil {
+		return time.Time{}, errors.Join(fmt.Errorf("stat version file: %w", err), f.Close(), removeIfPresent(file))
+	}
+	if err := f.Close(); err != nil {
+		return time.Time{}, errors.Join(fmt.Errorf("close version file: %w", err), removeIfPresent(file))
+	}
 	return info.ModTime(), nil
+}
+
+func hiddenSibling(file, prefix string) (string, error) {
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("name temp file: %w", err)
+	}
+	return filepath.Join(filepath.Dir(file), prefix+hex.EncodeToString(raw[:])), nil
 }
 
 // swapPrefix starts the temp link of a pointer swap: hidden, so it is never a
 // document, and fixed length whatever the document's name.
 const swapPrefix = ".swap-"
 
-// swapCurrent points the current file at relTarget by renaming a temp symlink
-// over it, so readers never see it missing. The temp name is random: no
-// sibling document or other writer shares it. applied false: nothing moved.
-func swapCurrent(currentFile, relTarget string) (applied bool, err error) {
-	var raw [8]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return false, fmt.Errorf("name temp link: %w", err)
+func swapCurrent(currentFile, relTarget string) error {
+	tmpLink, err := hiddenSibling(currentFile, swapPrefix)
+	if err != nil {
+		return err
 	}
-	tmpLink := filepath.Join(filepath.Dir(currentFile), swapPrefix+hex.EncodeToString(raw[:]))
 	if err := os.Symlink(relTarget, tmpLink); err != nil {
-		return false, fmt.Errorf("symlink current file: %w", err)
+		return fmt.Errorf("symlink current file: %w", err)
 	}
 	if err := os.Rename(tmpLink, currentFile); err != nil {
-		return false, errors.Join(fmt.Errorf("rename current file: %w", err), removeIfPresent(tmpLink))
+		return errors.Join(fmt.Errorf("rename current file: %w", err), removeIfPresent(tmpLink))
 	}
-	return true, syncDir(filepath.Dir(currentFile))
+	if err := syncDir(filepath.Dir(currentFile)); err != nil {
+		return fmt.Errorf("%w: %w", storefmt.ErrCommittedNotSynced, err)
+	}
+	return nil
 }
 
 func removeIfPresent(name string) error {
