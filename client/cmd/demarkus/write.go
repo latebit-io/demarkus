@@ -265,7 +265,7 @@ func saveWork(docPath, body string) (string, error) {
 func editedFrom(fetched protocol.Response) (editedDoc, error) { //nolint:gocritic // a response, read once
 	switch fetched.Status {
 	case protocol.StatusNotFound:
-		return editedDoc{}, nil // version 0: create only
+		return editedDoc{}, nil
 	case protocol.StatusOK:
 	default:
 		return editedDoc{}, fmt.Errorf("fetch failed: %s", fetched.Status)

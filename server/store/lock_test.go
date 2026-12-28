@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,6 +37,39 @@ func TestLockedStoreRefusesOutsideWriters(t *testing.T) {
 	release()
 	if doc, err := other.FinishInterrupted("/a.md"); err != nil || doc == nil || doc.Version != 2 {
 		t.Errorf("after release = %+v, %v; want version 2", doc, err)
+	}
+}
+
+func TestFirstWriteLocksAMissingRoot(t *testing.T) {
+	lockWait = 20 * time.Millisecond
+	t.Cleanup(func() { lockWait = 5 * time.Second })
+	root := filepath.Join(t.TempDir(), "new")
+	release, err := New(root).lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if doc, err := New(root).Write("/a.md", []byte("# One\n"), nil); doc != nil || !errors.Is(err, ErrLocked) {
+		t.Errorf("second writer = %+v, %v; want ErrLocked", doc, err)
+	}
+}
+
+func TestWritersRefuseAStoreTheyCannotLock(t *testing.T) {
+	s := New(t.TempDir())
+	writeDoc(t, s, "/a.md", "# One\n", "# Two\n")
+	pointAt(t, s, "/a.md", 1)
+	t.Cleanup(func() { tryLock = syscall.Flock })
+	for _, code := range []syscall.Errno{syscall.ENOTSUP, syscall.ENOSYS, syscall.ENOLCK, syscall.EBADF} {
+		tryLock = func(int, int) error { return code }
+		if doc, err := s.Write("/a.md", []byte("# Three\n"), nil); doc != nil || !errors.Is(err, code) {
+			t.Errorf("write = %+v, %v; want %v", doc, err, code)
+		}
+		if doc, err := s.FinishInterrupted("/a.md"); doc != nil || !errors.Is(err, code) {
+			t.Errorf("finish = %+v, %v; want %v", doc, err, code)
+		}
+	}
+	if doc, err := s.ReadCurrent("/a.md"); err != nil || doc.Version != 1 {
+		t.Errorf("current = %+v, %v; want version 1 untouched", doc, err)
 	}
 }
 

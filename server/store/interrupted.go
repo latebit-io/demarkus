@@ -26,11 +26,7 @@ func (s *Store) FinishInterrupted(reqPath string) (*storefmt.Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := s.finishInterrupted(&loc)
-	if doc != nil && !doc.Archived {
-		s.UpdateIndex(reqPath, doc.Content, doc.Version)
-	}
-	return doc, err
+	return s.finishInterrupted(&loc)
 }
 
 func (s *Store) finishInterrupted(loc *docLocation) (*storefmt.Document, error) {
@@ -49,7 +45,11 @@ func (s *Store) finishInterrupted(loc *docLocation) (*storefmt.Document, error) 
 		}
 		return nil, err
 	}
-	return loc.finish(version)
+	doc, err := loc.finish(version)
+	if doc != nil && !doc.Archived {
+		s.UpdateIndex("/"+loc.rel, doc.Content, doc.Version)
+	}
+	return doc, err
 }
 
 func (s *Store) finishWalked(reqPath, resolved string, highest int, report func(string, int, error)) (string, error) {

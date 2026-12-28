@@ -13,13 +13,16 @@ var ErrLocked = errors.New("store is locked by another writer")
 
 const lockPoll = 2 * time.Millisecond
 
-var lockWait = 5 * time.Second
+var (
+	lockWait = 5 * time.Second
+	tryLock  = syscall.Flock
+)
 
 func (s *Store) lock() (release func(), err error) {
-	dir, err := os.Open(s.root)
-	if errors.Is(err, os.ErrNotExist) {
-		return func() {}, nil
+	if err := s.mkdirAllDurable(s.root); err != nil {
+		return nil, fmt.Errorf("lock store: %w", err)
 	}
+	dir, err := os.Open(s.root)
 	if err != nil {
 		return nil, fmt.Errorf("lock store: %w", err)
 	}
@@ -35,9 +38,9 @@ func (s *Store) lock() (release func(), err error) {
 
 func flock(dir *os.File) error {
 	for deadline := time.Now().Add(lockWait); ; {
-		err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := tryLock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		switch {
-		case err == nil, lockUnsupported(err):
+		case err == nil:
 			return nil
 		case errors.Is(err, syscall.EINTR):
 		case !errors.Is(err, syscall.EWOULDBLOCK):
@@ -48,13 +51,4 @@ func flock(dir *os.File) error {
 			time.Sleep(lockPoll)
 		}
 	}
-}
-
-func lockUnsupported(err error) bool {
-	for _, code := range []syscall.Errno{syscall.EBADF, syscall.EINVAL, syscall.ENOLCK, syscall.ENOSYS, syscall.ENOTSUP, syscall.EOPNOTSUPP} {
-		if errors.Is(err, code) {
-			return true
-		}
-	}
-	return false
 }
