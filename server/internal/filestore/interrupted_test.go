@@ -53,6 +53,35 @@ func TestOpenDirFinishesAnInterruptedUpdate(t *testing.T) {
 	}
 }
 
+func TestFailedRebuildRefusesReadsUntilItWorks(t *testing.T) {
+	root := t.TempDir()
+	store := openDir(t, root, filestore.Options{})
+	direct := backendtest.Direct{Store: store}
+	if _, err := direct.WriteVersion("/a.md", 0, []byte("# One\n"), nil); err != nil {
+		t.Fatal(err)
+	}
+	outside := protocolstore.New(root)
+	if _, err := outside.Write("/a.md", []byte("# Two\n"), nil); err != nil {
+		t.Fatal(err)
+	}
+	pointer, legacy := filepath.Join(root, "a.md"), filepath.Join(root, "z", "versions", "old.md.v1")
+	if err := errors.Join(os.Remove(pointer), os.Symlink("versions/a.md/v1", pointer),
+		os.MkdirAll(filepath.Dir(legacy), 0o750), os.WriteFile(legacy, []byte("# Old\n"), 0o600), outside.MarkChanged()); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if rows, err := direct.Lookup("one", catalog.Options{}); !errors.Is(err, protocolstore.ErrLegacyLayout) {
+			t.Fatalf("lookup = %+v, %v; want the failed rebuild", rows, err)
+		}
+	}
+	if err := os.Remove(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := direct.Lookup("two", catalog.Options{}); err != nil || len(rows) != 1 {
+		t.Errorf("lookup after the repair = %+v, %v; want the finished version", rows, err)
+	}
+}
+
 func TestPublishOverAnInterruptedCreate(t *testing.T) {
 	store := openDir(t, interruptedRoot(t, "# Lost\n"), filestore.Options{ChangeRing: 8})
 	direct := backendtest.Direct{Store: store}

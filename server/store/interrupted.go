@@ -26,15 +26,19 @@ func (s *Store) FinishInterrupted(reqPath string) (*storefmt.Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.finishInterrupted(&loc)
-}
-
-func (s *Store) finishInterrupted(loc *docLocation) (*storefmt.Document, error) {
 	release, err := s.lock()
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	doc, err := s.finishLocked(&loc)
+	if doc != nil && !doc.Archived {
+		s.UpdateIndex(reqPath, doc.Content, doc.Version)
+	}
+	return doc, err
+}
+
+func (s *Store) finishLocked(loc *docLocation) (*storefmt.Document, error) {
 	version, err := loc.interruptedVersion()
 	if err != nil || version == 0 || !s.spelledOnDisk(loc.versionReqPath(version)) {
 		return nil, err
@@ -45,11 +49,7 @@ func (s *Store) finishInterrupted(loc *docLocation) (*storefmt.Document, error) 
 		}
 		return nil, err
 	}
-	doc, err := loc.finish(version)
-	if doc != nil && !doc.Archived {
-		s.UpdateIndex("/"+loc.rel, doc.Content, doc.Version)
-	}
-	return doc, err
+	return loc.finish(version)
 }
 
 func (s *Store) finishWalked(reqPath, resolved string, highest int, report func(string, int, error)) (string, error) {
@@ -60,7 +60,13 @@ func (s *Store) finishWalked(reqPath, resolved string, highest int, report func(
 	if err != nil {
 		return "", err
 	}
-	doc, err := s.finishInterrupted(&loc)
+	release, err := s.lock()
+	if err != nil {
+		report(reqPath, highest, err)
+		return resolved, nil
+	}
+	defer release()
+	doc, err := s.finishLocked(&loc)
 	if doc != nil {
 		resolved = loc.versionFile(doc.Version)
 	}

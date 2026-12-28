@@ -171,7 +171,7 @@ func TestFailedEditorKeepsWhatItSaved(t *testing.T) {
 		if err := os.WriteFile(file, []byte("#!/bin/sh\n"+script), 0o700); err != nil { //nolint:gosec // the test runs it
 			t.Fatal(err)
 		}
-		return editInEditor([]string{file}, "/a.md", "original")
+		return editInEditor([]string{file}, "original")
 	}
 
 	if _, err := edit("exit 1\n"); err == nil || strings.Contains(err.Error(), "saved to") || leftFiles(t) != 0 {
@@ -192,7 +192,7 @@ func TestFailedEditorKeepsWhatItSaved(t *testing.T) {
 func TestFinishEditSavesWorkOnEveryFailure(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	typed := func(body string, version int) editedDoc {
-		file, err := saveWork("/doc.md", body)
+		file, err := saveWork(body)
 		if err != nil {
 			t.Fatal(err)
 		}

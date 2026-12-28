@@ -219,7 +219,7 @@ func finishEdit(ctx context.Context, doc *docwrite.Doc, edited editedDoc) writeO
 		if c.HasMarkers {
 			markers = "it holds conflict markers to resolve"
 		}
-		file, err := saveWork(doc.Path, c.Body)
+		file, err := saveWork(c.Body)
 		if err != nil {
 			return writeOutcome{code: 1, notice: fmt.Sprintf("Conflict: the document is at version %d, you edited version %d.\nfailed to write the merged candidate: %v\n%s\n",
 				c.TheirVersion, c.BaseVersion, err, savedNotice(edited.file))}
@@ -244,14 +244,11 @@ func savedNotice(file string) string {
 	return "Your work was saved to " + file
 }
 
-// saveWork uses CreateTemp, so a predictable name cannot be a planted symlink.
-func saveWork(docPath, body string) (string, error) {
-	safeName := strings.ReplaceAll(strings.TrimLeft(docPath, "/"), "/", "-")
-	f, err := os.CreateTemp("", "demarkus-edit-"+safeName+"-*.md")
+func saveWork(body string) (string, error) {
+	f, err := os.CreateTemp("", "demarkus-edit-*.md")
 	if err != nil {
 		return "", err
 	}
-	// A failed close can lose buffered bytes, so it counts as a failed save.
 	_, writeErr := f.WriteString(body)
 	if saveErr := errors.Join(writeErr, f.Close()); saveErr != nil {
 		return "", errors.Join(saveErr, os.Remove(f.Name()))

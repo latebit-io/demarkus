@@ -288,3 +288,25 @@ func TestFinishInterruptedKeepsAnArchivedDocumentOutOfTheIndex(t *testing.T) {
 		t.Error("archived document is indexed")
 	}
 }
+
+func TestFailedWalkLeavesTheIndexAlone(t *testing.T) {
+	root := t.TempDir()
+	s := New(root)
+	writeDoc(t, s, "/a.md", "# One\n", "# Two\n")
+	pointAt(t, s, "/a.md", 1)
+	if err := s.BuildIndex(); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(root, "z", "versions", "old.md.v1")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(legacy), 0o750), os.WriteFile(legacy, []byte("# Old\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	before, finished := s.Fingerprint(), 0
+	err := s.BuildIndexObserved(nil, func(string, int, error) { finished++ })
+	if !errors.Is(err, ErrLegacyLayout) || finished != 1 {
+		t.Fatalf("walk = %v, %d finished; want a failure after one recovery", err, finished)
+	}
+	if s.Fingerprint() != before {
+		t.Error("a failed walk changed the live index")
+	}
+}

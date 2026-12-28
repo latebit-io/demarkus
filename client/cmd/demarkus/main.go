@@ -336,7 +336,7 @@ func editMain(ctx context.Context, args []string) {
 		fmt.Fprintf(os.Stderr, "Document not found, creating new document.\n")
 	}
 
-	edited.editorWork, err = editInEditor(editorFields, path, original)
+	edited.editorWork, err = editInEditor(editorFields, original)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -363,8 +363,8 @@ type editorWork struct {
 	body string
 }
 
-func editInEditor(editorFields []string, docPath, original string) (editorWork, error) {
-	file, err := saveWork(docPath, original)
+func editInEditor(editorFields []string, original string) (editorWork, error) {
+	file, err := saveWork(original)
 	if err != nil {
 		return editorWork{}, fmt.Errorf("write temp file: %w", err)
 	}
