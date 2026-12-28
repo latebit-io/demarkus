@@ -118,38 +118,46 @@ func (store *Store) drop(ctx context.Context, plan dropPlan, checkpoint sequence
 	return deleteAt(ctx, store.objects, checkpoint.Attributes)
 }
 
-// dropSlots deletes, oldest first a page at a time, the slots the oldest kept
-// checkpoint covers, short of the newest slotsKept changes, that were
-// slotRetention old when the drop began; a resume from before them resyncs.
 func (store *Store) dropSlots(ctx context.Context, plan dropPlan) error {
-	fence := dropFence{started: plan.started, grace: slotRetention}
-	through := min(plan.oldestKept, store.servedSequence()-store.slotsKept)
+	retention := dropFence{started: plan.started, grace: slotRetention}
+	backlog := dropFence{started: plan.started, grace: backlogMaxAge}
+	beforeBacklog := store.servedSequence() - store.backlogChanges
 	var previous *sequenced // a slot ends where the next one starts
 	for page, err := range sequencedPages(ctx, store.objects, logPrefix, 0) {
 		if err != nil {
 			return err
 		}
-		var expired []blob.Attributes
+		var expired, expiredBacklog []blob.Attributes
+		done := false
 		for index := range page {
 			slot := &page[index]
 			if previous != nil {
-				if slot.sequence-1 > through || !fence.expired(previous.Modified) {
-					return store.deleteListed(ctx, expired)
+				last := slot.sequence - 1
+				inBacklog := last > beforeBacklog
+				if last > plan.oldestKept || !retention.expired(previous.Modified) || inBacklog && !backlog.expired(previous.Modified) {
+					done = true
+					break
 				}
-				expired = append(expired, previous.Attributes)
+				if inBacklog {
+					expiredBacklog = append(expiredBacklog, previous.Attributes)
+				} else {
+					expired = append(expired, previous.Attributes)
+				}
 			}
 			previous = slot
 		}
-		if err := store.deleteListed(ctx, expired); err != nil {
+		if err := store.deleteListed(ctx, store.shardWorkers, expired); err != nil {
+			return err
+		}
+		if err := store.deleteListed(ctx, 1, expiredBacklog); err != nil || done {
 			return err
 		}
 	}
 	return nil
 }
 
-// deleteListed deletes listed objects in parallel, each at its listed generation.
-func (store *Store) deleteListed(ctx context.Context, listed []blob.Attributes) error {
-	return runParallel(ctx, store.shardWorkers, listed, func(ctx context.Context, attributes blob.Attributes) error {
+func (store *Store) deleteListed(ctx context.Context, workers int, listed []blob.Attributes) error {
+	return runParallel(ctx, workers, listed, func(ctx context.Context, attributes blob.Attributes) error {
 		return deleteAt(ctx, store.objects, attributes)
 	})
 }

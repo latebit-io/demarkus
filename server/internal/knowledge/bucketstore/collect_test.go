@@ -567,3 +567,28 @@ func TestCollectionWaitsOutAFailedDrop(t *testing.T) {
 		t.Errorf("%d of 2 pruned blobs went on the next clean step", n)
 	}
 }
+
+type failSlotDeletes struct{ blob.Store }
+
+func (s failSlotDeletes) Delete(ctx context.Context, key string, generation blob.Generation) error {
+	if strings.HasPrefix(key, logPrefix) {
+		return blob.ErrUnavailable
+	}
+	return s.Store.Delete(ctx, key, generation)
+}
+
+func TestCollectionOutlivesAFailedSlotDrop(t *testing.T) {
+	clock := newClockedStore(t)
+	clock.writtenAgo(backlogMaxAge + time.Hour)
+	writer := manualSite(failSlotDeletes{clock}).open(t, 0)
+	blobs := writePruning(t, writer, "/doc.md", 3, 1)
+	mustSucceed(t, writer.checkpoint(context.Background()))
+	checkpointNext(t, writer)
+	checkpointNext(t, writer)
+	if !exists(t, clock, slotKey(2)) {
+		t.Fatal("slot 2 went, want its delete to fail")
+	}
+	if n := gone(t, clock, blobs[:2]); n != 2 {
+		t.Errorf("%d of 2 pruned blobs went while slot deletes failed", n)
+	}
+}
