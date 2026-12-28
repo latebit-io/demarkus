@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 )
 
@@ -122,41 +123,65 @@ func TestFinishInterrupted(t *testing.T) {
 }
 
 func TestFinishInterruptedSetsAnAbandonedDamagedVersionAside(t *testing.T) {
-	for _, versions := range [][]string{{"# One\n"}, {"# One\n", "# Two\n"}} {
-		s := New(t.TempDir())
-		writeDoc(t, s, "/a.md", versions...)
-		damaged := len(versions)
-		pointAt(t, s, "/a.md", damaged-1)
-		rewriteVersion(t, s, "/a.md", damaged, func([]byte) []byte { return nil })
-		file, err := s.VersionFilePath("/a.md", damaged)
-		if err != nil {
-			t.Fatal(err)
-		}
+	damage := map[string]func(t *testing.T, s *Store, version int){
+		"empty": func(t *testing.T, s *Store, version int) {
+			rewriteVersion(t, s, "/a.md", version, func([]byte) []byte { return nil })
+		},
+		"oversized": func(t *testing.T, s *Store, version int) {
+			rewriteVersion(t, s, "/a.md", version, func(data []byte) []byte {
+				return append(data, make([]byte, protocol.MaxBodyLength+storefmt.MaxStoreFrontmatter)...)
+			})
+		},
+	}
+	for name, damageVersion := range damage {
+		for _, versions := range [][]string{{"# One\n"}, {"# One\n", "# Two\n"}} {
+			s := New(t.TempDir())
+			writeDoc(t, s, "/a.md", versions...)
+			damaged := len(versions)
+			pointAt(t, s, "/a.md", damaged-1)
+			damageVersion(t, s, damaged)
+			file, err := s.VersionFilePath("/a.md", damaged)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-		if _, err := s.FinishInterrupted("/a.md"); !errors.Is(err, storefmt.ErrIntegrity) {
-			t.Fatalf("fresh: %v, want ErrIntegrity", err)
-		}
-		if _, err := os.Stat(file); err != nil {
-			t.Fatalf("a version still being written was moved: %v", err)
-		}
+			if _, err := s.FinishInterrupted("/a.md"); !errors.Is(err, storefmt.ErrIntegrity) || errors.Is(err, ErrSetAside) {
+				t.Fatalf("%s, fresh: %v, want ErrIntegrity alone", name, err)
+			}
+			if _, err := os.Stat(file); err != nil {
+				t.Fatalf("%s: a version still being written was moved: %v", name, err)
+			}
 
-		old := time.Now().Add(-2 * abandonedAfter)
-		if err := os.Chtimes(file, old, old); err != nil {
-			t.Fatal(err)
+			old := time.Now().Add(-2 * abandonedAfter)
+			if err := os.Chtimes(file, old, old); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.FinishInterrupted("/a.md"); !errors.Is(err, ErrSetAside) {
+				t.Fatalf("%s, abandoned: %v, want ErrSetAside", name, err)
+			}
+			if kept, err := filepath.Glob(filepath.Join(filepath.Dir(file), ".damaged-v*")); err != nil || len(kept) != 1 {
+				t.Errorf("%s: kept %v, %v; want the damaged file", name, kept, err)
+			}
+			doc, err := s.WriteVersion("/a.md", damaged-1, []byte("# Again\n"), nil)
+			if err != nil || doc.Version != damaged {
+				t.Fatalf("%s: write = %+v, %v; want version %d", name, doc, err, damaged)
+			}
+			if err := s.VerifyChain("/a.md"); err != nil {
+				t.Errorf("%s: chain: %v", name, err)
+			}
 		}
-		if _, err := s.FinishInterrupted("/a.md"); !errors.Is(err, storefmt.ErrIntegrity) {
-			t.Fatalf("abandoned: %v, want ErrIntegrity", err)
-		}
-		if kept, err := filepath.Glob(filepath.Join(filepath.Dir(file), ".damaged-v*")); err != nil || len(kept) != 1 {
-			t.Errorf("kept %v, %v; want the damaged file", kept, err)
-		}
-		doc, err := s.WriteVersion("/a.md", damaged-1, []byte("# Again\n"), nil)
-		if err != nil || doc.Version != damaged {
-			t.Fatalf("write = %+v, %v; want version %d", doc, err, damaged)
-		}
-		if err := s.VerifyChain("/a.md"); err != nil {
-			t.Errorf("chain: %v", err)
-		}
+	}
+}
+
+func TestFinishInterruptedIgnoresAnotherSpelling(t *testing.T) {
+	s := New(t.TempDir())
+	writeDoc(t, s, "/a.md", "# One\n")
+	pointAt(t, s, "/a.md", 0)
+	if doc, err := s.FinishInterrupted("/A.md"); doc != nil || err != nil {
+		t.Errorf("other spelling = %+v, %v; want nothing done", doc, err)
+	}
+	if doc, err := s.FinishInterrupted("/a.md"); err != nil || doc == nil || doc.Version != 1 {
+		t.Errorf("own spelling = %+v, %v; want version 1", doc, err)
 	}
 }
 

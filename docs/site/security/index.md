@@ -89,12 +89,12 @@ Environment=DEMARKUS_READ_ONLY=true
 ReadWritePaths=
 ```
 
-Then run `sudo systemctl restart demarkus`. The server refuses every write request, and with `ReadWritePaths` empty, `ProtectSystem=strict` stops the process from writing to the content directory. Re-running the installer keeps the override file.
+Then run `sudo systemctl restart demarkus`. The server refuses every write request, and with `ReadWritePaths` empty, `ProtectSystem=strict` stops the process from writing to the content directory. It can still read any file its user can. Re-running the installer keeps the override file.
 
-Publish content locally with `demarkus-publish`, as the service's user so the server can still update the files if you make it writable again:
+Publish content locally with `demarkus-publish`, as the service's user so the server can still update the files if you make it writable again. `-root` must match the service's `DEMARKUS_ROOT`, which the installer sets to `/var/lib/demarkus` unless you pass `--root`:
 
 ```bash
-sudo -u demarkus demarkus-publish -root /srv/site -path /index.md -body "# Hello"
+sudo -u demarkus demarkus-publish -root /var/lib/demarkus -path /index.md -body "# Hello"
 ```
 
 Full versioning is preserved because `demarkus-publish` writes directly to the versioned store on disk. The server just serves what's there.

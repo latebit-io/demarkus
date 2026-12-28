@@ -32,10 +32,14 @@ func (s *Store) Write(reqPath string, content []byte, meta map[string]string) (*
 	if err := storefmt.ValidateWrite(content, meta); err != nil {
 		return nil, err
 	}
+	release, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	return s.write(reqPath, content, meta, nil)
 }
 
-// write is the validated core shared by Write and WriteVersion.
 func (s *Store) write(reqPath string, content []byte, meta map[string]string, check storefmt.WriteCheck) (*storefmt.Document, error) {
 	loc, err := s.locate(reqPath)
 	if err != nil {
@@ -248,6 +252,11 @@ func (s *Store) WriteChecked(spec *storefmt.WriteSpec) (*storefmt.Document, erro
 	if storefmt.ContainsDotDot(reqPath) {
 		return nil, os.ErrNotExist
 	}
+	release, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	if expectedVersion < 0 {
 		return s.write(reqPath, content, meta, spec.Check)
 	}

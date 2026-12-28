@@ -321,3 +321,33 @@ func TestCreateVersionFile(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateVersionFileWithoutLinksIsEmptyUntilWhole(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "v1")
+	linkFile = func(string, string) error { return errors.ErrUnsupported }
+	fail := errors.New("disk gone")
+	renameFile = func(from, to string) error {
+		if data, err := os.ReadFile(to); err != nil || len(data) != 0 {
+			t.Errorf("reserved version = %q, %v; want it empty", data, err)
+		}
+		if fail != nil {
+			return fail
+		}
+		return os.Rename(from, to)
+	}
+	t.Cleanup(func() { linkFile, renameFile = os.Link, os.Rename })
+
+	if _, err := createVersionFile(file, []byte("one"), 1); !errors.Is(err, fail) {
+		t.Fatalf("create = %v, want the rename error", err)
+	}
+	if entries, err := os.ReadDir(filepath.Dir(file)); err != nil || len(entries) != 0 {
+		t.Fatalf("left %v, %v; want nothing", entries, err)
+	}
+	fail = nil
+	if _, err := createVersionFile(file, []byte("one"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "one" {
+		t.Errorf("version = %q, %v", data, err)
+	}
+}

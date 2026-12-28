@@ -4,6 +4,7 @@ package filestore
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -185,7 +186,9 @@ func (s *Store) commit(ctx context.Context, req *backend.WriteRequest, op string
 		if err := s.writable(); err != nil {
 			return nil, err
 		}
-		s.finishInterrupted(req.Path)
+		if err := s.finishInterrupted(req.Path); err != nil {
+			return nil, err
+		}
 		// A new path past the cap is refused, whatever the expected version
 		// (an absent one writes unconditionally); an indexed path always lands.
 		if held := s.documents.IndexSize() + s.unindexed; s.maxDocuments > 0 && !s.documents.Indexed(req.Path) && held >= s.maxDocuments {
@@ -206,18 +209,20 @@ func (s *Store) landed(path string, document *storefmt.Document, op string) {
 	}
 }
 
-func (s *Store) finishInterrupted(path string) {
+func (s *Store) finishInterrupted(path string) error {
 	document, err := s.documents.FinishInterrupted(path)
-	if document == nil {
-		if err != nil {
-			s.logger.Warn("interrupted write not finished", "path", path, "error", err)
+	switch {
+	case document != nil:
+		logInterrupted(s.logger, path, document.Version, err)
+		if !document.Archived {
+			s.landed(path, document, protocol.OpPublish)
 		}
-		return
+		return nil
+	case errors.Is(err, protocolstore.ErrSetAside):
+		s.logger.Warn("interrupted write dropped", "path", path, "error", err)
+		return nil
 	}
-	logInterrupted(s.logger, path, document.Version, err)
-	if !document.Archived {
-		s.landed(path, document, protocol.OpPublish)
-	}
+	return err
 }
 
 // writable is the check every write runs first, under the lock.
@@ -241,7 +246,9 @@ func (s *Store) SetArchived(ctx context.Context, req backend.ArchiveRequest) (ba
 		if err := s.writable(); err != nil {
 			return backend.ArchiveResult{}, err
 		}
-		s.finishInterrupted(req.Path)
+		if err := s.finishInterrupted(req.Path); err != nil {
+			return backend.ArchiveResult{}, err
+		}
 		spec := &storefmt.ArchiveSpec{Path: req.Path, Archived: req.Archived}
 		if req.Precondition != nil {
 			// Under the write lock, reading the state the change commits against.

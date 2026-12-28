@@ -170,9 +170,11 @@ func removeCreated(created []string) error {
 	return errors.Join(errs...)
 }
 
-var linkFile = os.Link
+var (
+	linkFile   = os.Link
+	renameFile = os.Rename
+)
 
-// createVersionFile makes a whole, synced version appear; existing ones fail.
 func createVersionFile(vFile string, stored []byte, version int) (time.Time, error) {
 	pending, err := hiddenSibling(vFile, ".pending-")
 	if err != nil {
@@ -183,14 +185,14 @@ func createVersionFile(vFile string, stored []byte, version int) (time.Time, err
 		return time.Time{}, err
 	}
 	linkErr := linkFile(pending, vFile)
+	if linkErr != nil && !errors.Is(linkErr, os.ErrExist) {
+		linkErr = renameNew(pending, vFile)
+	}
 	if err := removeIfPresent(pending); err != nil {
 		if linkErr == nil {
 			err = errors.Join(err, removeIfPresent(vFile))
 		}
 		return time.Time{}, err
-	}
-	if linkErr != nil && !errors.Is(linkErr, os.ErrExist) {
-		modified, linkErr = writeSynced(vFile, stored)
 	}
 	if errors.Is(linkErr, os.ErrExist) {
 		return time.Time{}, fmt.Errorf("version %d: %w", version, storefmt.ErrVersionExists)
@@ -202,6 +204,17 @@ func createVersionFile(vFile string, stored []byte, version int) (time.Time, err
 		return time.Time{}, errors.Join(err, removeIfPresent(vFile))
 	}
 	return modified, nil
+}
+
+func renameNew(from, to string) error {
+	reserved, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("reserve version file: %w", err)
+	}
+	if err := errors.Join(reserved.Close(), renameFile(from, to)); err != nil {
+		return errors.Join(fmt.Errorf("fill version file: %w", err), removeIfPresent(to))
+	}
+	return nil
 }
 
 func writeSynced(file string, data []byte) (time.Time, error) {
@@ -237,7 +250,6 @@ func hiddenSibling(file, prefix string) (string, error) {
 // document, and fixed length whatever the document's name.
 const swapPrefix = ".swap-"
 
-// swapCurrent repoints atomically; ErrCommittedNotSynced: moved, not yet durable.
 func swapCurrent(currentFile, relTarget string) error {
 	tmpLink, err := hiddenSibling(currentFile, swapPrefix)
 	if err != nil {

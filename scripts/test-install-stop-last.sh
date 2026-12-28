@@ -36,6 +36,9 @@ setup_tls() { record certificate; }
 setup_cert_renewal() { record renewal; }
 installed_server_pids() { echo 1; }
 stop_service() { record stop; }
+for fn in launchctl systemctl stop_installed_server; do
+  eval "$fn() { record stop; }"
+done
 setup_launchd() { record start; exit 0; }
 
 for fn in do_install do_install_client; do

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 	"github.com/latebit-io/demarkus/server/internal/backend/backendtest"
@@ -85,5 +86,29 @@ func TestArchiveOverAnInterruptedCreate(t *testing.T) {
 	}
 	if doc, err := store.ReadCurrent(t.Context(), "/a.md"); err != nil || string(doc.Content) != "# Lost\n" {
 		t.Errorf("restored = %+v, %v; want the finished document", doc, err)
+	}
+}
+
+func TestPublishWaitsForADamagedVersionToBeAbandoned(t *testing.T) {
+	root := interruptedRoot(t, "# One\n", "# Two\n")
+	damaged := filepath.Join(root, "versions", "a.md", "v2")
+	if err := os.Truncate(damaged, 0); err != nil {
+		t.Fatal(err)
+	}
+	direct := backendtest.Direct{Store: openDir(t, root, filestore.Options{})}
+	for _, expected := range []int{-1, 1} {
+		if doc, err := direct.WriteVersion("/a.md", expected, []byte("# Next\n"), nil); doc != nil || !errors.Is(err, storefmt.ErrIntegrity) {
+			t.Fatalf("publish on %d over a fresh damaged version = %+v, %v; want ErrIntegrity", expected, doc, err)
+		}
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(damaged, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if doc, err := direct.WriteVersion("/a.md", 1, []byte("# Next\n"), nil); err != nil || doc.Version != 2 {
+		t.Fatalf("publish once abandoned = %+v, %v; want version 2", doc, err)
+	}
+	if err := protocolstore.New(root).VerifyChain("/a.md"); err != nil {
+		t.Errorf("chain: %v", err)
 	}
 }

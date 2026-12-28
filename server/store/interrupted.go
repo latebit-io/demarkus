@@ -8,10 +8,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 )
 
 const abandonedAfter = time.Minute
+
+// ErrSetAside means a damaged version was moved away.
+var ErrSetAside = errors.New("damaged version set aside")
 
 // FinishInterrupted makes a crashed write current; nil without one.
 func (s *Store) FinishInterrupted(reqPath string) (*storefmt.Document, error) {
@@ -22,25 +26,30 @@ func (s *Store) FinishInterrupted(reqPath string) (*storefmt.Document, error) {
 	if err != nil {
 		return nil, err
 	}
+	doc, err := s.finishInterrupted(&loc)
+	if doc != nil && !doc.Archived {
+		s.UpdateIndex(reqPath, doc.Content, doc.Version)
+	}
+	return doc, err
+}
+
+func (s *Store) finishInterrupted(loc *docLocation) (*storefmt.Document, error) {
+	release, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	version, err := loc.interruptedVersion()
-	if err != nil || version == 0 {
+	if err != nil || version == 0 || !s.spelledOnDisk(loc.versionReqPath(version)) {
 		return nil, err
 	}
 	if _, err := s.contain(loc.docDir); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
 		return nil, err
 	}
-	unsynced := loc.finish(version)
-	if !storefmt.Committed(unsynced) {
-		return nil, unsynced
-	}
-	doc, err := s.ReadCurrent(reqPath)
-	if err != nil {
-		return nil, errors.Join(unsynced, err)
-	}
-	if !doc.Archived {
-		s.UpdateIndex(reqPath, doc.Content, doc.Version)
-	}
-	return doc, unsynced
+	return loc.finish(version)
 }
 
 func (s *Store) finishWalked(reqPath, resolved string, highest int, report func(string, int, error)) (string, error) {
@@ -51,16 +60,14 @@ func (s *Store) finishWalked(reqPath, resolved string, highest int, report func(
 	if err != nil {
 		return "", err
 	}
-	version, err := loc.interruptedVersion()
-	if err != nil || version == 0 {
-		return resolved, err
+	doc, err := s.finishInterrupted(&loc)
+	if doc != nil {
+		resolved = loc.versionFile(doc.Version)
 	}
-	err = loc.finish(version)
-	report(reqPath, version, err)
-	if !storefmt.Committed(err) {
-		return resolved, nil
+	if doc != nil || err != nil {
+		report(reqPath, highest, err)
 	}
-	return loc.versionFile(version), nil
+	return resolved, nil
 }
 
 func (loc *docLocation) interruptedVersion() (int, error) {
@@ -94,32 +101,59 @@ func (loc *docLocation) stored(version int) (bool, error) {
 	return err == nil, err
 }
 
-func (loc *docLocation) finish(version int) error {
-	if err := loc.verifyVersion(version); err != nil {
-		return fmt.Errorf("interrupted version %d of /%s: %w", version, loc.rel, err)
+func (loc *docLocation) finish(version int) (*storefmt.Document, error) {
+	doc, err := loc.verified(version)
+	if errors.Is(err, storefmt.ErrIntegrity) {
+		err = errors.Join(err, loc.setAside(version))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("interrupted version %d of /%s: %w", version, loc.rel, err)
 	}
 	if err := syncStored(loc.versionFile(version)); err != nil {
-		return err
+		return nil, err
 	}
-	return swapCurrent(loc.current, newVersionSymlinkTarget(loc.base, version))
+	unsynced := swapCurrent(loc.current, newVersionSymlinkTarget(loc.base, version))
+	if !storefmt.Committed(unsynced) {
+		return nil, unsynced
+	}
+	return doc, unsynced
 }
 
-func (loc *docLocation) verifyVersion(version int) error {
-	data, err := os.ReadFile(loc.versionFile(version))
+func (loc *docLocation) verified(version int) (*storefmt.Document, error) {
+	data, modified, err := readStored(loc.versionFile(version))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := verifyFormat(data, "/"+loc.rel, version); err != nil {
-		return errors.Join(err, loc.setAside(version))
+		return nil, err
 	}
-	previous, err := os.ReadFile(loc.versionFile(version - 1))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	previous, _, err := readStored(loc.versionFile(version - 1))
+	if err == nil {
+		err = verifyLink(previous, data, version)
 	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	archived, err := effectiveArchived(loc.docDir, data)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return verifyLink(previous, data, version)
+	return documentFromStored(data, modified, version, archived), nil
+}
+
+func readStored(file string) ([]byte, time.Time, error) {
+	info, err := os.Lstat(file)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, time.Time{}, fmt.Errorf("%w: %s is not a regular file", storefmt.ErrIntegrity, filepath.Base(file))
+	}
+	if info.Size() > int64(protocol.MaxBodyLength+storefmt.MaxStoreFrontmatter) {
+		return nil, time.Time{}, fmt.Errorf("%w: %s: %w", storefmt.ErrIntegrity, filepath.Base(file), storefmt.ErrSizeLimit)
+	}
+	data, err := os.ReadFile(file)
+	return data, info.ModTime(), err
 }
 
 func (loc *docLocation) setAside(version int) error {
@@ -129,7 +163,10 @@ func (loc *docLocation) setAside(version int) error {
 		return err
 	}
 	aside := fmt.Sprintf(".damaged-v%d-%d", version, info.ModTime().UnixNano())
-	return os.Rename(file, filepath.Join(filepath.Dir(file), aside))
+	if err := os.Rename(file, filepath.Join(loc.docDir, aside)); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w as %s", ErrSetAside, aside)
 }
 
 func verifyFormat(data []byte, docPath string, version int) error {

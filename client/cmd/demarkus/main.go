@@ -363,7 +363,6 @@ type editorWork struct {
 	body string
 }
 
-// editInEditor keeps the file when a failing editor changed it.
 func editInEditor(editorFields []string, docPath, original string) (editorWork, error) {
 	file, err := saveWork(docPath, original)
 	if err != nil {
