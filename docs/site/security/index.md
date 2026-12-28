@@ -89,7 +89,7 @@ Environment=DEMARKUS_READ_ONLY=true
 ReadWritePaths=
 ```
 
-Then run `sudo systemctl restart demarkus`. The server refuses every write request, and with `ReadWritePaths` empty, `ProtectSystem=strict` stops the process from writing to the content directory. It can still read any file its user can. Re-running the installer keeps the override file. On a new host, write the same lines to `/etc/systemd/system/demarkus.service.d/override.conf` before running the installer, so the server never starts writable.
+Then run `sudo systemctl restart demarkus`. The server refuses every write request, and with `ReadWritePaths` empty, `ProtectSystem=strict` stops the process from writing to the content directory. A content directory under `/dev`, such as `/dev/shm`, is not covered: `ProtectSystem=strict` leaves `/dev` writable. It can still read any file its user can. Re-running the installer keeps the override file. On a new host, write the same lines to `/etc/systemd/system/demarkus.service.d/override.conf` before running the installer, so the server never starts writable.
 
 Publish content locally with `demarkus-publish`, as the service's user so the server can still update the files if you make it writable again. `-root` must match the service's `DEMARKUS_ROOT`, which the installer sets to `/var/lib/demarkus` unless you pass `--root`:
 

@@ -159,6 +159,23 @@ func (s *Store) MarkChanged() error {
 	return advanceMarker(path, previous.ModTime())
 }
 
+// MarkedSince reports a mark newer than reqPath's current pointer.
+func (s *Store) MarkedSince(reqPath string) (bool, error) {
+	loc, err := s.locate(reqPath)
+	if err != nil {
+		return false, err
+	}
+	pointer, err := os.Lstat(loc.current)
+	if err != nil {
+		return false, err
+	}
+	generation, err := s.Generation()
+	if err != nil || generation.marker == nil {
+		return false, err
+	}
+	return generation.marker.ModTime().After(pointer.ModTime()), nil
+}
+
 // advanceMarker keeps the marker's time strictly increasing, by a second so
 // a coarse filesystem clock still shows it: a reused inode with an equal time
 // would read as no change.
