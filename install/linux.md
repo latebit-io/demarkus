@@ -68,17 +68,9 @@ You can run this without `sudo`. If the installer can’t write to
 ## Run a read-only server
 {: #read-only-server-maximum-security }
 
-If visitors only need to read your documents, use the read-only installer.
-For a public site, get the certificate first. This installer copies an
-existing Let’s Encrypt certificate for the domain you specify.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install-readonly.sh | \
-  sudo bash -s -- --domain yourdomain.com
-```
-
-It runs the server in a read-only directory tree using `chroot`. Publish
-changes on the host with [`demarkus-publish`](/security/#publishing-content-locally).
+If visitors only need to read your documents, install the server first, then
+[block writes to the server](/security/#chroot-install). Publish changes on the
+host with [`demarkus-publish`](/security/#publishing-content-locally).
 
 ## What the installer does
 

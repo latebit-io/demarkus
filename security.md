@@ -137,38 +137,41 @@ You can also set the environment variable `DEMARKUS_READ_ONLY`.
 DEMARKUS_READ_ONLY=1 demarkus-server -root /srv/site
 ```
 
-### Isolate the server with chroot
+### Block writes to disk
 {: #chroot-install }
 
-The Linux read-only installer limits the files the service can see.
-If you use Let’s Encrypt, obtain the certificate before running this
-command and replace `example.com` with your domain.
+The Linux service can still write to the content directory. To block that
+too, open an override file for the service.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install-readonly.sh | sudo bash -s -- --domain example.com
+sudo systemctl edit demarkus
 ```
 
-The installer sets up this directory tree.
+Add these lines. The empty `ReadWritePaths` removes the exception for the
+content directory.
 
-```text
-/srv/demarkus/
-  bin/demarkus-server
-  content/
-  tls/cert.pem
-  tls/key.pem
+```ini
+[Service]
+Environment=DEMARKUS_READ_ONLY=true
+ReadWritePaths=
 ```
 
-The systemd unit sets `RootDirectory` to this tree and `ReadOnlyPaths=/`
-to make it read-only for the service.
+Restart the service to apply the change. Running the installer again keeps
+the override file.
+
+```bash
+sudo systemctl restart demarkus
+```
 
 ### Publish from the host
 {: #publishing-content-locally }
 
-Use `demarkus-publish` on the host with permission to write to the content
-directory. The tool saves versions using the same storage code as the server.
+Run `demarkus-publish` on the host as the service’s user, so the server can
+still read and update the files later. The tool saves versions using the same
+storage code as the server.
 
 ```bash
-demarkus-publish -root /srv/demarkus/content -path /index.md -body "# Hello"
+sudo -u demarkus demarkus-publish -root /srv/site -path /index.md -body "# Hello"
 ```
 
 ## Checks on knowledge documents
