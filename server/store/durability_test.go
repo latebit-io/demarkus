@@ -16,7 +16,14 @@ func TestWriteSyncsFileAndDirectories(t *testing.T) {
 	s := New(root)
 
 	var files, dirs []string
-	syncFile = func(f *os.File) error { files = append(files, f.Name()); return f.Sync() }
+	vFile := newVersionFilePath(filepath.Join(root, "notes", "versions"), "a.md", 1)
+	syncFile = func(f *os.File) error {
+		if _, err := os.Lstat(vFile); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("version visible before it was synced: %v", err)
+		}
+		files = append(files, filepath.Dir(f.Name()))
+		return f.Sync()
+	}
 	syncDir = func(dir string) error { dirs = append(dirs, dir); return syncDirectory(dir) }
 	t.Cleanup(func() { syncFile = (*os.File).Sync; syncDir = syncDirectory })
 
@@ -24,8 +31,7 @@ func TestWriteSyncsFileAndDirectories(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	vFile := newVersionFilePath(filepath.Join(root, "notes", "versions"), "a.md", 1)
-	if !slices.Contains(files, vFile) {
+	if !slices.Contains(files, filepath.Dir(vFile)) {
 		t.Errorf("version file not synced; synced %v", files)
 	}
 	// The version entry and the current pointer live in different directories.
@@ -291,5 +297,27 @@ func TestWriteFailedStatLeavesNothingVisible(t *testing.T) {
 	statFile = (*os.File).Stat
 	if doc, err := s.Write("/a.md", []byte("# A\n"), nil); err != nil || doc.Version != 1 {
 		t.Errorf("write after the stat failure = %+v, %v; want version 1", doc, err)
+	}
+}
+
+func TestCreateVersionFile(t *testing.T) {
+	for _, linked := range []bool{true, false} {
+		if !linked {
+			linkFile = func(string, string) error { return errors.ErrUnsupported }
+			t.Cleanup(func() { linkFile = os.Link })
+		}
+		file := filepath.Join(t.TempDir(), "v1")
+		if _, err := createVersionFile(file, []byte("one"), 1); err != nil {
+			t.Fatalf("linked %v: %v", linked, err)
+		}
+		if _, err := createVersionFile(file, []byte("two"), 1); !errors.Is(err, storefmt.ErrVersionExists) {
+			t.Errorf("linked %v: second create = %v, want ErrVersionExists", linked, err)
+		}
+		if data, err := os.ReadFile(file); err != nil || string(data) != "one" {
+			t.Errorf("linked %v: version = %q, %v", linked, data, err)
+		}
+		if entries, err := os.ReadDir(filepath.Dir(file)); err != nil || len(entries) != 1 {
+			t.Errorf("linked %v: left %v, %v; want only the version", linked, entries, err)
+		}
 	}
 }

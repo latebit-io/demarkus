@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -140,39 +141,89 @@ func TestAPublishOnlyTokenReplacesAVersion(t *testing.T) {
 	}
 }
 
+func savedWork(t *testing.T, notice string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(notice, "saved to ")
+	if !ok {
+		t.Fatalf("notice %q names no file", notice)
+	}
+	data, err := os.ReadFile(strings.Fields(rest)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func leftFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+func TestFailedEditorKeepsWhatItSaved(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("TMPDIR", t.TempDir())
+	edit := func(script string) (editorWork, error) {
+		file := filepath.Join(bin, "editor.sh")
+		if err := os.WriteFile(file, []byte("#!/bin/sh\n"+script), 0o700); err != nil { //nolint:gosec // the test runs it
+			t.Fatal(err)
+		}
+		return editInEditor([]string{file}, "/a.md", "original")
+	}
+
+	if _, err := edit("exit 1\n"); err == nil || strings.Contains(err.Error(), "saved to") || leftFiles(t) != 0 {
+		t.Errorf("unchanged: %v, %d files left; want none", err, leftFiles(t))
+	}
+	_, err := edit("printf 'my edits' > \"$1\"\nexit 1\n")
+	if err == nil || !strings.Contains(err.Error(), "exit status 1") || savedWork(t, err.Error()) != "my edits" {
+		t.Errorf("changed: %v, want the reason and the edits", err)
+	}
+	work, err := edit("printf 'my edits' > \"$1\"\n")
+	if err != nil || work.body != "my edits" || savedWork(t, savedNotice(work.file)) != "my edits" {
+		t.Errorf("saved = %+v, %v; want the edits on disk until published", work, err)
+	}
+}
+
 // edit never loses what the user typed: a conflict saves the merged candidate,
 // any other failure saves the edits, and both say where.
 func TestFinishEditSavesWorkOnEveryFailure(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
-	saved := func(t *testing.T, notice string) string {
-		t.Helper()
-		_, rest, ok := strings.Cut(notice, "saved to ")
-		if !ok {
-			t.Fatalf("notice %q names no file", notice)
-		}
-		data, err := os.ReadFile(strings.Fields(rest)[0])
+	typed := func(body string, version int) editedDoc {
+		file, err := saveWork("/doc.md", body)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(data)
+		return editedDoc{file: file, body: body, fetchedVersion: version}
 	}
 
-	conflict := finishEdit(t.Context(), cliDoc(conflicted("a\nb\nC\n", "a\nb\nc\n")), editedDoc{body: "a\nB\nc\n", fetchedVersion: 5})
-	if conflict.code != 1 || saved(t, conflict.notice) != "a\nB\nC\n" || !strings.Contains(conflict.notice, "-expected-version 6") {
-		t.Errorf("conflict = %+v", conflict)
+	conflict := finishEdit(t.Context(), cliDoc(conflicted("a\nb\nC\n", "a\nb\nc\n")), typed("a\nB\nc\n", 5))
+	if conflict.code != 1 || savedWork(t, conflict.notice) != "a\nB\nC\n" || !strings.Contains(conflict.notice, "-expected-version 6") || leftFiles(t) != 1 {
+		t.Errorf("conflict = %+v, %d files left; want only the candidate", conflict, leftFiles(t))
 	}
 
 	refused := &fetchtest.Client{PublishFn: func(context.Context, fetch.WriteRequest) (fetch.Result, error) {
 		return fetch.Result{}, errors.New("dial refused")
 	}}
-	failed := finishEdit(t.Context(), cliDoc(refused), editedDoc{body: "my edits", fetchedVersion: 5})
-	if failed.code != 1 || saved(t, failed.notice) != "my edits" || !strings.Contains(failed.notice, "dial refused") {
+	failed := finishEdit(t.Context(), cliDoc(refused), typed("my edits", 5))
+	if failed.code != 1 || savedWork(t, failed.notice) != "my edits" || !strings.Contains(failed.notice, "dial refused") {
 		t.Errorf("failed publish = %+v", failed)
 	}
 
-	ok := finishEdit(t.Context(), cliDoc(&fetchtest.Client{}), editedDoc{body: "my edits", fetchedVersion: 0})
-	if ok.code != 0 || ok.status != protocol.StatusCreated {
-		t.Errorf("published = %+v", ok)
+	forbidden := &fetchtest.Client{PublishFn: func(context.Context, fetch.WriteRequest) (fetch.Result, error) {
+		return fetch.Result{Response: protocol.Response{Status: protocol.StatusNotPermitted, Body: "no publish on /doc.md"}}, nil
+	}}
+	denied := finishEdit(t.Context(), cliDoc(forbidden), typed("my edits", 5))
+	if denied.code != 1 || savedWork(t, denied.notice) != "my edits" || !strings.Contains(denied.notice, "not-permitted") || denied.stdout != "no publish on /doc.md" {
+		t.Errorf("refused publish = %+v", denied)
+	}
+
+	left := leftFiles(t)
+	ok := finishEdit(t.Context(), cliDoc(&fetchtest.Client{}), typed("my edits", 0))
+	if ok.code != 0 || ok.status != protocol.StatusCreated || leftFiles(t) != left {
+		t.Errorf("published = %+v, %d files left; want %d", ok, leftFiles(t), left)
 	}
 }
 
@@ -204,7 +255,7 @@ func TestEditCarriesTheDocumentsMetadata(t *testing.T) {
 		"version": "5", "modified": "2026-01-01T00:00:00Z", "etag": "e", "content-hash": "sha256-x",
 		"tags": "adr,decision", "importance": "0.8", "type": "Decision",
 	}}
-	edited, err := editedFrom(fetched, "new")
+	edited, err := editedFrom(fetched)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,12 +274,12 @@ func TestEditCarriesTheDocumentsMetadata(t *testing.T) {
 		t.Errorf("publish = %+v, want the version checked and the tags kept", got)
 	}
 
-	created, err := editedFrom(protocol.Response{Status: protocol.StatusNotFound}, "new")
+	created, err := editedFrom(protocol.Response{Status: protocol.StatusNotFound})
 	if err != nil || created.fetchedVersion != 0 {
 		t.Errorf("new document = %+v, %v, want create only", created, err)
 	}
 	// An edit is version checked; a document with no version cannot be edited safely.
-	if _, err := editedFrom(protocol.Response{Status: protocol.StatusOK, Body: "old"}, "new"); err == nil {
+	if _, err := editedFrom(protocol.Response{Status: protocol.StatusOK, Body: "old"}); err == nil {
 		t.Error("a document without a version was accepted")
 	}
 }
@@ -239,7 +290,7 @@ func TestEditDropsRetentionAndIdentity(t *testing.T) {
 	fetched := protocol.Response{Status: protocol.StatusOK, Body: "old", Metadata: map[string]string{
 		"version": "3", "tags": "graph", "retention": "2", protocol.MetaAgent: "claude-code", protocol.MetaUser: "someone",
 	}}
-	edited, err := editedFrom(fetched, "new")
+	edited, err := editedFrom(fetched)
 	if err != nil {
 		t.Fatal(err)
 	}

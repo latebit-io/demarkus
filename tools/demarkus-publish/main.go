@@ -94,6 +94,7 @@ func main() {
 	}
 
 	s := store.New(*root)
+	finishInterrupted(s, *path)
 	doc, err := s.Write(*path, content, nil)
 	if storefmt.Committed(err) {
 		// A server holding the root open indexes again on its next read.
@@ -122,4 +123,14 @@ func main() {
 	}
 
 	fmt.Fprintf(os.Stderr, "published %s v%d\n", *path, doc.Version)
+}
+
+func finishInterrupted(s *store.Store, path string) {
+	finished, err := s.FinishInterrupted(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: interrupted publish: %v\n", err)
+	}
+	if finished != nil {
+		fmt.Fprintf(os.Stderr, "finished an interrupted publish of %s as v%d\n", path, finished.Version)
+	}
 }

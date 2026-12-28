@@ -197,7 +197,7 @@ func statusLine(status string, meta map[string]string) string {
 
 // editedDoc is what came back from the editor.
 type editedDoc struct {
-	body           string
+	editorWork
 	fetchedVersion int // 0 when the document did not exist
 	meta           map[string]string
 }
@@ -211,7 +211,7 @@ func finishEdit(ctx context.Context, doc *docwrite.Doc, edited editedDoc) writeO
 		Write: docwrite.Write{Body: edited.body, ExpectedVersion: edited.fetchedVersion, Metadata: edited.meta},
 	})
 	if err != nil {
-		return savedOutcome(doc.Path, edited.body, fmt.Sprintf("publish failed: %v", unknownOutcomeAdvice(err)))
+		return writeOutcome{code: 1, notice: fmt.Sprintf("publish failed: %v\n%s\n", unknownOutcomeAdvice(err), savedNotice(edited.file))}
 	}
 	result := out.Result
 	if c := result.Candidate; c != nil {
@@ -219,23 +219,29 @@ func finishEdit(ctx context.Context, doc *docwrite.Doc, edited editedDoc) writeO
 		if c.HasMarkers {
 			markers = "it holds conflict markers to resolve"
 		}
-		return savedOutcome(doc.Path, c.Body, fmt.Sprintf(
+		file, err := saveWork(doc.Path, c.Body)
+		if err != nil {
+			return writeOutcome{code: 1, notice: fmt.Sprintf("Conflict: the document is at version %d, you edited version %d.\nfailed to write the merged candidate: %v\n%s\n",
+				c.TheirVersion, c.BaseVersion, err, savedNotice(edited.file))}
+		}
+		removeEditFile(edited.file)
+		return writeOutcome{code: 1, notice: fmt.Sprintf(
 			"Conflict: the document is at version %d, you edited version %d.\nA merged candidate was written; %s.\n"+
-				"Review it, then publish it with -expected-version %d.",
-			c.TheirVersion, c.BaseVersion, markers, c.PublishAtVersion))
+				"Review it, then publish it with -expected-version %d.\n%s\n",
+			c.TheirVersion, c.BaseVersion, markers, c.PublishAtVersion, savedNotice(file))}
 	}
 	outcome := responseOutcome(result.Response.Status, result.Response.Metadata, result.Response.Body)
+	if outcome.code == 0 {
+		removeEditFile(edited.file)
+	} else {
+		outcome.notice = fmt.Sprintf("publish refused: %s\n%s\n", statusLine(outcome.status, outcome.metadata), savedNotice(edited.file))
+	}
 	outcome.notes = publishNotes(&out)
 	return outcome
 }
 
-// savedOutcome writes body to a fresh temp file and reports why and where.
-func savedOutcome(docPath, body, why string) writeOutcome {
-	file, err := saveWork(docPath, body)
-	if err != nil {
-		return writeOutcome{notice: fmt.Sprintf("%s\nfailed to save your work: %v\n", why, err), code: 1}
-	}
-	return writeOutcome{notice: fmt.Sprintf("%s\nYour work was saved to %s\n", why, file), code: 1}
+func savedNotice(file string) string {
+	return "Your work was saved to " + file
 }
 
 // saveWork uses CreateTemp, so a predictable name cannot be a planted symlink.
@@ -248,7 +254,7 @@ func saveWork(docPath, body string) (string, error) {
 	// A failed close can lose buffered bytes, so it counts as a failed save.
 	_, writeErr := f.WriteString(body)
 	if saveErr := errors.Join(writeErr, f.Close()); saveErr != nil {
-		return "", saveErr
+		return "", errors.Join(saveErr, os.Remove(f.Name()))
 	}
 	return f.Name(), nil
 }
@@ -256,10 +262,10 @@ func saveWork(docPath, body string) (string, error) {
 // editedFrom pairs the edited body with what the fetch knew: the version to
 // check against and the metadata a republish carries (docwrite.Carried), so
 // an edit keeps the tags and never resends retention or another's identity.
-func editedFrom(fetched protocol.Response, newBody string) (editedDoc, error) { //nolint:gocritic // a response, read once
+func editedFrom(fetched protocol.Response) (editedDoc, error) { //nolint:gocritic // a response, read once
 	switch fetched.Status {
 	case protocol.StatusNotFound:
-		return editedDoc{body: newBody}, nil // version 0: create only
+		return editedDoc{}, nil // version 0: create only
 	case protocol.StatusOK:
 	default:
 		return editedDoc{}, fmt.Errorf("fetch failed: %s", fetched.Status)
@@ -268,7 +274,7 @@ func editedFrom(fetched protocol.Response, newBody string) (editedDoc, error) { 
 	if err != nil || version < 1 {
 		return editedDoc{}, fmt.Errorf("document has no usable version (%q), so an edit cannot be checked against it", fetched.Metadata["version"])
 	}
-	return editedDoc{body: newBody, fetchedVersion: version, meta: docwrite.Carried(fetched.Metadata)}, nil
+	return editedDoc{fetchedVersion: version, meta: docwrite.Carried(fetched.Metadata)}, nil
 }
 
 // directDoc binds the write contract to a document reached directly: one
@@ -295,15 +301,10 @@ func givenInt(name string, value *int) *int {
 // saveEdit publishes what came back from the editor and returns the exit
 // code. It runs under its own interrupt context: a Ctrl-C typed into the
 // editor must not cancel the save.
-func saveEdit(doc *docwrite.Doc, fetched protocol.Response, newBody string) int { //nolint:gocritic // a response, read once
-	work, err := editedFrom(fetched, newBody)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
+func saveEdit(doc *docwrite.Doc, edited editedDoc) int { //nolint:gocritic // one edit, passed once
 	ctx, stop := interruptContext()
 	defer stop()
-	outcome := finishEdit(ctx, doc, work)
+	outcome := finishEdit(ctx, doc, edited)
 	outcome.print(true)
 	return outcome.code
 }

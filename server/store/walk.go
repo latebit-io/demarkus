@@ -15,7 +15,7 @@ import (
 
 // walkCurrentFiles calls fn with the raw stored bytes of each current, live
 // document, under one set of skip and containment rules.
-func (s *Store) walkCurrentFiles(fn func(reqPath string, data []byte, modified time.Time) error) error {
+func (s *Store) walkCurrentFiles(interrupted func(reqPath string, version int, err error), fn func(reqPath string, data []byte, modified time.Time) error) error {
 	absRoot, err := s.resolvedRoot()
 	if err != nil {
 		return err
@@ -77,6 +77,15 @@ func (s *Store) walkCurrentFiles(fn func(reqPath string, data []byte, modified t
 		if highest == 0 {
 			return nil
 		}
+		rel, err := filepath.Rel(absRoot, path)
+		if err != nil {
+			return skip(path, err)
+		}
+		reqPath := "/" + filepath.ToSlash(rel)
+		resolved, err = s.finishWalked(reqPath, resolved, highest, interrupted)
+		if err != nil {
+			return skip(path, err)
+		}
 		info, err := os.Stat(resolved)
 		if err != nil {
 			return skip(path, err)
@@ -91,10 +100,6 @@ func (s *Store) walkCurrentFiles(fn func(reqPath string, data []byte, modified t
 		if err != nil {
 			return skip(path, err)
 		}
-		rel, err := filepath.Rel(absRoot, path)
-		if err != nil {
-			return skip(path, err)
-		}
 		archived, err := effectiveArchived(filepath.Dir(resolved), data)
 		if err != nil {
 			return skip(path, err)
@@ -102,7 +107,7 @@ func (s *Store) walkCurrentFiles(fn func(reqPath string, data []byte, modified t
 		if archived {
 			return nil
 		}
-		return fn("/"+filepath.ToSlash(rel), data, info.ModTime().UTC().Truncate(time.Second))
+		return fn(reqPath, data, info.ModTime().UTC().Truncate(time.Second))
 	})
 	if walkErr != nil {
 		return walkErr
@@ -158,15 +163,15 @@ func isLegacyVersionName(name string) bool {
 // BuildIndex walks the content root and indexes the current, live documents
 // by path, with the version and body hash each folds into the fingerprint.
 // Skips versions/ directories and archived documents.
-func (s *Store) BuildIndex() error { return s.BuildIndexObserved(nil) }
+func (s *Store) BuildIndex() error { return s.BuildIndexObserved(nil, nil) }
 
 // BuildIndexObserved is BuildIndex that also hands each indexed document to
 // observe, so a catalog is built from the one walk. The index is built aside
 // and swapped in whole: observe runs unlocked, a broken walk keeps the old.
-func (s *Store) BuildIndexObserved(observe func(storefmt.CurrentDoc)) error {
+func (s *Store) BuildIndexObserved(observe func(storefmt.CurrentDoc), interrupted func(reqPath string, version int, err error)) error {
 	pathIdx := make(map[string][digestLen]byte)
 	var digest [digestLen]byte
-	err := s.walkCurrentFiles(func(reqPath string, data []byte, modified time.Time) error {
+	err := s.walkCurrentFiles(interrupted, func(reqPath string, data []byte, modified time.Time) error {
 		body := storefmt.ExtractBody(data)
 		if previous, ok := pathIdx[reqPath]; ok {
 			xorInto(&digest, previous)

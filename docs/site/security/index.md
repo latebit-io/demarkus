@@ -81,16 +81,20 @@ Set `ReadWritePaths` to match your `DEMARKUS_ROOT`. The server only reads the to
 
 ## Read-Only Mode (Maximum Lockdown)
 
-For Gemini-level security, run the server in read-only mode inside a chroot:
+For Gemini-level security, run the server read-only and give it no writable path. Open an override file for the service with `sudo systemctl edit demarkus` and add:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/latebit-io/demarkus/main/install-readonly.sh | sudo bash -s -- --domain example.com
+```ini
+[Service]
+Environment=DEMARKUS_READ_ONLY=true
+ReadWritePaths=
 ```
 
-This installs the server with `-read-only` flag inside a chroot (`/srv/demarkus`). The process cannot write to the filesystem at all, not even the content directory. Publish content locally with `demarkus-publish`:
+Then run `sudo systemctl restart demarkus`. The server refuses every write request, and with `ReadWritePaths` empty, `ProtectSystem=strict` stops the process from writing to the content directory. Re-running the installer keeps the override file.
+
+Publish content locally with `demarkus-publish`, as the service's user so the server can still update the files if you make it writable again:
 
 ```bash
-demarkus-publish -root /srv/demarkus/content -path /index.md -body "# Hello"
+sudo -u demarkus demarkus-publish -root /srv/site -path /index.md -body "# Hello"
 ```
 
 Full versioning is preserved because `demarkus-publish` writes directly to the versioned store on disk. The server just serves what's there.

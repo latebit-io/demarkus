@@ -178,6 +178,6 @@ You should see a successful response with status `ok`.
 - [Kubernetes & Helm](kubernetes.md): the charts, the knowledge system (multi-world server plus broker in one process), HA defaults
 - [Observability](../../deployment/observability.md): structured-log field schemas for every service
 - [Run a Server](../server/index.md)
-- [Security Model](../security/index.md): read-only mode, chroot install, threat model
+- [Security Model](../security/index.md): read-only mode, threat model
 - [Configuration Reference](../reference/index.md)
 - [Install & Build](../install/index.md)

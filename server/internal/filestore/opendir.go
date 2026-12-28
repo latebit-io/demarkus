@@ -32,7 +32,7 @@ func OpenDir(dir string, opts Options) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	cat, skipped, err := buildCatalog(documents, logger)
+	cat, skipped, err := buildCatalog(documents, opts.ReadOnly, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -48,17 +48,33 @@ func OpenDir(dir string, opts Options) (*Store, error) {
 // buildCatalog fills the index and a new catalog from one walk. A broken walk
 // is fatal (an empty index would hide every document from LIST); a walk that
 // merely skipped entries is logged per entry and served.
-func buildCatalog(documents *protocolstore.Store, logger *slog.Logger) (cat *catalog.Catalog, skipped int, err error) {
+func buildCatalog(documents *protocolstore.Store, readOnly bool, logger *slog.Logger) (cat *catalog.Catalog, skipped int, err error) {
 	cat = catalog.New()
+	var interrupted func(string, int, error)
+	if !readOnly {
+		interrupted = func(path string, version int, err error) { logInterrupted(logger, path, version, err) }
+	}
 	err = documents.BuildIndexObserved(func(d storefmt.CurrentDoc) {
 		cat.Put(d.Path, d.Metadata, d.Body, d.Modified)
-	})
+	}, interrupted)
 	skipped, partial := logPartialWalk(logger, err)
 	if err != nil && !partial {
 		return nil, 0, fmt.Errorf("document index build failed: %w", err)
 	}
 	logger.Info("document index built", "entries", documents.IndexSize(), "skipped", skipped)
 	return cat, skipped, nil
+}
+
+func logInterrupted(logger *slog.Logger, path string, version int, err error) {
+	message := "interrupted write not finished"
+	if storefmt.Committed(err) {
+		message = "interrupted write finished"
+	}
+	attrs := []any{"path", path, "version", version}
+	if err != nil {
+		attrs = append(attrs, "error", err)
+	}
+	logger.Warn(message, attrs...)
 }
 
 // reindexIfChanged rebuilds the index and catalog when a writer outside this
@@ -79,7 +95,7 @@ func (s *Store) reindexIfChanged(ctx context.Context) error {
 	if generation.Equal(*s.generation.Load()) {
 		return nil
 	}
-	cat, skipped, err := buildCatalog(s.documents, s.logger)
+	cat, skipped, err := buildCatalog(s.documents, s.readOnly, s.logger)
 	if err != nil {
 		return fmt.Errorf("filestore: content changed outside the server: %w", err)
 	}

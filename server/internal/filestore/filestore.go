@@ -185,6 +185,7 @@ func (s *Store) commit(ctx context.Context, req *backend.WriteRequest, op string
 		if err := s.writable(); err != nil {
 			return nil, err
 		}
+		s.finishInterrupted(req.Path)
 		// A new path past the cap is refused, whatever the expected version
 		// (an absent one writes unconditionally); an indexed path always lands.
 		if held := s.documents.IndexSize() + s.unindexed; s.maxDocuments > 0 && !s.documents.Indexed(req.Path) && held >= s.maxDocuments {
@@ -192,13 +193,31 @@ func (s *Store) commit(ctx context.Context, req *backend.WriteRequest, op string
 		}
 		document, err := write(s.writeSpec(ctx, req))
 		if storefmt.Committed(err) {
-			s.catalog.Put(req.Path, document.Metadata, document.Content, document.Modified)
-			if s.changes != nil {
-				s.hint(changefeed.DocumentEvent(req.Path, document, op))
-			}
+			s.landed(req.Path, document, op)
 		}
 		return document, err
 	})
+}
+
+func (s *Store) landed(path string, document *storefmt.Document, op string) {
+	s.catalog.Put(path, document.Metadata, document.Content, document.Modified)
+	if s.changes != nil {
+		s.hint(changefeed.DocumentEvent(path, document, op))
+	}
+}
+
+func (s *Store) finishInterrupted(path string) {
+	document, err := s.documents.FinishInterrupted(path)
+	if document == nil {
+		if err != nil {
+			s.logger.Warn("interrupted write not finished", "path", path, "error", err)
+		}
+		return
+	}
+	logInterrupted(s.logger, path, document.Version, err)
+	if !document.Archived {
+		s.landed(path, document, protocol.OpPublish)
+	}
 }
 
 // writable is the check every write runs first, under the lock.
@@ -222,6 +241,7 @@ func (s *Store) SetArchived(ctx context.Context, req backend.ArchiveRequest) (ba
 		if err := s.writable(); err != nil {
 			return backend.ArchiveResult{}, err
 		}
+		s.finishInterrupted(req.Path)
 		spec := &storefmt.ArchiveSpec{Path: req.Path, Archived: req.Archived}
 		if req.Precondition != nil {
 			// Under the write lock, reading the state the change commits against.

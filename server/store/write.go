@@ -119,14 +119,9 @@ func (s *Store) write(reqPath string, content []byte, meta map[string]string, ch
 	if err != nil {
 		return nil, err
 	}
-	var unsynced error
-	if applied, err := swapCurrent(currentFile, newVersionSymlinkTarget(base, next)); err != nil {
-		if !applied {
-			// An unreferenced version would fail every later write with O_EXCL.
-			return nil, errors.Join(err, removeIfPresent(vFile))
-		}
-		// The pointer moved: the version is current and readers see it.
-		unsynced = fmt.Errorf("%w: %w", storefmt.ErrCommittedNotSynced, err)
+	unsynced := swapCurrent(currentFile, newVersionSymlinkTarget(base, next))
+	if !storefmt.Committed(unsynced) {
+		return nil, errors.Join(unsynced, removeIfPresent(vFile))
 	}
 
 	s.UpdateIndex(reqPath, content, next)

@@ -1,6 +1,6 @@
 # Tools
 
-This section covers the supporting tools that ship with Demarkus: the **broker** that fronts a knowledge system, **token generation** for capability-based authentication, and **direct-to-store publishing** for read-only server installs.
+This section covers the supporting tools that ship with Demarkus: the **broker** that fronts a knowledge system, **token generation** for capability-based authentication, and **direct-to-store publishing** for read-only servers.
 
 ## Broker (in `demarkus-knowledge`)
 
@@ -306,7 +306,7 @@ Stored tokens are saved to `~/.mark/tokens.toml` (permissions `0600`).
 
 `demarkus-publish` writes a document directly to a server's versioned content store on disk, bypassing the QUIC protocol. It is designed for two scenarios:
 
-1. **Read-only server installs**: when `demarkus-server` runs with `-read-only` (e.g. the chroot hardened deployment), the server cannot accept PUBLISH/APPEND/ARCHIVE. `demarkus-publish` runs as a separate process with filesystem write access and produces the same versioned store layout the server reads.
+1. **Read-only servers**: when `demarkus-server` runs with `-read-only`, the server cannot accept PUBLISH/APPEND/ARCHIVE. `demarkus-publish` runs as a separate process with filesystem write access and produces the same versioned store layout the server reads.
 2. **Local batch publishing**: scripting or migration scenarios where spinning up a server and sending QUIC requests is overkill.
 
 Full versioning is preserved because `demarkus-publish` shares the store logic with the server (`server/internal/store`). Each write creates a new immutable version.
@@ -341,7 +341,7 @@ cat notes.md | demarkus-publish -root /srv/demarkus/content -path /notes/2026-04
 - When the new content matches the current version: prints `unchanged (v<N>)` and exits 0 (no new version).
 - Archive and append operations are not supported by this tool; use the `demarkus` CLI against a writable server for those.
 
-See [Security Model → Read-Only Mode](../security/index.md#read-only-mode-maximum-lockdown) for the chroot deployment pattern that pairs with this tool.
+See [Security Model → Read-Only Mode](../security/index.md#read-only-mode-maximum-lockdown) for the deployment that pairs with this tool.
 
 ## Related
 
