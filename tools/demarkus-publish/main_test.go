@@ -25,36 +25,6 @@ func interruptedStore(t *testing.T) (root string, s *store.Store) {
 	return root, s
 }
 
-func TestUnchangedPublishNotifiesOnce(t *testing.T) {
-	root, s := interruptedStore(t)
-	marker := filepath.Join(root, ".generation")
-	if err := os.MkdirAll(filepath.Join(marker, "blocked"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if exit := publish(s, "/a.md", []byte("# Two\n")); exit != exitNotSynced {
-			t.Errorf("blocked notice: exit = %d, want %d", exit, exitNotSynced)
-		}
-	}
-	if err := os.RemoveAll(marker); err != nil {
-		t.Fatal(err)
-	}
-	var marks [3]store.Generation
-	for i := range marks {
-		if exit := publish(s, "/a.md", []byte("# Two\n")); exit != 0 {
-			t.Errorf("retry: exit = %d, want 0", exit)
-		}
-		mark, err := s.Generation()
-		if err != nil {
-			t.Fatal(err)
-		}
-		marks[i] = mark
-	}
-	if marks[0].Equal(store.Generation{}) || !marks[1].Equal(marks[0]) || !marks[2].Equal(marks[0]) {
-		t.Errorf("marks = %v; want one from the first retry", marks)
-	}
-}
-
 func TestPublishOverAnInterruptedPublish(t *testing.T) {
 	block := func(t *testing.T, root string) {
 		if err := os.MkdirAll(filepath.Join(root, ".generation", "blocked"), 0o750); err != nil {

@@ -119,24 +119,10 @@ func publish(s *store.Store, path string, content []byte) (exit int) {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
-	if unsettled == nil {
-		unsettled = notifyMissed(s, path)
-	}
 	if unsettled != nil {
 		return exitNotSynced
 	}
 	return 0
-}
-
-func notifyMissed(s *store.Store, path string) error {
-	marked, err := s.MarkedSince(path)
-	if err == nil && !marked {
-		err = notifyServer(s)
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
-	}
-	return err
 }
 
 func finishInterrupted(s *store.Store, path string) error {
