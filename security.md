@@ -163,6 +163,10 @@ the override file.
 sudo systemctl restart demarkus
 ```
 
+On a new host, write the same lines to
+`/etc/systemd/system/demarkus.service.d/override.conf` before running the
+installer, so the server never starts writable.
+
 ### Publish from the host
 {: #publishing-content-locally }
 
@@ -170,8 +174,11 @@ Run `demarkus-publish` on the host as the service’s user, so the server can
 still read and update the files later. The tool saves versions using the same
 storage code as the server.
 
+Set `-root` to the same directory as `DEMARKUS_ROOT`. The Linux installer
+uses `/var/lib/demarkus` unless you pass `--root`.
+
 ```bash
-sudo -u demarkus demarkus-publish -root /srv/site -path /index.md -body "# Hello"
+sudo -u demarkus demarkus-publish -root /var/lib/demarkus -path /index.md -body "# Hello"
 ```
 
 ## Checks on knowledge documents
