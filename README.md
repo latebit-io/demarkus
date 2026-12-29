@@ -18,7 +18,7 @@ You can switch agents and keep the same notebook.
 
 ## Memory helps agents do better work
 
-We gave a coding agent the same tasks with and without Demarkus memory.
+We put memory to the test in 48 coding agent runs, with 160 hidden checks and 46 blind code reviews.
 
 | | Without memory | With memory |
 |---|---|---|
@@ -26,7 +26,7 @@ We gave a coding agent the same tasks with and without Demarkus memory.
 | Changes ready to merge | 2 of 10 | **7 of 10** |
 | Corrections needed | 21 | **4** |
 
-<sub>December 2026 pilot with Claude Sonnet 5.6: six tasks with relevant notes, two runs each. Claude Opus 5.6 reviewed the changes for five of them.</sub>
+<sub>December 2026 pilot: Claude Sonnet 5.6 on six tasks where past decisions mattered, under four memory setups. Results compare full memory with none. Claude Opus 5.6 did the reviews; merge results cover five tasks.</sub>
 
 ## Start here
 
