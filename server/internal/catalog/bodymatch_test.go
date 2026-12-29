@@ -553,10 +553,13 @@ func TestLookupsRetainNothing(t *testing.T) {
 		for i := range 2000 {
 			mustLookup(t, c, fmt.Sprintf("zebra yak query%d", i), Options{Match: MatchBody})
 			mustLookup(t, c, "zebra", Options{Match: MatchBody})
+			if m := mustMatches(t, c, fmt.Sprintf("zebra missing%d absent%d", i, i), Options{Match: MatchBody}); len(m.Closest) != closestNamed {
+				t.Fatalf("closest = %v, want %d left-out documents", m.Closest, closestNamed)
+			}
 		}
 	})
 	runtime.KeepAlive(c)
 	if growth > 64<<10 {
-		t.Errorf("4000 lookups retained %d bytes", growth)
+		t.Errorf("6000 lookups retained %d bytes", growth)
 	}
 }
