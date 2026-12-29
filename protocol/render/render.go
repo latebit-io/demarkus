@@ -113,15 +113,18 @@ func JoinRow(cells []string) string {
 	return "| " + strings.Join(cells, " | ") + " |"
 }
 
-// LookupRowLine renders one match. The anchor follows the escaped path
-// unescaped: a slug cannot break the table, and clients fetch path#anchor next.
-func LookupRowLine(row *LookupRow, c Columns) string {
-	location := EscapeCell(row.Path)
-	if row.Anchor != "" {
-		location += "#" + row.Anchor
+// Location is the escaped path, then the anchor as sent.
+func Location(path, anchor string) string {
+	if anchor == "" {
+		return EscapeCell(path)
 	}
+	return EscapeCell(path) + "#" + anchor
+}
+
+// LookupRowLine renders one match as a table line.
+func LookupRowLine(row *LookupRow, c Columns) string {
 	cells := []string{
-		location,
+		Location(row.Path, row.Anchor),
 		strconv.FormatFloat(row.Importance, 'f', 2, 64),
 		EscapeCell(row.Title),
 		EscapeCell(strings.Join(row.Tags, ", ")),

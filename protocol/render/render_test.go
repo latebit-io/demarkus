@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -156,9 +157,28 @@ func TestLeftOutNote(t *testing.T) {
 		0: "",
 		4: "\nnote: sections left out for holding too few of the query words: 4; search fewer words, or the catalog\n",
 	} {
-		if got := LeftOutNote(sections); got != want {
+		if got := LeftOutNote(sections, nil); got != want {
 			t.Errorf("LeftOutNote(%d) = %q, want %q", sections, got, want)
 		}
+	}
+}
+
+func TestLeftOutNoteNamesClosest(t *testing.T) {
+	misses := []protocol.NearMiss{{Terms: 2, Path: "/notes/due_dates, old #1 50%.md", Anchor: "late-fees"}, {Terms: 1, Path: "/bare.md"}}
+	resp := Lookup{Query: "q", Scope: "/", Match: protocol.MatchBody, LeftOut: 5, Closest: misses}.Response(nil)
+	want := "\nnote: sections left out for holding too few of the query words: 5; closest: " + `/notes/due\_dates, old \#1 50%.md#late-fees, /bare.md` + "; fetch any that fits, search fewer words, or the catalog\n"
+	if !strings.HasSuffix(resp.Body, want) {
+		t.Errorf("note: want %q in:\n%s", want, resp.Body)
+	}
+	header := resp.Metadata["left-out-closest"]
+	if want := "2:/notes/due_dates,%20old%20%231%2050%25.md#late-fees 1:/bare.md"; header != want {
+		t.Errorf("header = %q, want %q", header, want)
+	}
+	if got, err := protocol.ParseNearMisses(header); err != nil || !slices.Equal(got, misses) {
+		t.Errorf("ParseNearMisses(%q) = %v, %v; want %v", header, got, err, misses)
+	}
+	if _, sent := (Lookup{Match: protocol.MatchBody, LeftOut: 5}).Response(nil).Metadata["left-out-closest"]; sent {
+		t.Error("header sent without names")
 	}
 }
 

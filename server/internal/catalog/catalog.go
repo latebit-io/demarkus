@@ -66,6 +66,7 @@ type Matches struct {
 	AllTerms  int
 	Unmatched []string
 	LeftOut   int
+	Closest   []protocol.NearMiss
 }
 
 // Location is the row's path, with #anchor when the row is a section.
@@ -87,7 +88,11 @@ func (r *Result) DisplayTitle() string {
 // SnippetBytes caps a body-mode snippet, per the spec.
 const SnippetBytes = 240
 
-const partialFill = 10
+const (
+	partialFill      = 10
+	closestNamed     = 3
+	namedAnchorBytes = 256
+)
 
 // Mode selects what a Lookup matches against.
 type Mode string
