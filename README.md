@@ -16,6 +16,18 @@ You can switch agents and keep the same notebook.
 > **Beta.** Plugins, commands, and other components can change or disappear
 > before 1.0. Pin a release for anything you depend on.
 
+## Memory helps agents do better work
+
+We gave a coding agent the same tasks with and without Demarkus memory.
+
+| | Without memory | With memory |
+|---|---|---|
+| Checks passed | 50% | **88%** |
+| Changes ready to merge | 2 of 10 | **7 of 10** |
+| Corrections needed | 21 | **4** |
+
+<sub>December 2026 pilot with Claude Sonnet 5.6: six tasks with relevant notes, two runs each. Claude Opus 5.6 reviewed the changes for five of them.</sub>
+
 ## Start here
 
 Choose your agent to install **Memory**. The plugin sets up a local notebook
