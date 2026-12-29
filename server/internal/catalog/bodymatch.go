@@ -69,6 +69,7 @@ type bodyScan struct {
 	found       []bodyCandidate
 	partial     []partialDocument
 	partialRows []partialRow
+	leftOut     int
 	df          []int
 	declared    []bool
 	unindexed   bool
@@ -87,7 +88,10 @@ func lookupBody(index Index, words []string, scope string, opts Options) Matches
 	if allTerms < partialFill {
 		found = append(found, scan.bestPartial(idf, partialFill-allTerms)...)
 	}
-	total := len(found)
+	total, leftOut := len(found), 0
+	if total < partialFill {
+		leftOut = scan.leftOut
+	}
 	if opts.Max > 0 && len(found) > opts.Max {
 		found = found[:opts.Max]
 	}
@@ -104,7 +108,7 @@ func lookupBody(index Index, words []string, scope string, opts Options) Matches
 			Snippet: snippet(f.sec.text, shown),
 		}
 	}
-	return Matches{Rows: results, Total: total, AllTerms: allTerms, Unmatched: scan.unmatched()}
+	return Matches{Rows: results, Total: total, AllTerms: allTerms, Unmatched: scan.unmatched(), LeftOut: leftOut}
 }
 
 func (s *bodyScan) unmatched() []string {
@@ -194,7 +198,10 @@ func scanBody(index Index, terms []string, scope string, opts *Options) *bodySca
 			case docMatches || hits == 0:
 			case present == len(terms):
 				scan.found = append(scan.found, bodyCandidate{entry: e, sec: sec, ids: ids})
-			case own && subjects >= needed && len(scan.found) < partialFill:
+			case !own || len(scan.found) >= partialFill:
+			case subjects < needed:
+				scan.leftOut++
+			default:
 				scan.partialRows = append(scan.partialRows, partialRow{sec: sec, share: float64(subjects) / float64(len(scan.subjects))})
 			}
 		}

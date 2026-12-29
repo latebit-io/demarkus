@@ -695,6 +695,50 @@ func TestLookupWorldsNamesTermsNoWorldMatches(t *testing.T) {
 	}
 }
 
+func TestLookupWorldsSumsLeftOutSections(t *testing.T) {
+	cfg := mcpTestConfig()
+	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
+	body := func(leftOut string) fetch.Result {
+		res := bodyLookupResult()
+		if leftOut != "" {
+			res.Response.Metadata["left-out"] = leftOut
+		}
+		return res
+	}
+	for _, tt := range []struct {
+		name         string
+		teamA, teamB fetch.Result
+		want         int
+	}{
+		{name: "both", teamA: body("3"), teamB: body("2"), want: 5},
+		{name: "one older", teamA: body("3"), teamB: body(""), want: 3},
+		{name: "one malformed", teamA: body("3"), teamB: body("many"), want: 3},
+		{name: "one answered from its catalog", teamA: body("3"), teamB: fetchtest.Lookup("q", "/", protocol.MatchCatalog), want: 3},
+		{name: "none", teamA: body(""), teamB: body("")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+				if r.Host == "team-b" {
+					return tt.teamB, nil
+				}
+				return tt.teamA, nil
+			}}
+			res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "payroll transfer approval", "match": "body", "verbose": true}))
+			if err != nil || res.IsError {
+				t.Fatalf("err %v res %+v", err, res)
+			}
+			text := toolResultText(t, res)
+			header, note := fmt.Sprintf("left-out: %d\n", tt.want), render.LeftOutNote(tt.want)
+			if tt.want == 0 {
+				header, note = "left-out", "left out"
+			}
+			if want := tt.want > 0; strings.Contains(text, header) != want || strings.Contains(text, note) != want {
+				t.Errorf("want %d left out in header and note:\n%s", tt.want, text)
+			}
+		})
+	}
+}
+
 func TestHoldsEveryFollowsCatalogMatching(t *testing.T) {
 	match := lookupAllMatch{title: "Authentication design", tags: "Token, broker, .net, #incident"}
 	for query, want := range map[string]bool{"auth": true, "auth token": true, "design tok": false, "auth quota": false, ".net": true, "#incident auth?": true, "a design": true, ".org": false} {

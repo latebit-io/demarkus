@@ -65,7 +65,7 @@ func TestParseTableRejectsMalformed(t *testing.T) {
 }
 
 func TestParseTableStopsAtNotes(t *testing.T) {
-	answer := render.Lookup{Query: "payroll", Scope: "/", Match: protocol.MatchBody, Unmatched: []string{"payroll", "a|b"}}
+	answer := render.Lookup{Query: "payroll", Scope: "/", Match: protocol.MatchBody, Unmatched: []string{"payroll", "a|b"}, LeftOut: 2}
 	for want, rows := range map[int][]render.LookupRow{0: nil, 1: {{Path: "/a.md", Title: "A"}}} {
 		table, err := ParseTable(answer.Response(rows).Body)
 		if err != nil || len(table.Rows) != want {

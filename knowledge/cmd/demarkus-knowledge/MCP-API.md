@@ -284,8 +284,10 @@ the response echoes `match: body`. When few sections hold every term,
 sections holding at least half of them, and at least two, may follow, up
 to 10 rows in all, and a note says which rows are partial. English
 function words such as "the" and "where" do not count; a query with one
-other word needs only that one. A second note names query words that
-matched nothing under the scope and filter; reword or drop those. A
+other word needs only that one. A further note names query words that
+matched nothing under the scope and filter; reword or drop those. When
+a world has fewer than 10 rows, a note counts its sections left out for
+holding too few of the words; search fewer words, or the catalog. A
 world without body match answers from its catalog and the tool appends a
 note saying so. Returns `matches` (the row count). Dispatched
 unauthenticated like the other reads.
@@ -307,7 +309,8 @@ importance, world, and path; with `match: body`, rows holding every term
 come first, then partial rows, and a note marks the partial ones.
 Worlds that answered from their catalog, sent no `Pins` column, or lack
 the directory are listed in a note. Words that matched nothing are named
-only when every world reports them. Successful matches remain available
+only when every world reports them; sections left out are counted over
+all worlds. Successful matches remain available
 when some worlds fail; those failures are listed in a `status: partial`
 response. If every world fails, or none has the directory, the tool
 returns an error.

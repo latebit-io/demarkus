@@ -65,6 +65,7 @@ type Matches struct {
 	Total     int
 	AllTerms  int
 	Unmatched []string
+	LeftOut   int
 }
 
 // Location is the row's path, with #anchor when the row is a section.

@@ -151,6 +151,30 @@ func TestPartialNote(t *testing.T) {
 	}
 }
 
+func TestLeftOutNote(t *testing.T) {
+	for sections, want := range map[int]string{
+		0: "",
+		4: "\nnote: sections left out for holding too few of the query words: 4; search fewer words, or the catalog\n",
+	} {
+		if got := LeftOutNote(sections); got != want {
+			t.Errorf("LeftOutNote(%d) = %q, want %q", sections, got, want)
+		}
+	}
+}
+
+func TestLookupLeftOutHeader(t *testing.T) {
+	for _, tt := range []struct {
+		match   string
+		leftOut int
+		want    string
+	}{{protocol.MatchBody, 4, "4"}, {protocol.MatchBody, 0, ""}, {protocol.MatchCatalog, 4, ""}} {
+		resp := Lookup{Query: "q", Scope: "/", Match: tt.match, LeftOut: tt.leftOut}.Response(nil)
+		if got := resp.Metadata["left-out"]; got != tt.want || strings.Contains(resp.Body, "left out") != (tt.want != "") {
+			t.Errorf("%s with %d: header %q, body:\n%s", tt.match, tt.leftOut, got, resp.Body)
+		}
+	}
+}
+
 func TestUnmatchedNote(t *testing.T) {
 	for want, terms := range map[string][]string{
 		"": nil,

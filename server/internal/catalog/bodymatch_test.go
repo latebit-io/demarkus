@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,6 +165,86 @@ func TestPartialRowsNeedHalfTheTerms(t *testing.T) {
 	} {
 		if got := locations(mustLookup(t, c, query, Options{Match: MatchBody})); got != want {
 			t.Errorf("%q = %q, want %q", query, got, want)
+		}
+	}
+}
+
+func TestLongQueriesCountSectionsLeftOut(t *testing.T) {
+	c := New()
+	putDoc(c, "/suppliers/harrow-fuels.md", "# Supplier: Harrow Fuels\n\nSends a daily JSON file with the fuel surcharge rate. The feed field `rate_pct` is in hundredths of a percent.\n", map[string]string{"tags": "supplier,harrow-fuels,feed"})
+	putDoc(c, "/debugging.md", "# Debugging\n\n## Finance could not reconcile the surcharge\n\nWork out every surcharge per line, round each line half to even, and add up the rounded lines.\n", map[string]string{"tags": "debugging,invoice,rounding"})
+	putDoc(c, "/adr/0004.md", "# ADR 0004: Harbour agreement accounts pay no fuel surcharge\n\nAccounts starting with `HA-` pay no fuel surcharge up to and including 2027-06-30. The invoice date decides.\n", map[string]string{"tags": "adr,pricing"})
+	const (
+		supplier  = "/suppliers/harrow-fuels.md"
+		debugging = "/debugging.md"
+		agreement = "/adr/0004.md"
+	)
+	for _, tt := range []struct {
+		query   string
+		want    []string
+		leftOut int
+	}{
+		{"surcharge", []string{agreement, debugging, supplier}, 0},
+		{"fuel surcharge invoice Harrow", []string{agreement, debugging, supplier}, 0},
+		{"fuel surcharge invoice Harrow towline", []string{agreement, supplier}, 1},
+		{"fuel surcharge Harrow Fuels invoice towline feed", []string{supplier}, 2},
+		{"surcharge towline", nil, 3},
+		{"surcharge towline absent", nil, 3},
+		{"towline absent", nil, 0},
+	} {
+		got := mustMatches(t, c, tt.query, Options{Match: MatchBody})
+		found := paths(got.Rows)
+		slices.Sort(found)
+		if !slices.Equal(found, tt.want) || got.LeftOut != tt.leftOut || got.Total != len(tt.want) {
+			t.Errorf("%q = %v, total %d, left out %d; want %v, left out %d", tt.query, found, got.Total, got.LeftOut, tt.want, tt.leftOut)
+		}
+	}
+}
+
+func TestLeftOutOnlyWhenRowsHaveRoom(t *testing.T) {
+	for full, want := range map[int]int{8: 3, 9: 3, 10: 0, 12: 0} {
+		c := New()
+		for i := range full {
+			putDoc(c, fmt.Sprintf("/full%02d.md", i), "# F\n\nzebra yak\n", nil)
+		}
+		for i := range 3 {
+			putDoc(c, fmt.Sprintf("/weak%d.md", i), "# W\n\nzebra\n", nil)
+		}
+		for _, limit := range []int{0, 1} {
+			if got := mustMatches(t, c, "zebra yak", Options{Match: MatchBody, Max: limit}); got.LeftOut != want || got.Total != full {
+				t.Errorf("%d full rows, limit %d: total %d, left out %d; want left out %d", full, limit, got.Total, got.LeftOut, want)
+			}
+		}
+	}
+}
+
+func TestLeftOutOmittedWhenPartialRowsFillTheAnswer(t *testing.T) {
+	for partial, want := range map[int]int{9: 3, 10: 0, 12: 0} {
+		c := New()
+		for i := range partial {
+			putDoc(c, fmt.Sprintf("/partial%02d.md", i), "# P\n\nzebra yak\n", nil)
+		}
+		for i := range 3 {
+			putDoc(c, fmt.Sprintf("/weak%d.md", i), "# W\n\nzebra\n", nil)
+		}
+		if got := mustMatches(t, c, "zebra yak absent", Options{Match: MatchBody}); got.LeftOut != want || got.AllTerms != 0 || got.Total != min(partial, partialFill) {
+			t.Errorf("%d partial rows: total %d, left out %d; want left out %d", partial, got.Total, got.LeftOut, want)
+		}
+	}
+}
+
+func TestLeftOutNeedsASubjectOfItsOwn(t *testing.T) {
+	c := New()
+	putDoc(c, "/words.md", "# D\n\nWhere is the thing for us.\n", nil)
+	putDoc(c, "/ancestor.md", "# Payroll\n\n## Snacks\n\nunrelated text\n", nil)
+	for query, want := range map[string]int{
+		"where is the absent":          0,
+		"where is the absent gone":     0,
+		"where is the payroll absent":  1,
+		"where is the thing or absent": 1,
+	} {
+		if got := mustMatches(t, c, query, Options{Match: MatchBody}); got.LeftOut != want || got.Total != 0 {
+			t.Errorf("%q: total %d, left out %d; want 0 and %d", query, got.Total, got.LeftOut, want)
 		}
 	}
 }

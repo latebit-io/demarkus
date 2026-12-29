@@ -270,13 +270,20 @@ func AnsweredFromCatalog(req LookupRequest, r Result) bool {
 
 // AllTerms counts full matches before limit; rows when unsent.
 func AllTerms(resp protocol.Response, rows int) (int, error) {
-	value, sent := resp.Metadata["all-terms"]
+	return bodyCount(resp, "all-terms", rows)
+}
+
+// LeftOut counts sections below the term threshold; zero when unsent.
+func LeftOut(resp protocol.Response) (int, error) { return bodyCount(resp, "left-out", 0) }
+
+func bodyCount(resp protocol.Response, key string, unsent int) (int, error) {
+	value, sent := resp.Metadata[key]
 	if !sent || resp.Metadata["match"] != protocol.MatchBody {
-		return rows, nil
+		return unsent, nil
 	}
 	n, err := strconv.Atoi(value)
 	if err != nil || n < 0 {
-		return 0, fmt.Errorf("malformed LOOKUP response: all-terms %q", value)
+		return 0, fmt.Errorf("malformed LOOKUP response: %s %q", key, value)
 	}
 	return n, nil
 }

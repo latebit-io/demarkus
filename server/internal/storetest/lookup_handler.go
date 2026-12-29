@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -185,14 +186,15 @@ func testHandlerBodyPartial(t *testing.T, b LookupBackend) {
 		meta                     map[string]string
 		matches, total, allTerms string
 		unmatched, note          string
+		leftOut                  int
 	}{
 		{name: "full then partial", meta: map[string]string{"query": "wire transfer approval"}, matches: "2", total: "2", allTerms: "1", note: "\nnote: rows after the first 1 match only some terms\n"},
 		{name: "private counted for its reader", meta: map[string]string{"query": "wire transfer approval", "auth": readSecret}, matches: "3", total: "3", allTerms: "1", note: "\nnote: rows after the first 1 match only some terms\n"},
 		{name: "limit leaves full rows only", meta: map[string]string{"query": "wire transfer approval", "limit": "1"}, matches: "1", total: "2", allTerms: "1"},
 		{name: "partial only", meta: map[string]string{"query": "wire transfer refunds"}, matches: "2", total: "2", allTerms: "0", unmatched: "refunds", note: "\nnote: no section matches every term; all rows match only some terms\n"},
 		{name: "nothing", meta: map[string]string{"query": "refunds payroll"}, matches: "0", total: "0", allTerms: "0", unmatched: "refunds payroll"},
-		{name: "private word unmatched without its token", meta: map[string]string{"query": "secret approval"}, matches: "0", total: "0", allTerms: "0", unmatched: "secret"},
-		{name: "private word matched for its reader", meta: map[string]string{"query": "secret approval", "auth": readSecret}, matches: "0", total: "0", allTerms: "0"},
+		{name: "private word unmatched without its token", meta: map[string]string{"query": "secret approval"}, matches: "0", total: "0", allTerms: "0", unmatched: "secret", leftOut: 1},
+		{name: "private word matched for its reader", meta: map[string]string{"query": "secret approval", "auth": readSecret}, matches: "0", total: "0", allTerms: "0", leftOut: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,7 +206,10 @@ func testHandlerBodyPartial(t *testing.T, b LookupBackend) {
 			if unmatched, sent := resp.Metadata["unmatched-terms"]; unmatched != tt.unmatched || sent != (tt.unmatched != "") {
 				t.Errorf("unmatched-terms %q sent %v, want %q", unmatched, sent, tt.unmatched)
 			}
-			note := tt.note + render.UnmatchedNote(strings.Fields(tt.unmatched))
+			if leftOut, sent := resp.Metadata["left-out"]; sent != (tt.leftOut > 0) || sent && leftOut != strconv.Itoa(tt.leftOut) {
+				t.Errorf("left-out %q sent %v, want %d", leftOut, sent, tt.leftOut)
+			}
+			note := tt.note + render.UnmatchedNote(strings.Fields(tt.unmatched)) + render.LeftOutNote(tt.leftOut)
 			if got := strings.Contains(resp.Body, "\nnote: "); got != (note != "") || !strings.HasSuffix(resp.Body, note) {
 				t.Errorf("note: want %q in:\n%s", note, resp.Body)
 			}
