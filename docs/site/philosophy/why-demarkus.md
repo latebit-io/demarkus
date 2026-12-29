@@ -16,7 +16,7 @@ Demarkus replaces that with a simple protocol for **plain, structured text** del
 ## Why Choose It
 
 ### 1) Durable Knowledge
-Every write produces a new immutable version. History is append‑only, so you can always verify what changed and when.
+Every write produces a new version, and history is kept by default, so you can see what changed and when. Deleting old versions takes a separate `prune` permission.
 
 #### AI + Human Collaboration (Examples)
 Demarkus makes it easy to build agent workflows that humans can verify and curate:
@@ -37,7 +37,7 @@ The server is small and runs anywhere. No databases, no CMS, no background servi
 No tracking, no analytics, no embedded scripts. Just content over encrypted transport.
 
 ### 5) Verifiable Integrity
-Version chains are linked by hashes. If any historical version is modified, the chain breaks and is detectable.
+Versions are linked by hashes. If a version with a later one after it is modified, the chain breaks and the server reports it. The chain covers the versions still held: it does not show that older ones were deleted.
 
 ### 6) Open and Federated
 Anyone can run a server. Documents can be mirrored. There is no central authority.

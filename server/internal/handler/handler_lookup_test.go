@@ -19,8 +19,13 @@ func lookupReq(scope string, metaLines ...string) string {
 // sendLookup runs a request through the handler and parses the response.
 func sendLookup(t *testing.T, h *Handler, request string) protocol.Response {
 	t.Helper()
+	return sendAs(context.Background(), t, h, request)
+}
+
+func sendAs(ctx context.Context, t *testing.T, h *Handler, request string) protocol.Response {
+	t.Helper()
 	stream := newMockStream(request)
-	h.HandleStream(context.Background(), stream)
+	h.HandleStream(ctx, stream)
 	resp, err := protocol.ParseResponse(&stream.output)
 	if err != nil {
 		t.Fatalf("parse response: %v", err)

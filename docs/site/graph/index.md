@@ -38,7 +38,7 @@ In a [knowledge system](../knowledge/index.md) the server derives the cross-worl
 
 - **Library**: the floor shows every world; each world has a map and a link-graph canvas.
 - **TUI**: in `demarkus-tui`, `d` shows links out, `r` backlinks and typed relations, `t` the whole crawled graph.
-- **Export**: `demarkus graph export` writes the graph as markdown with `mark://` links. Published at `/graph.md` with the CLI, other agents seed from it when the world has no snapshot or checkpoint; `-meta retention=20` keeps its history short.
+- **Export**: `demarkus graph export` writes the graph as markdown with `mark://` links. Published at `/graph.md` with the CLI, other agents seed from it when the world has no snapshot or checkpoint; `-meta retention=20` keeps its history short, with a token that has `publish` and `prune`.
 
 ## Why a graph
 

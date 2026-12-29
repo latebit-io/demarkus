@@ -42,7 +42,7 @@ const (
 )
 
 // Grant is the write access a report is published under: its own path.
-var Grant = protocol.Grant{Label: "drift-report", Paths: []string{Path}}
+var Grant = protocol.Grant{Label: "drift-report", Paths: []string{Path}, Prune: true}
 
 // Store reads the worlds by name with no token, which in process passes a
 // world's gate, and writes each report.

@@ -71,6 +71,14 @@ but no world marker is refused, so a mistyped `bucket.url` naming a bucket
 already in use fails the open. A typo naming some other empty bucket still
 creates a world there, logged at Warn.
 
+Deleting old versions with `retention` needs the `prune` operation. Name the
+people who may do it in `broker.pruners` (each still needs the world's
+`allow`), or give a direct token `operations = ["publish", "prune"]`. Everyone
+else gets `not-permitted` for that write and keeps every other write, the
+owner of a memory-profile world included. The built-in graph and drift report
+jobs always have it. Upgrade the server before setting `broker.pruners`: an
+older one refuses to start on a key it does not know.
+
 To choose that first policy instead of taking the default, set
 `initialPolicy` on a world (or on `worldDefaults` for every world). The body
 ships as a key in the config ConfigMap, is projected next to `config.yaml`,

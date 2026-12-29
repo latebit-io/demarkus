@@ -248,6 +248,7 @@ type writeCall struct {
 	w          io.Writer
 	req        protocol.Request
 	tokenLabel string
+	mayPrune   bool
 	started    time.Time     // when the server took the request up
 	took       time.Duration // from started to the store's answer
 }
@@ -285,11 +286,11 @@ func (h *Handler) serveWrite(ctx context.Context, w io.Writer, req protocol.Requ
 		h.writeError(w, protocol.StatusServerError, "content exceeds size limit")
 		return
 	}
-	tokenLabel, ok := h.authorizeWrite(ctx, w, req)
+	by, ok := h.authorizeWrite(ctx, w, req)
 	if !ok {
 		return
 	}
-	call := &writeCall{w: w, req: req, tokenLabel: tokenLabel, started: started}
+	call := &writeCall{w: w, req: req, tokenLabel: by.label, mayPrune: by.prune, started: started}
 	switch req.Verb {
 	case protocol.VerbPublish:
 		h.handlePublish(ctx, call)

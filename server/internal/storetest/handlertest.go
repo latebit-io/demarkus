@@ -20,7 +20,7 @@ import (
 	"github.com/latebit-io/demarkus/server/internal/handler"
 )
 
-// HandlerToken is the write token NewHandler installs; it may publish anywhere.
+// HandlerToken is NewHandler's token; it may publish and prune anywhere.
 const HandlerToken = "storetest-write-token"
 
 // NewHandler wires a backend into a Handler the way main.go does for that
@@ -32,7 +32,7 @@ func NewHandler(b LookupBackend) *handler.Handler {
 // newHandlerWithTokens is NewHandler with extra tokens beside HandlerToken.
 func newHandlerWithTokens(b LookupBackend, extra map[string]auth.Token) *handler.Handler {
 	tokens := map[string]auth.Token{
-		protocol.HashToken(HandlerToken): {Paths: []string{"/**"}, Operations: []string{"publish"}},
+		protocol.HashToken(HandlerToken): {Paths: []string{"/**"}, Operations: []string{"publish", protocol.OpPrune}},
 	}
 	maps.Copy(tokens, extra)
 	ts := auth.NewTokenStore(tokens)

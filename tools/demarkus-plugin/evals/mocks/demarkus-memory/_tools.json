@@ -378,7 +378,7 @@
             "type": "number"
           },
           "metadata": {
-            "description": "string values stored with the document: tags (comma-separated) and importance (0-1) rank mark_lookup; rel-<predicate> declares a typed relation (e.g. rel-supersedes: /adr/0002.md); other keys stored opaquely. retention (positive int) permanently deletes all but the newest N versions on this and every later write carrying it: irreversible, confirm with the user first",
+            "description": "string values stored with the document: tags (comma-separated) and importance (0-1) rank mark_lookup; rel-<predicate> declares a typed relation (e.g. rel-supersedes: /adr/0002.md); other keys stored opaquely. retention (positive int, needs the prune permission) permanently deletes all but the newest N versions on this and every later write carrying it: irreversible, confirm with the user first",
             "properties": {},
             "type": "object"
           },

@@ -135,10 +135,14 @@ func (c BearerCheck) Authenticate(ctx context.Context, resource, raw string) (Cl
 	return claims, err
 }
 
-// WriteGrant is what claims may write in w (email label, write scope, govern
-// for a governor), or why nothing. The MCP write gate and the bearer gate
-// both decide here; the email checks repeat GateIdentity's.
-func WriteGrant(w *WorldConfig, claims *Claims, governors []string) (protocol.Grant, error) {
+// WritePrivileges lists the emails holding govern or prune.
+type WritePrivileges struct {
+	Governors []string `yaml:"governors"`
+	Pruners   []string `yaml:"pruners"`
+}
+
+// WriteGrant returns what claims may write in w.
+func WriteGrant(w *WorldConfig, claims *Claims, privileges WritePrivileges) (protocol.Grant, error) {
 	if !claims.EmailVerified {
 		return protocol.Grant{}, errors.New("identity email is not verified")
 	}
@@ -151,10 +155,14 @@ func WriteGrant(w *WorldConfig, claims *Claims, governors []string) (protocol.Gr
 	if !WorldAllows(&w.Allow, &canonical) {
 		return protocol.Grant{}, fmt.Errorf("write access denied for world %q", w.Name)
 	}
-	// Govern acts only where the world's own governance restricts.
-	govern := emailMatches(canonical.Email, governors)
-	// User is what the world stores as the write's author, whatever it carried.
-	return protocol.Grant{Label: canonical.Email, User: canonical.Email, Paths: w.WriteScope.Paths, Expires: claims.Expiry, Govern: govern}, nil
+	return protocol.Grant{
+		Label:   canonical.Email,
+		User:    canonical.Email,
+		Paths:   w.WriteScope.Paths,
+		Expires: claims.Expiry,
+		Govern:  emailMatches(canonical.Email, privileges.Governors),
+		Prune:   emailMatches(canonical.Email, privileges.Pruners),
+	}, nil
 }
 
 // ResourceAllows reports whether a token may be used at resource: an

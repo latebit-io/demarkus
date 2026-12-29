@@ -34,6 +34,7 @@ func bearerGateFixture(t *testing.T) (*Config, *BearerGate, time.Time) {
 		},
 		// eve governs but is outside team-a's allow.
 		Governors: []string{"alice@example.com", "eve@other.test"},
+		Pruners:   []string{"bob@example.com", "eve@other.test"},
 	}
 	identities := map[string]Claims{
 		"alice":        {Subject: "idp|alice", Email: "Alice@Example.com", EmailVerified: true, Expiry: expiry},
@@ -104,18 +105,16 @@ func TestBearerGateOnAKnowledgeWorld(t *testing.T) {
 	}
 }
 
-// Govern rides on a governor's write grant, her own tenant world included;
-// a writer who is not one gets none, nor a governor outside the allow.
-func TestBearerGateGovernsForGovernors(t *testing.T) {
+func TestBearerGateCarriesWritePrivileges(t *testing.T) {
 	_, gates, _ := bearerGateFixture(t)
 	cases := []struct {
 		authority, bearer string
-		govern            bool
+		govern, prune     bool
 	}{
-		{"team-a.example.com", "alice", true},
-		{"team-a.example.com", "bob", false},
-		{"team-a.example.com", "eve", false},
-		{"alice-w.tenants.example.com", "alice", true},
+		{"team-a.example.com", "alice", true, false},
+		{"team-a.example.com", "bob", false, true},
+		{"team-a.example.com", "eve", false, false},
+		{"alice-w.tenants.example.com", "alice", true, false},
 	}
 	for _, c := range cases {
 		gate, err := gates.For(c.authority)
@@ -123,8 +122,8 @@ func TestBearerGateGovernsForGovernors(t *testing.T) {
 			t.Fatal(err)
 		}
 		grant, err := admitWith(t, gate, c.bearer)
-		if err != nil || grant.Govern != c.govern {
-			t.Errorf("%s on %s: govern %v, err %v; want govern %v", c.bearer, c.authority, grant.Govern, err, c.govern)
+		if err != nil || grant.Govern != c.govern || grant.Prune != c.prune {
+			t.Errorf("%s on %s: govern %v, prune %v, err %v; want %v, %v", c.bearer, c.authority, grant.Govern, grant.Prune, err, c.govern, c.prune)
 		}
 	}
 }

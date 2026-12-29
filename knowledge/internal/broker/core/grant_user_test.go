@@ -6,7 +6,7 @@ import "testing"
 // write's user whatever the request carried.
 func TestWriteGrantNamesTheUser(t *testing.T) {
 	world := WorldConfig{Name: "team", WriteScope: WriteScope{Paths: []string{"/**"}}}
-	grant, err := WriteGrant(&world, &Claims{Email: "Alice@Example.com", EmailVerified: true}, nil)
+	grant, err := WriteGrant(&world, &Claims{Email: "Alice@Example.com", EmailVerified: true}, WritePrivileges{})
 	if err != nil {
 		t.Fatal(err)
 	}

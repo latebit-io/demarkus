@@ -33,6 +33,9 @@ func TestLoadConfigAcceptsTheChartRendering(t *testing.T) {
 	if len(cfg.Governors) != 1 || cfg.Governors[0] != "admin@example.com" {
 		t.Fatalf("governors = %v, want the chart's list", cfg.Governors)
 	}
+	if len(cfg.Pruners) != 1 || cfg.Pruners[0] != "admin@example.com" {
+		t.Fatalf("pruners = %v, want the chart's list", cfg.Pruners)
+	}
 	want := FederationConfig{Hub: "team-a", LeaseName: "demarkus-federation", QuietPeriod: 30 * time.Second, Interval: time.Minute}
 	if cfg.Federation != want {
 		t.Fatalf("federation = %+v, want %+v", cfg.Federation, want)

@@ -212,32 +212,33 @@ func DenialStatus(err error) string {
 // TODO: per-document ACLs (.mark-acl files).
 // TODO: rate limiting for public-facing servers.
 func (ts *TokenStore) Authorize(token, reqPath, operation string) (string, error) {
-	return ts.authorizeHashed(HashToken(token), reqPath, operation)
+	t, err := ts.AuthorizeAny(token, reqPath, operation)
+	return t.Label, err
 }
 
-// AuthorizeAny is Authorize where any one of operations suffices.
-func (ts *TokenStore) AuthorizeAny(token, reqPath string, operations ...string) (string, error) {
+// AuthorizeAny returns the token when any one of operations suffices.
+func (ts *TokenStore) AuthorizeAny(token, reqPath string, operations ...string) (Token, error) {
 	return ts.authorizeHashed(HashToken(token), reqPath, operations...)
 }
 
-func (ts *TokenStore) authorizeHashed(hashed, reqPath string, operations ...string) (string, error) {
+func (ts *TokenStore) authorizeHashed(hashed, reqPath string, operations ...string) (Token, error) {
 	if hashed == "" {
-		return "", ErrNoToken
+		return Token{}, ErrNoToken
 	}
 	t, ok := ts.tokens[hashed]
 	if !ok {
-		return "", ErrInvalidToken
+		return Token{}, ErrInvalidToken
 	}
 	if !t.expiresAt.IsZero() && ts.now().After(t.expiresAt) {
-		return "", ErrTokenExpired
+		return Token{}, ErrTokenExpired
 	}
 	if !slices.ContainsFunc(operations, func(op string) bool { return hasOperation(t.Operations, op) }) {
-		return "", ErrNotPermitted
+		return Token{}, ErrNotPermitted
 	}
 	if !protocol.MatchesAnyPath(t.Paths, reqPath) {
-		return "", ErrNotPermitted
+		return Token{}, ErrNotPermitted
 	}
-	return t.Label, nil
+	return t, nil
 }
 
 func hasOperation(ops []string, target string) bool {

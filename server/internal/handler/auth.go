@@ -3,16 +3,20 @@ package handler
 import (
 	"context"
 	"io"
+	"slices"
 
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 	"github.com/latebit-io/demarkus/server/internal/auth"
 )
 
-// authorizeWrite checks publish (govern for a restricted governance path, the
-// graph capability for generated graph data under a grant) and answers the
-// denial itself: a grant on ctx decides alone, else the token; neither, no write.
-func (h *Handler) authorizeWrite(ctx context.Context, w io.Writer, req protocol.Request) (tokenLabel string, ok bool) {
+type writer struct {
+	label string
+	prune bool
+}
+
+// authorizeWrite answers denials itself; a context grant overrides the token.
+func (h *Handler) authorizeWrite(ctx context.Context, w io.Writer, req protocol.Request) (writer, bool) {
 	gov := storefmt.IsGovernancePath(req.Path)
 	restricted := gov && h.restrictGov
 	if grant, granted := protocol.GrantFrom(ctx); granted {
@@ -24,14 +28,14 @@ func (h *Handler) authorizeWrite(ctx context.Context, w io.Writer, req protocol.
 		case !grant.Graph && storefmt.GeneratedGraphTarget(req.Path):
 			h.denyGraph(w, req)
 		default:
-			return grant.Label, true
+			return writer{label: grant.Label, prune: grant.Prune}, true
 		}
-		return "", false
+		return writer{}, false
 	}
 	ts := h.tokenStore()
 	if ts == nil {
 		h.writeError(w, protocol.StatusNotPermitted, writeActivity[req.Verb]+" requires auth configuration")
-		return "", false
+		return writer{}, false
 	}
 	var ops []string
 	switch {
@@ -42,16 +46,16 @@ func (h *Handler) authorizeWrite(ctx context.Context, w io.Writer, req protocol.
 	default:
 		ops = []string{"publish"}
 	}
-	tokenLabel, err := ts.AuthorizeAny(req.Metadata["auth"], req.Path, ops...)
+	token, err := ts.AuthorizeAny(req.Metadata["auth"], req.Path, ops...)
 	switch {
 	case err == nil:
-		return tokenLabel, true
+		return writer{label: token.Label, prune: slices.Contains(token.Operations, protocol.OpPrune)}, true
 	case restricted && auth.DenialStatus(err) == protocol.StatusNotPermitted:
 		h.denyGovernance(w, req)
 	default:
 		h.Deny(w, req, err)
 	}
-	return "", false
+	return writer{}, false
 }
 
 // denyGovernance names what a governance write lacks, so an operator knows

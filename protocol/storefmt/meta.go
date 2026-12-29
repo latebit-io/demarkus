@@ -36,9 +36,6 @@ var okfKeys = map[string]bool{
 	"timestamp":   true,
 }
 
-// retentionKey bounds a document's history: a write carrying it prunes down to
-// that many versions. Publisher metadata, so any writer who may archive may set
-// it; absent means keep every version.
 const retentionKey = "retention"
 
 // reservedMetaKeys are store owned fields. ValidateMeta refuses them and

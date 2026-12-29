@@ -977,7 +977,7 @@ To verify the integrity of a document's version history:
 
 The oldest retained version is the verification root: its own `previous-hash` (absent for version 1, referencing a pruned file otherwise) is not checked.
 
-If any version file has been modified after publication, the hash recorded in the next version will not match, and the tampering is detected.
+If a version file that has a successor has been modified after publication, the hash recorded in the next version will not match, and the tampering is detected. The newest version has no successor, so the chain alone does not vouch for its bytes.
 
 When retention pruning (§9.9) has removed the oldest versions, verification applies to the retained contiguous suffix. The oldest retained version's `previous-hash` references a deleted file and cannot be verified; every later link remains verifiable.
 
@@ -1001,7 +1001,7 @@ A store MAY defer deleting a pruned version's bytes while replicas or readers th
 
 Retention is intended for generated documents that are republished wholesale (graph exports, indexes), where old versions carry no value. It is destructive: pruned versions are unrecoverable through the protocol. Clients SHOULD warn and require explicit confirmation before a write that sets `retention` on a document not known to be generated.
 
-Pruning requires no separate capability: it executes under the write authorization of the PUBLISH or APPEND that carries the key, the same trust level that can archive the document. A server MUST record version deletions in its audit log, attributing them to the authenticated writer (in the reference implementation: path, pruned version range, and token label). A write whose commit outcome is unknown may still commit and prune, so the reference implementation then records the path, the retention count and the token label instead.
+Pruning requires the `prune` operation (§11.8) besides the write authorization of the PUBLISH or APPEND that carries the key: unlike an archive, it cannot be undone. A server MUST answer a write that declares `retention` without `prune` with `not-permitted`, whether or not a version would be deleted, and MUST NOT store the write or drop the key. An empty-body PUBLISH that unarchives a document stores no version and prunes nothing, so it needs no `prune`. A write without `retention` never needs `prune`, whatever earlier versions declared. A server MUST record version deletions in its audit log, attributing them to the authenticated writer (in the reference implementation: path, pruned version range, and token label). A write whose commit outcome is unknown may still commit and prune, so the reference implementation then records the path, the retention count and the token label instead.
 
 Because pruning is the store's only destructive operation, deletion targets MUST NOT be derived from request input: version numbers come from enumerating the document's own stored versions, and each deletion MUST be scoped to the document being pruned. A filesystem store MUST additionally confine every deletion to the store root with symlink escapes rejected at delete time (the reference implementation resolves every removal inside an `os.Root` anchored at the store root, so a planted or raced symlink cannot redirect a delete outside the store, and a version file that is itself a symlink is unlinked, never followed). A database store achieves the same confinement by binding deletions to the document's path and version-number parameters, never to interpolated request text.
 
@@ -1096,7 +1096,7 @@ Servers MUST enforce read auth on FETCH, LIST, VERSIONS, LOOKUP (§6.7) and WATC
 **Token fields**:
 
 - `paths`: Array of glob patterns. `*` matches any single path segment (not recursive). `**` matches recursively: a trailing `/**` grants everything under the prefix, and an infix `/**/` matches any number of intermediate segments. At most one `**` per pattern.
-- `operations`: Array of permitted operations (`read`, `publish`, `govern`).
+- `operations`: Array of permitted operations (`read`, `publish`, `prune`, `govern`). `prune` lets a write the token may already make declare `retention` (§9.9); it implies no other operation, and none implies it. A broker MAY carry it on the writes of identities its operator names.
 
 **Governance documents**: paths under `/.well-known/demarkus/` (publish policy, layout template, style guide, world descriptor) steer every other writer. A server MAY restrict them per world; on a restricting world, PUBLISH, APPEND and ARCHIVE of such a path MUST require the `govern` operation instead of `publish`, and the server MUST answer a writer without it `not-permitted`. The check MUST run on the path slash-cleaned and case-folded, so a spelling variant cannot reach the same document. `govern` does not imply `publish`, nor `publish` `govern`. A restricting server SHOULD issue `govern` only to operator credentials, never to an agent's token; a broker MAY carry it on the writes of identities its operator names as governors, each of which must still hold write access to the world.
 - `expires`: OPTIONAL RFC 3339 timestamp. If present, the token is invalid after this time.

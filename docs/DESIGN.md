@@ -880,7 +880,7 @@ User C cached: v38, v39, v40, v41
 - Verify via content hashes
 - Re-host full version history
 
-This prevents historical revisionism - you can't just delete inconvenient past versions.
+This limits historical revisionism: a server can delete its own old versions (with the `prune` permission), but not the copies others hold.
 
 ## Caching Strategy
 
@@ -1137,7 +1137,7 @@ Immutable versioning is particularly powerful in agent workflows:
 
 **Reproducible Workflows**: An agent can reference specific versions in its outputs: "Based on [API spec v12](/docs/api.md/v12), here's the implementation." Another agent or a human can verify the source hasn't changed since the recommendation was made.
 
-**Rollback**: If an agent writes something incorrect, the previous version is always there. No data is lost. This maps directly to the protocol's core invariant: version immutability is vital.
+**Rollback**: If an agent writes something incorrect, the previous version is still there, unless a writer with the `prune` permission deleted it. A published version is never edited in place.
 
 **Distributed Verification**: Multiple agents reading the same versioned document from different mirrors can verify they're working with identical content. Same version number, same document. This enables trust in multi-agent networks without a central authority.
 

@@ -33,6 +33,7 @@ Without a valid token, write requests are rejected. Without read tokens configur
 If an attacker obtains a write token, they can:
 
 - Publish, overwrite, or archive markdown files within the token's path scope
+- Permanently delete old versions there, only if the token also has the `prune` operation
 - Nothing else: no code execution, no filesystem escape, no privilege escalation
 
 Mitigation:
@@ -40,7 +41,7 @@ Mitigation:
 - Scope tokens narrowly (e.g., `/blog/*` instead of `/*`)
 - Rotate tokens periodically
 - Review audit logs for unexpected writes
-- Every version is immutable; overwritten content is still in the version history
+- Keep `prune` off everyday and agent tokens: without it, overwritten content stays in the version history
 
 ## What a Compromised Server Gets You
 

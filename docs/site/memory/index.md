@@ -85,7 +85,7 @@ Hooks and the store check every write. The refusal says what to fix.
 | Tags and importance | Warn |
 | Writes to a soul other than the project's | Block |
 | Style (one H1, summary, size) | Warn |
-| Retention (prunes history) | Ask |
+| Retention (deletes old versions) | Ask; the server also requires the `prune` permission, off by default |
 | Secrets | Always refused |
 | Personal data | Warn |
 | Near-duplicate | Refused, naming the existing document; override with a reason |

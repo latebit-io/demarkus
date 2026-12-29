@@ -26,7 +26,7 @@ Transport is always encrypted. Paths are validated. Authentication is capability
 The protocol is human‑readable. The server is small. The client is direct. The goal is **low cognitive load**, not feature sprawl.
 
 ### 5) Integrity Over Mutability
-Every write creates a new immutable version. Version history is append‑only. This prevents silent revisionism and supports independent verification.
+Every write creates a new version; a published version is never edited in place. History is kept by default, and deleting old versions takes a separate `prune` permission. A hash chain links the versions a server still holds, and the server reports whether those links are intact.
 
 ### 6) Anti‑Commercialization
 No ad‑driven incentives. No central authority. The protocol is designed to be neutral infrastructure, not a platform.

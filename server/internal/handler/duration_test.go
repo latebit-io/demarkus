@@ -22,7 +22,7 @@ import (
 func TestWriteOutcomeLogsDuration(t *testing.T) {
 	const secret = "test-duration-secret"
 	tokenStore := auth.NewTokenStore(map[string]auth.Token{
-		protocol.HashToken(secret): {Paths: []string{"/*"}, Operations: []string{"publish", "append", "archive"}},
+		protocol.HashToken(secret): {Paths: []string{"/*"}, Operations: []string{"publish", "append", "archive", protocol.OpPrune}},
 	})
 	head := "\n---\nauth: " + secret + "\n"
 	requests := []string{
@@ -137,6 +137,8 @@ func TestWriteRejectionsAreAuditLogged(t *testing.T) {
 		{"APPEND /doc.md" + head + wide + "expected-version: 1\n---\nmore\n", "append rejected", "invalid metadata", tooLarge},
 		{"APPEND /doc.md" + head + "---\nmore\n", "append rejected", "invalid expected-version", "APPEND requires expected-version metadata"},
 		{"APPEND /doc.md" + head + "expected-version: 1\n---\n", "append rejected", "empty body", "append requires a body"},
+		{"PUBLISH /doc.md" + head + "retention: 1\n---\n# One\n", "publish rejected", "prune not permitted", "requires the prune operation"},
+		{"APPEND /doc.md" + head + "retention: 1\nexpected-version: 1\n---\nmore\n", "append rejected", "prune not permitted", "requires the prune operation"},
 		// Each request fits; the store refuses what the append merges to.
 		{"PUBLISH /doc.md" + head + nearFull + "---\n# One\n", "publish", "", ""},
 		{"APPEND /doc.md" + head + "owner: " + strings.Repeat("o", 64) + "\nexpected-version: 1\n---\nmore\n", "append rejected", "merged metadata invalid", tooLarge},

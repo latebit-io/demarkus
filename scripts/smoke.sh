@@ -286,6 +286,17 @@ replica_pair() {
   stop_replica_b
 }
 
+pruning() {
+  local D="$1/pruning/p.md"
+  expect "prune token publishes with retention" 'created' -- "${C[@]}" -X PUBLISH -yes -auth "$P" -expected-version 0 -meta retention=5 -body "# P1" "$D"
+  expect "publish token updates a retained document" 'created' -- "${C[@]}" -X PUBLISH -auth "$W" -expected-version 1 -body "# P2" "$D"
+  expect "publish with retention names the missing prune" 'requires the prune operation' -- "${C[@]}" -X PUBLISH -yes -auth "$W" -expected-version 2 -meta retention=1 -body "# P3" "$D"
+  expect "append with retention is not permitted" 'not-permitted' -- "${C[@]}" -X APPEND -yes -auth "$W" -expected-version 2 -meta retention=1 -body "more" "$D"
+  expect "the refused writes kept both versions" 'total=2' -- "${C[@]}" -X VERSIONS "$D"
+  expect "prune token deletes old versions" 'created' -- "${C[@]}" -X PUBLISH -yes -auth "$P" -expected-version 2 -meta retention=1 -body "# P3" "$D"
+  expect "only the newest version is left" 'total=1' -- "${C[@]}" -X VERSIONS "$D"
+}
+
 # policy <url>: the write policy as the knowledge server enforces it.
 policy() {
   local U=$1
@@ -411,6 +422,7 @@ smoke_file() {
   }
   start_file || return 1
   verbs "$U"
+  pruning "$U"
   mcp_tools "$U"
   start_watch "$U"
   watch_stream "$U"
@@ -479,6 +491,7 @@ EOF
   expect "the policy seed is logged" 'seeded the initial write policy' -- cat "$WORK/file-world.log"
   refute "no GCS client was built" 'GCS' -- cat "$WORK/file-world.log"
   verbs "$U"
+  pruning "$U"
   policy "$U"
   start_watch "$U"
   watch_stream "$U"
@@ -546,6 +559,7 @@ EOF
   expect "genesis in the empty bucket is logged" 'created a new world' -- cat "$WORK/knowledge.log"
   expect "the policy seed is logged" 'seeded the initial write policy' -- cat "$WORK/knowledge.log"
   verbs "$U"
+  pruning "$U"
   policy "$U"
   start_watch "$U"
   watch_stream "$U"
@@ -566,9 +580,10 @@ EOF
 : >"$WORK/tokens.toml"
 chmod 600 "$WORK/tokens.toml"
 W=$(mint writer '/**' publish)
+P=$(mint pruner '/**' publish,prune)
 G=$(mint governor '/.well-known/demarkus/**' govern)
 R=$(mint reader '/private/**' read)
-if [ -z "$W" ] || [ -z "$G" ] || [ -z "$R" ]; then
+if [ -z "$W" ] || [ -z "$P" ] || [ -z "$G" ] || [ -z "$R" ]; then
   echo "FAIL  setup: mint tokens" >&2
   exit 1
 fi

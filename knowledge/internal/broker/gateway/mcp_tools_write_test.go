@@ -461,12 +461,10 @@ func TestHandleMarkPublishShowsTheWorldsWarning(t *testing.T) {
 	}
 }
 
-// A governor's publish carries govern; the same writer without the list
-// does not, so a restricted world refuses her governance write.
-func TestHandleMarkPublishGrantsGovernToGovernors(t *testing.T) {
-	for _, governors := range [][]string{{brokertest.AliceClaims().Email}, nil} {
+func TestHandleMarkPublishCarriesWritePrivileges(t *testing.T) {
+	for _, emails := range [][]string{{brokertest.AliceClaims().Email}, nil} {
 		cfg := mcpTestConfig()
-		cfg.Governors = governors
+		cfg.Governors, cfg.Pruners = emails, emails
 		var grants []protocol.Grant
 		d := &fakeDispatcher{PublishFn: func(ctx context.Context, _ fetch.WriteRequest) (fetch.Result, error) {
 			grant, _ := protocol.GrantFrom(ctx)
@@ -479,8 +477,8 @@ func TestHandleMarkPublishGrantsGovernToGovernors(t *testing.T) {
 		})); err != nil {
 			t.Fatalf("handleMarkPublish: %v", err)
 		}
-		if want := governors != nil; len(grants) != 1 || grants[0].Govern != want {
-			t.Errorf("governors %v: grants %+v, want one with govern %v", governors, grants, want)
+		if want := emails != nil; len(grants) != 1 || grants[0].Govern != want || grants[0].Prune != want {
+			t.Errorf("listed %v: grants %+v, want one with govern and prune %v", emails, grants, want)
 		}
 	}
 }
