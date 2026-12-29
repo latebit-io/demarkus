@@ -201,6 +201,50 @@ func TestLongQueriesCountSectionsLeftOut(t *testing.T) {
 	}
 }
 
+func TestClosestNamesLeftOutDocuments(t *testing.T) {
+	c := New()
+	for _, name := range []string{"a", "b"} {
+		putDoc(c, "/"+name+"-row.md", "# Row\n\nzebra yak otter\n\n## Weak\n\nzebra\n", nil)
+	}
+	putDoc(c, "/tagged.md", "# Tagged\n\n## Others\n\nzebra crossing a long road with many more words\n\n## Stripes\n\nzebra\n", map[string]string{"tags": "zebra"})
+	for _, name := range []string{"a", "b", "c"} {
+		putDoc(c, "/plain-"+name+".md", "# P\n\nzebra\n", nil)
+	}
+	const query = "zebra yak otter ibis quokka"
+	want := []protocol.NearMiss{{Terms: 1, Path: "/tagged.md", Anchor: "stripes"}, {Terms: 1, Path: "/plain-a.md", Anchor: "p"}, {Terms: 1, Path: "/plain-b.md", Anchor: "p"}}
+	for _, limit := range []int{0, 1} {
+		got := mustMatches(t, c, query, Options{Match: MatchBody, Max: limit})
+		if !slices.Equal(got.Closest, want) || got.LeftOut != 7 || got.Total != 2 {
+			t.Errorf("limit %d: closest %v of %d, total %d; want %v of 7, total 2", limit, got.Closest, got.LeftOut, got.Total, want)
+		}
+	}
+	hidden := Options{Match: MatchBody, Skip: func(path string) bool { return path == "/tagged.md" }}
+	if got := mustMatches(t, c, query, hidden); slices.ContainsFunc(got.Closest, func(m protocol.NearMiss) bool { return m.Path == "/tagged.md" }) || len(got.Closest) != 3 {
+		t.Errorf("closest names a skipped document: %v", got.Closest)
+	}
+}
+
+func TestClosestSkipsHugeAnchors(t *testing.T) {
+	c := New()
+	huge := strings.Repeat("漢", 100_000)
+	putDoc(c, "/huge.md", "# zebra "+huge+"\n\nzebra\n", nil)
+	putDoc(c, "/mixed.md", "# zebra "+huge+"\n\nzebra\n\n## Short\n\nzebra\n", nil)
+	got := mustMatches(t, c, "zebra yak otter", Options{Match: MatchBody})
+	if want := []protocol.NearMiss{{Terms: 1, Path: "/mixed.md", Anchor: "short"}}; !slices.Equal(got.Closest, want) || got.LeftOut != 3 {
+		t.Errorf("closest = %d names of %d, want %v of 3", len(got.Closest), got.LeftOut, want)
+	}
+}
+
+func TestClosestPutsMoreTermsFirst(t *testing.T) {
+	c := New()
+	putDoc(c, "/one.md", "# O\n\nzebra\n", nil)
+	putDoc(c, "/two.md", "# T\n\nzebra yak\n", nil)
+	got := mustMatches(t, c, "zebra yak otter ibis quokka", Options{Match: MatchBody})
+	if want := []protocol.NearMiss{{Terms: 2, Path: "/two.md", Anchor: "t"}, {Terms: 1, Path: "/one.md", Anchor: "o"}}; !slices.Equal(got.Closest, want) {
+		t.Errorf("closest = %v, want %v", got.Closest, want)
+	}
+}
+
 func TestLeftOutOnlyWhenRowsHaveRoom(t *testing.T) {
 	for full, want := range map[int]int{8: 3, 9: 3, 10: 0, 12: 0} {
 		c := New()
@@ -211,7 +255,7 @@ func TestLeftOutOnlyWhenRowsHaveRoom(t *testing.T) {
 			putDoc(c, fmt.Sprintf("/weak%d.md", i), "# W\n\nzebra\n", nil)
 		}
 		for _, limit := range []int{0, 1} {
-			if got := mustMatches(t, c, "zebra yak", Options{Match: MatchBody, Max: limit}); got.LeftOut != want || got.Total != full {
+			if got := mustMatches(t, c, "zebra yak", Options{Match: MatchBody, Max: limit}); got.LeftOut != want || got.Total != full || len(got.Closest) != want {
 				t.Errorf("%d full rows, limit %d: total %d, left out %d; want left out %d", full, limit, got.Total, got.LeftOut, want)
 			}
 		}

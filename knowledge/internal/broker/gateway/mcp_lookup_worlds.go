@@ -29,6 +29,7 @@ const (
 	defaultLookupAllLimit = 10
 	maxLookupAllResults   = 1000
 	lookupAllWorkers      = 8
+	lookupAllClosest      = 3
 )
 
 type lookupAllMatch struct {
@@ -45,6 +46,13 @@ type lookupAllMatch struct {
 	partial    bool
 }
 
+type lookupAllNearMiss struct {
+	protocol.NearMiss
+	world     string
+	rank      int
+	worldRows int
+}
+
 type lookupAllFailure struct {
 	world string
 	err   error
@@ -56,6 +64,7 @@ type lookupAllWorldResult struct {
 	full      int
 	unmatched []string
 	leftOut   int
+	closest   []protocol.NearMiss
 	catalog   bool // body match requested, world answered from its catalog
 	pins      bool // the world's table had a Pins column
 	lacking   bool
@@ -132,6 +141,7 @@ type lookupAllReport struct {
 	allTerms      int
 	unmatched     []string
 	leftOut       int
+	closest       []string
 	failures      []lookupAllFailure
 	columns       render.Columns // Snippet: body match requested; Pins: pins requested
 	catalogWorlds []string       // worlds that answered a body request from the catalog
@@ -216,8 +226,8 @@ func completeCanceledLookupResults(out []lookupAllWorldResult, worlds []core.Wor
 		err = errors.New("lookup workers stopped before all worlds returned")
 	}
 	seen := make(map[string]bool, len(out))
-	for _, result := range out {
-		seen[result.world] = true
+	for i := range out {
+		seen[out[i].world] = true
 	}
 	for j := range worlds {
 		if !seen[worlds[j].Name] {
@@ -229,13 +239,15 @@ func completeCanceledLookupResults(out []lookupAllWorldResult, worlds []core.Wor
 
 // collect files each world's matches, failure and notes into the report.
 func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
-	asked := make([]lookupAllWorldResult, 0, len(results))
-	for _, result := range results {
+	unmatched := make([][]string, 0, len(results))
+	var closest []lookupAllNearMiss
+	for i := range results {
+		result := &results[i]
 		if result.lacking {
 			r.lackingWorlds = append(r.lackingWorlds, result.world)
 			continue
 		}
-		asked = append(asked, result)
+		unmatched = append(unmatched, result.unmatched)
 		if result.err != nil {
 			r.failures = append(r.failures, lookupAllFailure{world: result.world, err: result.err})
 			continue
@@ -257,25 +269,36 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 		r.matches = append(r.matches, result.matches...)
 		r.allTerms += result.full
 		r.leftOut += result.leftOut
+		for i, miss := range result.closest {
+			closest = append(closest, lookupAllNearMiss{NearMiss: miss, world: result.world, rank: i, worldRows: min(1, len(result.matches))})
+		}
 	}
-	r.unmatched = unmatchedEverywhere(asked)
+	slices.SortFunc(closest, compareNearMisses)
+	for _, miss := range closest[:min(len(closest), lookupAllClosest)] {
+		r.closest = append(r.closest, render.Location(qualifiedLookupURL(miss.world, miss.Path), miss.Anchor))
+	}
+	r.unmatched = unmatchedEverywhere(unmatched)
 	sort.Slice(r.failures, func(i, j int) bool { return r.failures[i].world < r.failures[j].world })
 	sort.Strings(r.lackingWorlds)
 	sort.Strings(r.catalogWorlds)
 	sort.Strings(r.pinlessWorlds)
 }
 
-func unmatchedEverywhere(results []lookupAllWorldResult) []string {
-	if len(results) == 0 {
+func compareNearMisses(a, b lookupAllNearMiss) int {
+	return cmp.Or(cmp.Compare(b.Terms, a.Terms), cmp.Compare(b.worldRows, a.worldRows), cmp.Compare(a.rank, b.rank), cmp.Compare(a.world, b.world))
+}
+
+func unmatchedEverywhere(answers [][]string) []string {
+	if len(answers) == 0 {
 		return nil
 	}
 	worlds := make(map[string]int)
-	for i := range results {
-		for _, term := range results[i].unmatched {
+	for _, terms := range answers {
+		for _, term := range terms {
 			worlds[term]++
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(results[0].unmatched), func(term string) bool { return worlds[term] < len(results) })
+	return slices.DeleteFunc(slices.Clone(answers[0]), func(term string) bool { return worlds[term] < len(answers) })
 }
 
 func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllWorldResult, error) {
@@ -288,6 +311,10 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 		return lookupAllWorldResult{}, err
 	}
 	leftOut, err := fetch.LeftOut(result.Response)
+	if err != nil {
+		return lookupAllWorldResult{}, err
+	}
+	closest, err := fetch.Closest(result.Response)
 	if err != nil {
 		return lookupAllWorldResult{}, err
 	}
@@ -312,7 +339,7 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 	if err != nil || want != len(matches) {
 		return lookupAllWorldResult{}, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
 	}
-	return lookupAllWorldResult{matches: matches, full: full, unmatched: fetch.UnmatchedTerms(result.Response, query), leftOut: leftOut, pins: table.Pins}, nil
+	return lookupAllWorldResult{matches: matches, full: full, unmatched: fetch.UnmatchedTerms(result.Response, query), leftOut: leftOut, closest: closest, pins: table.Pins}, nil
 }
 
 func (m *lookupAllMatch) holdsEvery(query string) bool {
@@ -365,12 +392,7 @@ func (r *lookupAllReport) table() string {
 	b.WriteString(render.LookupHeader(r.columns))
 	for i := range r.matches {
 		match := &r.matches[i]
-		// The anchor rides after escaping: a slug cannot break the table,
-		// and the agent hands the row to mark_fetch as is.
-		location := lookuptable.Escape(qualifiedLookupURL(match.world, match.path))
-		if match.anchor != "" {
-			location += "#" + match.anchor
-		}
+		location := render.Location(qualifiedLookupURL(match.world, match.path), match.anchor)
 		fmt.Fprintf(&b, "| %s | %.2f | %s | %s |", location, match.importance,
 			lookuptable.Escape(match.title), lookuptable.Escape(match.tags))
 		if r.columns.Snippet {
@@ -384,7 +406,7 @@ func (r *lookupAllReport) table() string {
 	if r.columns.Snippet {
 		b.WriteString(render.PartialNote(r.shownFull(), len(r.matches)))
 		b.WriteString(render.UnmatchedNote(r.unmatched))
-		b.WriteString(render.LeftOutNote(r.leftOut))
+		b.WriteString(render.LeftOutNote(r.leftOut, r.closest))
 	}
 	if len(r.catalogWorlds) > 0 {
 		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ") + "; " + mcpfmt.NotAbsence))

@@ -276,6 +276,18 @@ func AllTerms(resp protocol.Response, rows int) (int, error) {
 // LeftOut counts sections below the term threshold; zero when unsent.
 func LeftOut(resp protocol.Response) (int, error) { return bodyCount(resp, "left-out", 0) }
 
+// Closest names the best left-out documents; nil when unsent.
+func Closest(resp protocol.Response) ([]protocol.NearMiss, error) {
+	if resp.Metadata["match"] != protocol.MatchBody || resp.Metadata["left-out"] == "" {
+		return nil, nil
+	}
+	closest, err := protocol.ParseNearMisses(resp.Metadata["left-out-closest"])
+	if err != nil {
+		return nil, fmt.Errorf("malformed LOOKUP response: %w", err)
+	}
+	return closest, nil
+}
+
 func bodyCount(resp protocol.Response, key string, unsent int) (int, error) {
 	value, sent := resp.Metadata[key]
 	if !sent || resp.Metadata["match"] != protocol.MatchBody {

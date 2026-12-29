@@ -696,8 +696,6 @@ func TestLookupWorldsNamesTermsNoWorldMatches(t *testing.T) {
 }
 
 func TestLookupWorldsSumsLeftOutSections(t *testing.T) {
-	cfg := mcpTestConfig()
-	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
 	body := func(leftOut string) fetch.Result {
 		res := bodyLookupResult()
 		if leftOut != "" {
@@ -717,18 +715,8 @@ func TestLookupWorldsSumsLeftOutSections(t *testing.T) {
 		{name: "none", teamA: body(""), teamB: body("")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
-				if r.Host == "team-b" {
-					return tt.teamB, nil
-				}
-				return tt.teamA, nil
-			}}
-			res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "payroll transfer approval", "match": "body", "verbose": true}))
-			if err != nil || res.IsError {
-				t.Fatalf("err %v res %+v", err, res)
-			}
-			text := toolResultText(t, res)
-			header, note := fmt.Sprintf("left-out: %d\n", tt.want), render.LeftOutNote(tt.want)
+			text := lookupTwoWorlds(t, tt.teamA, tt.teamB)
+			header, note := fmt.Sprintf("left-out: %d\n", tt.want), render.LeftOutNote(tt.want, nil)
 			if tt.want == 0 {
 				header, note = "left-out", "left out"
 			}
@@ -736,6 +724,57 @@ func TestLookupWorldsSumsLeftOutSections(t *testing.T) {
 				t.Errorf("want %d left out in header and note:\n%s", tt.want, text)
 			}
 		})
+	}
+}
+
+func lookupTwoWorlds(t *testing.T, teamA, teamB fetch.Result) string {
+	t.Helper()
+	cfg := mcpTestConfig()
+	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
+	d := &fakeDispatcher{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+		if r.Host == "team-b" {
+			return teamB, nil
+		}
+		return teamA, nil
+	}}
+	res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", map[string]any{"query": "payroll transfer approval", "match": "body", "verbose": true}))
+	if err != nil || res.IsError {
+		t.Fatalf("err %v res %+v", err, res)
+	}
+	return toolResultText(t, res)
+}
+
+func closestLookupResult(closest string, rows ...render.LookupRow) fetch.Result {
+	res := bodyLookupResult(rows...)
+	res.Response.Metadata["left-out"], res.Response.Metadata["left-out-closest"] = "4", closest
+	return res
+}
+
+func TestLookupWorldsNamesClosestOverall(t *testing.T) {
+	row := render.LookupRow{Path: "/row.md", Title: "Row"}
+	for _, tt := range []struct {
+		name         string
+		teamA, teamB fetch.Result
+		want         []string
+	}{
+		{"more terms first", closestLookupResult("1:/a1.md 1:/a2.md", row), closestLookupResult("3:/b1.md#x 2:/b2.md", row), []string{"mark://team-b/b1.md#x", "mark://team-b/b2.md", "mark://team-a/a1.md"}},
+		{"equal terms, world with rows first", closestLookupResult("1:/a1.md"), closestLookupResult("1:/b1.md 1:/b2.md", row), []string{"mark://team-b/b1.md", "mark://team-b/b2.md", "mark://team-a/a1.md"}},
+		{"equal terms and rows, by rank then world", closestLookupResult("1:/a1.md 1:/a2.md", row), closestLookupResult("1:/b1.md", row), []string{"mark://team-a/a1.md", "mark://team-b/b1.md", "mark://team-a/a2.md"}},
+		{"one world names none", closestLookupResult("1:/a1.md", row), closestLookupResult("", row), []string{"mark://team-a/a1.md"}},
+		{"no names", closestLookupResult("", row), closestLookupResult("", row), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if text, note := lookupTwoWorlds(t, tt.teamA, tt.teamB), render.LeftOutNote(8, tt.want); !strings.Contains(text, note) {
+				t.Errorf("want note %q in:\n%s", note, text)
+			}
+		})
+	}
+}
+
+func TestLookupWorldsReportsMalformedClosest(t *testing.T) {
+	text := lookupTwoWorlds(t, bodyLookupResult(), closestLookupResult("/no-count.md"))
+	if !strings.Contains(text, "status: partial") || !strings.Contains(text, "| team-b | malformed LOOKUP response: left-out-closest") {
+		t.Errorf("malformed names not reported:\n%s", text)
 	}
 }
 

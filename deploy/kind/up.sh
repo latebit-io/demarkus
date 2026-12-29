@@ -701,8 +701,8 @@ for form in "mark_lookup \"url\":\"mark://$WORLD/\"," "mark_lookup \"url\":\"/sm
   answers "$form returns a partial match and names the absent word" \
     "all-terms: 0.*unmatched-terms: nosuchword.*$SEARCH#refunds" \
     "$name" "{$SCOPE\"query\":\"invoice $CLIENT_STATE nosuchword\",\"match\":\"body\",\"verbose\":true}"
-  answers "$form counts the section it leaves out" \
-    "matches: 0.*left-out: 1.*too few of the query words: 1;" \
+  answers "$form counts and names the section it leaves out" \
+    "matches: 0.*left-out: 1.*too few of the query words: 1; closest: [^ ]*$SEARCH" \
     "$name" "{$SCOPE\"query\":\"$CLIENT_STATE nosuchword otherword\",\"match\":\"body\",\"verbose\":true}"
 done
 tool mark_archive "{\"url\":\"mark://$WORLD$SEARCH\"}"

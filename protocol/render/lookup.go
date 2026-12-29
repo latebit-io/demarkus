@@ -15,6 +15,7 @@ type Lookup struct {
 	AllTerms            int
 	Unmatched           []string
 	LeftOut             int
+	Closest             []protocol.NearMiss
 }
 
 // PartialNote trails a table that holds partial rows.
@@ -37,12 +38,16 @@ func UnmatchedNote(terms []string) string {
 	return "\nnote: matched nothing in the documents searched, reword or drop: " + Escape(strings.Join(terms, ", ")) + "\n"
 }
 
-// LeftOutNote counts sections holding too few query terms to list.
-func LeftOutNote(sections int) string {
+// LeftOutNote counts left-out sections and names the closest locations.
+func LeftOutNote(sections int, closest []string) string {
 	if sections <= 0 {
 		return ""
 	}
-	return "\nnote: sections left out for holding too few of the query words: " + strconv.Itoa(sections) + "; search fewer words, or the catalog\n"
+	advice := "; "
+	if len(closest) > 0 {
+		advice = "; closest: " + strings.Join(closest, ", ") + "; fetch any that fits, "
+	}
+	return "\nnote: sections left out for holding too few of the query words: " + strconv.Itoa(sections) + advice + "search fewer words, or the catalog\n"
 }
 
 // LookupResponse is the LOOKUP response for rows, without the Pins column.
@@ -72,7 +77,14 @@ func (l Lookup) Response(rows []LookupRow) protocol.Response {
 		}
 		if l.LeftOut > 0 {
 			meta["left-out"] = strconv.Itoa(l.LeftOut)
-			sb.WriteString(LeftOutNote(l.LeftOut))
+			closest := make([]string, len(l.Closest))
+			for i, miss := range l.Closest {
+				closest[i] = Location(miss.Path, miss.Anchor)
+			}
+			if len(closest) > 0 {
+				meta["left-out-closest"] = protocol.FormatNearMisses(l.Closest)
+			}
+			sb.WriteString(LeftOutNote(l.LeftOut, closest))
 		}
 	}
 	return protocol.Response{Status: protocol.StatusOK, Metadata: meta, Body: sb.String()}

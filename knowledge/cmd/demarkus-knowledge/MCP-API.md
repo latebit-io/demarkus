@@ -287,7 +287,8 @@ function words such as "the" and "where" do not count; a query with one
 other word needs only that one. A further note names query words that
 matched nothing under the scope and filter; reword or drop those. When
 a world has fewer than 10 rows, a note counts its sections left out for
-holding too few of the words; search fewer words, or the catalog. A
+holding too few of the words and names up to 3 of the closest documents
+without a row; fetch any that fits, search fewer words, or the catalog. A
 world without body match answers from its catalog and the tool appends a
 note saying so. Returns `matches` (the row count). Dispatched
 unauthenticated like the other reads.
@@ -310,7 +311,8 @@ come first, then partial rows, and a note marks the partial ones.
 Worlds that answered from their catalog, sent no `Pins` column, or lack
 the directory are listed in a note. Words that matched nothing are named
 only when every world reports them; sections left out are counted over
-all worlds. Successful matches remain available
+all worlds, and the 3 closest overall are named: most query words first,
+then worlds that returned rows. Successful matches remain available
 when some worlds fail; those failures are listed in a `status: partial`
 response. If every world fails, or none has the directory, the tool
 returns an error.

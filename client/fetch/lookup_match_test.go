@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,6 +121,26 @@ func TestLeftOut(t *testing.T) {
 	} {
 		if got, err := LeftOut(protocol.Response{Metadata: tt.meta}); got != tt.want || (err != nil) != tt.wantErr {
 			t.Errorf("%s: LeftOut = %d, %v; want %d, error %v", tt.name, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
+func TestClosest(t *testing.T) {
+	const sent = "2:/a.md#rounding"
+	for _, tt := range []struct {
+		name    string
+		meta    map[string]string
+		want    []protocol.NearMiss
+		wantErr bool
+	}{
+		{name: "older server", meta: map[string]string{"match": "body", "left-out": "3"}},
+		{name: "catalog answer", meta: map[string]string{"match": "catalog", "left-out-closest": sent}},
+		{name: "reported", meta: map[string]string{"match": "body", "left-out": "3", "left-out-closest": sent}, want: []protocol.NearMiss{{Terms: 2, Path: "/a.md", Anchor: "rounding"}}},
+		{name: "malformed", meta: map[string]string{"match": "body", "left-out": "3", "left-out-closest": "/a.md"}, wantErr: true},
+		{name: "names without a count", meta: map[string]string{"match": "body", "left-out-closest": sent}},
+	} {
+		if got, err := Closest(protocol.Response{Metadata: tt.meta}); !slices.Equal(got, tt.want) || (err != nil) != tt.wantErr {
+			t.Errorf("%s: Closest = %v, %v; want %v, error %v", tt.name, got, err, tt.want, tt.wantErr)
 		}
 	}
 }
