@@ -78,7 +78,7 @@ func (h *Handler) handleFetch(ctx context.Context, call *readCall) {
 			// Check if the path is a directory — serve index.md or auto-generate listing.
 			isDir, dirErr := reader.IsDir(ctx, req.Path)
 			if dirErr != nil && !errors.Is(dirErr, storagebackend.ErrNotFound) {
-				h.logger.Error("isdir check failed", "path", sanitize(req.Path), "error", dirErr)
+				h.logReadError("isdir check failed", req.Path, dirErr)
 				h.writeError(w, protocol.StatusServerError, "internal error")
 				return
 			}
@@ -90,7 +90,7 @@ func (h *Handler) handleFetch(ctx context.Context, call *readCall) {
 			h.writeError(w, protocol.StatusNotFound, req.Path+" not found")
 			return
 		}
-		h.logger.Error("fetch failed", "path", sanitize(req.Path), "error", err)
+		h.logReadError("fetch failed", req.Path, err)
 		h.writeError(w, protocol.StatusServerError, "internal error")
 		return
 	}
@@ -251,7 +251,7 @@ func (h *Handler) handleVersions(ctx context.Context, call *readCall) {
 			h.writeError(w, protocol.StatusNotFound, reqPath+" not found")
 			return
 		}
-		h.logger.Error("versions failed", "path", sanitize(reqPath), "error", err)
+		h.logReadError("versions failed", reqPath, err)
 		h.writeError(w, protocol.StatusServerError, "internal error")
 		return
 	}
@@ -260,7 +260,7 @@ func (h *Handler) handleVersions(ctx context.Context, call *readCall) {
 	chainValid := true
 	if err := reader.VerifyChain(ctx, reqPath); err != nil {
 		if !errors.Is(err, storefmt.ErrIntegrity) {
-			h.logger.Error("chain verification failed", "path", sanitize(reqPath), "error", err)
+			h.logReadError("chain verification failed", reqPath, err)
 			h.writeError(w, protocol.StatusServerError, "internal error")
 			return
 		}
@@ -282,4 +282,12 @@ func stampVersion(meta map[string]string, doc *storefmt.Document) {
 	meta["modified"] = doc.Modified.Format(time.RFC3339)
 	meta["etag"] = doc.ETag
 	meta["content-hash"] = storefmt.ContentHash(doc.Content)
+}
+
+func (h *Handler) logReadError(msg, path string, err error) {
+	if errors.Is(err, context.Canceled) {
+		h.logger.Debug("request canceled", "path", sanitize(path))
+		return
+	}
+	h.logger.Error(msg, "path", sanitize(path), "error", err)
 }

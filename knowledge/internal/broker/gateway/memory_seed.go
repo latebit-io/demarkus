@@ -160,7 +160,7 @@ func (g *Gateway) seedMemoryWorld(ctx context.Context, w *core.WorldConfig) bool
 	case protocol.StatusNotFound:
 		// fresh world; seed below
 	default:
-		g.deps.Log.Warn("memory seed check returned unexpected status", "world", w.Name, "status", result.Response.Status)
+		g.deps.Log.Warn("memory seed check returned unexpected status", "world", w.Name, "response_status", result.Response.Status)
 		return false
 	}
 	// The tenant's own grant gates the seed; the writes run under a broker
@@ -200,6 +200,6 @@ func (g *Gateway) publishMemorySeedDoc(ctx context.Context, w *core.WorldConfig,
 	case protocol.StatusCreated, protocol.StatusOK, protocol.StatusConflict:
 		return true // conflict = another replica or the user won the race; fine
 	}
-	g.deps.Log.Warn("memory seed publish returned unexpected status", "world", w.Name, "path", doc.path, "status", pres.Response.Status)
+	g.deps.Log.Warn("memory seed publish returned unexpected status", "world", w.Name, "path", doc.path, "response_status", pres.Response.Status)
 	return false
 }

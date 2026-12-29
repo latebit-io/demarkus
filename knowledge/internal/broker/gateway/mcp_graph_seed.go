@@ -90,7 +90,7 @@ func (g *Gateway) seedWorldGraph(ctx context.Context, state *gatewayGraph, world
 			return state.ownedRows(nodes, edges)
 		},
 		Problem: func(p graphstore.SeedProblem) {
-			g.deps.Log.Warn("graph seed failed", "world", p.Owner, "step", p.Step, "path", p.Path, "status", p.Status, "err", p.Err)
+			g.deps.Log.Warn("graph seed failed", "world", p.Owner, "step", p.Step, "path", p.Path, "response_status", p.Status, "err", p.Err)
 		},
 	}
 	if g.deps.Federated[worldName] {

@@ -472,7 +472,7 @@ func (endpoint *runtimeEndpoint) serve(ctx context.Context, remote net.Addr, str
 
 func (endpoint *runtimeEndpoint) refuse(stream quicserve.Stream, remote net.Addr, resp protocol.Response) {
 	if _, err := resp.WriteTo(boundedWriter{stream: stream, budget: endpoint.runtime.budget()}); err != nil {
-		endpoint.logger.Warn("writing refusal", "status", resp.Status, "ip", ratelimit.ExtractIP(remote), "error", err)
+		endpoint.logger.Warn("writing refusal", "response_status", resp.Status, "ip", ratelimit.ExtractIP(remote), "error", err)
 	}
 }
 
