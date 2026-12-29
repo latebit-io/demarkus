@@ -142,7 +142,7 @@ dedup, below.
 ## How are documents updated, and how do they keep their meaning?
 
 - No partial update: fetch, edit, republish the whole body at the version you read. Conflicts return a merge candidate instead of overwriting.
-- Old meaning is never lost; every version stays fetchable at its pinned number.
+- Old meaning is kept by default: a version stays fetchable at its pinned number unless a writer with the `prune` permission deletes it.
 - One subject, one owner: updates go to the existing document, and `rel-supersedes` records meaning that moved elsewhere.
 - Limit: nothing verifies an update preserved meaning. That is agent judgment plus the human gate, and renaming a heading silently breaks inbound anchors.
 
@@ -163,7 +163,7 @@ The protocol has no central authority or registry. Note the deployment does not 
 that property.
 
 - Anyone can run a server; content mirrors freely; every client that caches is a mirror.
-- Each version carries a `content-hash`, which is what lets agents on different mirrors confirm they hold identical content. The hash chain is a separate guarantee: it proves one server has not rewritten its own history. VERSIONS returns no per-version hashes, so the chain is not a cross-mirror check.
+- Each version carries a `content-hash`, which is what lets agents on different mirrors confirm they hold identical content. The hash chain is a separate check: it shows that the versions a server still holds link to each other. It does not show that older versions were deleted, nor vouch for the newest one. VERSIONS returns no per-version hashes, so the chain is not a cross-mirror check.
 - A server per world makes the ownership boundary physical: own store, token file, writer allowlist, release. Blast radius stays contained.
 - A memory is the same `demarkus-server` binary at personal scale.
 - Worth saying plainly at review: this deployment is centrally administered by design, with one broker, an OIDC org gate, a domain allowlist, and per-world writer allowlists. The protocol is decentralized; this instance is not.
@@ -235,7 +235,7 @@ Capability tokens on the server; SSO at the broker.
 - Each write creates a new version linked by a SHA-256 hash chain over the previous version's raw bytes.
 - `mark_versions` validates the chain oldest-first and reports `chain-valid` or `chain-error`.
 - Nothing is deleted by default. `mark_archive` keeps full history, but it does more than hide: the document stops returning a body at its path, drops out of the lookup catalog, and rejects further writes until it is unarchived by publishing an empty body.
-- The one destructive path is `metadata.retention`, which permanently prunes old versions. It exists for generated documents; clients warn before applying it elsewhere.
+- The one destructive path is `metadata.retention`, which permanently deletes old versions. It exists for generated documents. The server refuses it unless the writer has the `prune` permission, and the CLI and the plugins with write gates ask before sending it. Updates without `retention` delete nothing.
 
 ## Why no full-text or semantic search?
 

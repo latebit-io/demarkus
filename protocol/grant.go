@@ -31,6 +31,7 @@ type Grant struct {
 	// (storefmt.GeneratedGraphTarget): derived by its holder, never authored.
 	// Paths still bound it.
 	Graph bool
+	Prune bool
 }
 
 // GovernancePrefix holds the documents that steer every writer: publish
@@ -40,6 +41,9 @@ const GovernancePrefix = "/.well-known/demarkus/"
 // OpGovern is the token operation that writes governance documents on a
 // world that restricts them; publish does not imply it, nor it publish.
 const OpGovern = "govern"
+
+// OpPrune is the token operation that permits setting retention.
+const OpPrune = "prune"
 
 // Gate admits one request a bearer listener read: the grant to serve it
 // under, or a refusal (ErrNotPermitted, else unauthorized).

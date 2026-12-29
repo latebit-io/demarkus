@@ -51,6 +51,9 @@ func (c *Config) validate() error {
 	if err := normalizeList("governors", c.Governors); err != nil {
 		return err
 	}
+	if err := normalizeList("pruners", c.Pruners); err != nil {
+		return err
+	}
 	if err := c.Provisioning.validate(); err != nil {
 		return err
 	}

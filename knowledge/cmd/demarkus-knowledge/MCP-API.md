@@ -386,6 +386,11 @@ are never kept. A `note:` lists the keys kept, the tags and overrides
 dropped, and a kept `title` whose heading changed. The gateway reads the
 replaced version first; when it cannot, nothing is published.
 
+`retention` permanently deletes older versions, so it needs the `prune`
+permission: an email in `broker.pruners`, for memory worlds too.
+Anyone else gets `not-permitted` and nothing is stored. Updates without
+`retention` never need it.
+
 Every publish is held to the style rules (one `# H1` with a summary
 under it, unique status-free headings, no frontmatter fence, no em
 dashes, hubs as links plus one line each, a body under the 8 KB fetch

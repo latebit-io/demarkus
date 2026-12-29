@@ -299,6 +299,8 @@ broker:
   # the world's allow. Non-empty restricts knowledge worlds; empty keeps them open.
   governors: []
 
+  pruners: []
+
   # Registered confidential web clients (RFC 6749 2.1), such as the library.
   # Each entry sets exactly one of clientSecret (hashed at load),
   # clientSecretHash (sha256 hex) or existingSecretRef (the Secret the web

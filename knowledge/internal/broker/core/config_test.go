@@ -471,6 +471,20 @@ func TestLoadConfig(t *testing.T) {
 			},
 		},
 		{
+			name: "pruners normalized to lowercase",
+			body: validConfig + "\npruners: [\"  Alice@Example.COM \"]\n",
+			validate: func(t *testing.T, c *Config) {
+				if want := []string{"alice@example.com"}; !slices.Equal(c.Pruners, want) {
+					t.Errorf("pruners = %v, want %v", c.Pruners, want)
+				}
+			},
+		},
+		{
+			name:    "pruners empty entry rejected",
+			body:    validConfig + "\npruners: [\"alice@example.com\", \" \"]\n",
+			wantErr: "pruners[1] is empty",
+		},
+		{
 			name:    "governors empty entry rejected",
 			body:    validConfig + "\ngovernors: [\"alice@example.com\", \" \"]\n",
 			wantErr: "governors[1] is empty",

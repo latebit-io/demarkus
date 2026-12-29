@@ -96,6 +96,19 @@ func (h *Handler) rejectRequest(call *writeCall, status, reason, message string)
 	h.writeError(call.w, status, message)
 }
 
+func (h *Handler) admitMeta(ctx context.Context, call *writeCall) (map[string]string, bool) {
+	meta, err := writeMeta(ctx, &call.req)
+	if err != nil {
+		h.rejectRequest(call, protocol.StatusBadRequest, "invalid metadata", err.Error())
+		return nil, false
+	}
+	if storefmt.RetentionValue(meta) > 0 && !call.mayPrune {
+		h.rejectRequest(call, protocol.StatusNotPermitted, "prune not permitted", "permission denied: retention deletes old versions and requires the "+protocol.OpPrune+" operation")
+		return nil, false
+	}
+	return meta, true
+}
+
 func (h *Handler) handlePublish(ctx context.Context, call *writeCall) {
 	w, req, tokenLabel := call.w, call.req, call.tokenLabel
 
@@ -111,9 +124,8 @@ func (h *Handler) handlePublish(ctx context.Context, call *writeCall) {
 		return
 	}
 
-	pubMeta, err := writeMeta(ctx, &req)
-	if err != nil {
-		h.rejectRequest(call, protocol.StatusBadRequest, "invalid metadata", err.Error())
+	pubMeta, ok := h.admitMeta(ctx, call)
+	if !ok {
 		return
 	}
 
@@ -270,9 +282,8 @@ func (h *Handler) handleAppend(ctx context.Context, call *writeCall) {
 		return
 	}
 
-	pubMeta, err := writeMeta(ctx, &req)
-	if err != nil {
-		h.rejectRequest(call, protocol.StatusBadRequest, "invalid metadata", err.Error())
+	pubMeta, ok := h.admitMeta(ctx, call)
+	if !ok {
 		return
 	}
 

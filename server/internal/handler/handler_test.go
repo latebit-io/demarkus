@@ -2799,7 +2799,7 @@ func testHandlePublish_Retention(t *testing.T, newBackend backendFactory) {
 	tokenStore := auth.NewTokenStore(map[string]auth.Token{
 		protocol.HashToken(testSecret): {
 			Paths:      []string{"/*"},
-			Operations: []string{"publish"},
+			Operations: []string{"publish", protocol.OpPrune},
 		},
 	})
 
@@ -2915,7 +2915,7 @@ func testHandleAppend_Retention(t *testing.T, newBackend backendFactory) {
 	tokenStore := auth.NewTokenStore(map[string]auth.Token{
 		protocol.HashToken(testSecret): {
 			Paths:      []string{"/*"},
-			Operations: []string{"publish"},
+			Operations: []string{"publish", protocol.OpPrune},
 		},
 	})
 

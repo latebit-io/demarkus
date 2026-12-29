@@ -198,6 +198,16 @@ A descriptive label is how you'll know which entry to revoke when a device is lo
 ./tools/bin/demarkus-token generate -label internal-reader -paths "/internal/**" -ops read -tokens tokens.toml
 ```
 
+### Allow deleting old versions
+
+A write that sets `retention` permanently deletes older versions, so it needs `prune` besides `publish`. Without it the server answers `not-permitted` and stores nothing. Every other write works with `publish` alone, including updates to a document that was once published with `retention`.
+
+```bash
+./tools/bin/demarkus-token generate -label graph-export -paths "/graph.md" -ops "publish,prune" -tokens tokens.toml
+```
+
+To give an existing token the permission, add `"prune"` to its `operations` in `tokens.toml`; the server reloads the file by itself. On a knowledge server, list the person's email in `broker.pruners`. That covers every world they can write to, a hosted memory included; nobody has it by default.
+
 ### Join URLs (`demarkus-token join`)
 
 A join URL packs the host and token into one paste-able string, so onboarding a device or person is a single step instead of "here's a token, now assemble the flags":

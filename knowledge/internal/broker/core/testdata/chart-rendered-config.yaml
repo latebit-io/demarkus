@@ -22,6 +22,7 @@ oidc:
     
   allowDomains: []
 governors: ["admin@example.com"]
+pruners: ["admin@example.com"]
 worlds:
   - name: "team-a"
     profile: "knowledge"
