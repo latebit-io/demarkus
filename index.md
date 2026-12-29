@@ -28,13 +28,13 @@ layout: default
 <section class="ownership" id="usefulness" aria-labelledby="usefulness-title">
   <h2 id="usefulness-title">Memory helps agents do better work</h2>
   <div>
-    <p>We gave a coding agent the same tasks with and without Demarkus memory.</p>
+    <p>We put memory to the test in 48 coding agent runs, with 160 hidden checks and 46 blind code reviews.</p>
     <ul>
       <li><p><strong>88% of checks passed</strong> with memory, 50% without.</p></li>
       <li><p><strong>7 of 10 changes were ready to merge</strong> with memory, 2 of 10 without.</p></li>
       <li><p><strong>4 corrections needed</strong> with memory, 21 without.</p></li>
     </ul>
-    <p class="first-try">December 2026 pilot with Claude Sonnet 5.6: six tasks with relevant notes, two runs each. Claude Opus 5.6 reviewed the changes for five of them.</p>
+    <p class="first-try">December 2026 pilot: Claude Sonnet 5.6 on six tasks where past decisions mattered, under four memory setups. Results compare full memory with none. Claude Opus 5.6 did the reviews; merge results cover five tasks.</p>
   </div>
 </section>
 
