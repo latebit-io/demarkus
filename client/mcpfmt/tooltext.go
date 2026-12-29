@@ -77,7 +77,7 @@ const (
 	appendRouteDesc     = "today: url names a directory and the entry lands in its dated journal"
 	appendTagsDesc      = "with route=today: comma-separated subjects of the entry, added to the journal's tags"
 	onConflictDesc      = "merge (default): merged candidate body to review and republish at publish-at-version; fail: raw conflict status"
-	metadataDesc        = "string values stored with the document: tags (comma-separated) and importance (0-1) rank mark_lookup; rel-<predicate> declares a typed relation (e.g. rel-supersedes: /adr/0002.md); other keys stored opaquely. retention (positive int, needs the prune permission) permanently deletes all but the newest N versions on this and every later write carrying it: irreversible, confirm with the user first"
+	metadataDesc        = "string values stored with the document: tags (comma-separated) and importance (0-1) rank mark_lookup; rel-<predicate> declares a typed relation (e.g. rel-supersedes: /adr/0002.md); other keys stored opaquely. retention (positive int, needs the prune permission) deletes all but the newest N versions on each write carrying it: irreversible, confirm with the user first"
 	depthDesc           = "crawl links this deep first, 1-5: fills backlinks and relations, names links that fail"
 	recursiveDesc       = "archive every live document under the directory url (default false)"
 	expectedDocsDesc    = "with recursive: approved live count; another refuses (0: unchecked)"

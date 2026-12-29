@@ -15,7 +15,6 @@ type writer struct {
 	prune bool
 }
 
-// authorizeWrite answers denials itself; a context grant overrides the token.
 func (h *Handler) authorizeWrite(ctx context.Context, w io.Writer, req protocol.Request) (writer, bool) {
 	gov := storefmt.IsGovernancePath(req.Path)
 	restricted := gov && h.restrictGov
