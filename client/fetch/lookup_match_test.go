@@ -105,6 +105,25 @@ func TestAllTerms(t *testing.T) {
 	}
 }
 
+func TestLeftOut(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		meta    map[string]string
+		want    int
+		wantErr bool
+	}{
+		{name: "older server", meta: map[string]string{"match": "body"}},
+		{name: "catalog answer", meta: map[string]string{"match": "catalog", "left-out": "3"}},
+		{name: "reported", meta: map[string]string{"match": "body", "left-out": "3"}, want: 3},
+		{name: "not a number", meta: map[string]string{"match": "body", "left-out": "x"}, wantErr: true},
+		{name: "negative", meta: map[string]string{"match": "body", "left-out": "-1"}, wantErr: true},
+	} {
+		if got, err := LeftOut(protocol.Response{Metadata: tt.meta}); got != tt.want || (err != nil) != tt.wantErr {
+			t.Errorf("%s: LeftOut = %d, %v; want %d, error %v", tt.name, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
 func TestUnmatchedTerms(t *testing.T) {
 	for _, tt := range []struct {
 		name string

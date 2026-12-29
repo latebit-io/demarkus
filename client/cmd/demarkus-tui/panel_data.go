@@ -130,6 +130,10 @@ func (r terminalReader) matches(ctx context.Context, query string) (panel, error
 	if err != nil {
 		return panel{}, err
 	}
+	leftOut, err := fetch.LeftOut(resp)
+	if err != nil {
+		return panel{}, err
+	}
 	var notes []string
 	switch {
 	case protocol.Downgraded(protocol.MatchBody, resp.Metadata["match"]):
@@ -143,9 +147,12 @@ func (r terminalReader) matches(ctx context.Context, query string) (panel, error
 	switch {
 	case full >= len(matches):
 	case full == 0:
-		notes = append(notes, "No row matches every word")
+		notes = append(notes, "All rows partial")
 	default:
-		notes = append(notes, "Some rows match part of the query")
+		notes = append(notes, "Some rows partial")
+	}
+	if leftOut > 0 {
+		notes = append(notes, fmt.Sprintf("%d left out", leftOut))
 	}
 	p.note = strings.Join(notes, " · ")
 	if resp.Status == "partial" {

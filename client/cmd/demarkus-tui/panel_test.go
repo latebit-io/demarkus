@@ -134,7 +134,7 @@ func TestDirectSearchPreviewAndSubmission(t *testing.T) {
 }
 
 func TestSearchPanelLabelsPartialRows(t *testing.T) {
-	for allTerms, want := range map[int]string{0: "No row matches every word", 1: "Some rows match part of the query", 2: ""} {
+	for allTerms, want := range map[int]string{0: "All rows partial", 1: "Some rows partial", 2: ""} {
 		src := &fetchtest.Client{LookupFn: func(_ context.Context, req fetch.LookupRequest) (fetch.Result, error) {
 			return fetchtest.PartialLookup(req.Query, "/", allTerms, render.LookupRow{Path: "/a.md", Title: "A"}, render.LookupRow{Path: "/b.md", Title: "B"}), nil
 		}}
@@ -162,6 +162,22 @@ func TestSearchPanelNamesUnmatchedWords(t *testing.T) {
 	}
 }
 
+func TestSearchPanelCountsLeftOutSections(t *testing.T) {
+	src := &fetchtest.Client{LookupFn: func(_ context.Context, req fetch.LookupRequest) (fetch.Result, error) {
+		answer := render.Lookup{Query: req.Query, Scope: "/", Match: fetch.MatchBody, Total: 1, Unmatched: []string{"payroll"}, LeftOut: 4}
+		return fetch.Result{Response: answer.Response([]render.LookupRow{{Path: "/a.md", Title: "A"}})}, nil
+	}}
+	m := terminalStep(t, directModel(t, src), tea.WindowSizeMsg{Width: 120, Height: 24}, false)
+	p, err := m.reader().matches(t.Context(), "payroll transfer refunds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.setPanel(p)
+	if view := m.View().Content; !strings.Contains(view, "No match: payroll · All rows partial · 4 left out") {
+		t.Errorf("notes not visible at 120 columns:\n%s", view)
+	}
+}
+
 type envelopeGateway struct{ terminalGateway }
 
 func (*envelopeGateway) Page(_ context.Context, r knowledge.Request) (fetch.Result, error) {
@@ -178,7 +194,7 @@ func (*envelopeGateway) Page(_ context.Context, r knowledge.Request) (fetch.Resu
 
 func TestSystemSearchPanelLabelsPartialRows(t *testing.T) {
 	p, err := (terminalReader{system: &envelopeGateway{}}).matches(t.Context(), "wire transfer refunds")
-	if err != nil || p.note != "No row matches every word" || len(p.items) != 1 {
+	if err != nil || p.note != "All rows partial" || len(p.items) != 1 {
 		t.Errorf("note %q, %d items, err %v; want the partial row labelled", p.note, len(p.items), err)
 	}
 }
@@ -191,7 +207,7 @@ func TestSearchPanelJoinsCatalogAndPartialNotes(t *testing.T) {
 	}}
 	m := directModel(t, src)
 	p, err := m.reader().matches(t.Context(), "wire transfer refunds")
-	if err != nil || p.note != "Catalog only in some worlds · Some rows match part of the query" {
+	if err != nil || p.note != "Catalog only in some worlds · Some rows partial" {
 		t.Errorf("note %q, err %v; want both notes", p.note, err)
 	}
 }

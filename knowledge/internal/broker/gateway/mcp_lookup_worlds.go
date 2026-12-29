@@ -55,6 +55,7 @@ type lookupAllWorldResult struct {
 	matches   []lookupAllMatch
 	full      int
 	unmatched []string
+	leftOut   int
 	catalog   bool // body match requested, world answered from its catalog
 	pins      bool // the world's table had a Pins column
 	lacking   bool
@@ -130,6 +131,7 @@ type lookupAllReport struct {
 	matches       []lookupAllMatch
 	allTerms      int
 	unmatched     []string
+	leftOut       int
 	failures      []lookupAllFailure
 	columns       render.Columns // Snippet: body match requested; Pins: pins requested
 	catalogWorlds []string       // worlds that answered a body request from the catalog
@@ -254,6 +256,7 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 		}
 		r.matches = append(r.matches, result.matches...)
 		r.allTerms += result.full
+		r.leftOut += result.leftOut
 	}
 	r.unmatched = unmatchedEverywhere(asked)
 	sort.Slice(r.failures, func(i, j int) bool { return r.failures[i].world < r.failures[j].world })
@@ -284,6 +287,10 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 	if err != nil {
 		return lookupAllWorldResult{}, err
 	}
+	leftOut, err := fetch.LeftOut(result.Response)
+	if err != nil {
+		return lookupAllWorldResult{}, err
+	}
 	matches := make([]lookupAllMatch, 0, len(table.Rows))
 	for i, row := range table.Rows {
 		matches = append(matches, lookupAllMatch{
@@ -305,7 +312,7 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 	if err != nil || want != len(matches) {
 		return lookupAllWorldResult{}, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
 	}
-	return lookupAllWorldResult{matches: matches, full: full, unmatched: fetch.UnmatchedTerms(result.Response, query), pins: table.Pins}, nil
+	return lookupAllWorldResult{matches: matches, full: full, unmatched: fetch.UnmatchedTerms(result.Response, query), leftOut: leftOut, pins: table.Pins}, nil
 }
 
 func (m *lookupAllMatch) holdsEvery(query string) bool {
@@ -337,6 +344,9 @@ func (r *lookupAllReport) result() fetch.Result {
 		meta["all-terms"] = strconv.Itoa(r.allTerms)
 		if len(r.unmatched) > 0 {
 			meta["unmatched-terms"] = strings.Join(r.unmatched, " ")
+		}
+		if r.leftOut > 0 {
+			meta["left-out"] = strconv.Itoa(r.leftOut)
 		}
 	}
 	return fetch.Result{Response: protocol.Response{Status: status, Metadata: meta, Body: r.table()}}
@@ -374,6 +384,7 @@ func (r *lookupAllReport) table() string {
 	if r.columns.Snippet {
 		b.WriteString(render.PartialNote(r.shownFull(), len(r.matches)))
 		b.WriteString(render.UnmatchedNote(r.unmatched))
+		b.WriteString(render.LeftOutNote(r.leftOut))
 	}
 	if len(r.catalogWorlds) > 0 {
 		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ") + "; " + mcpfmt.NotAbsence))
