@@ -25,6 +25,19 @@ layout: default
   <p class="first-try"><strong>Try it in a test project.</strong> Tell your agent, “Remember that we release on Tuesdays because the whole team is around if something breaks.” Start a new session in the same project and ask, “When do we release, and why?”</p>
 </section>
 
+<section class="ownership" id="usefulness" aria-labelledby="usefulness-title">
+  <h2 id="usefulness-title">Memory helps agents do better work</h2>
+  <div>
+    <p>We gave a coding agent the same tasks with and without Demarkus memory.</p>
+    <ul>
+      <li><p><strong>88% of checks passed</strong> with memory, 50% without.</p></li>
+      <li><p><strong>7 of 10 changes were ready to merge</strong> with memory, 2 of 10 without.</p></li>
+      <li><p><strong>4 corrections needed</strong> with memory, 21 without.</p></li>
+    </ul>
+    <p class="first-try">December 2026 pilot with Claude Sonnet 5.6: six tasks with relevant notes, two runs each. Claude Opus 5.6 reviewed the changes for five of them.</p>
+  </div>
+</section>
+
 <section class="live-example" id="see-it-working" aria-labelledby="live-title">
   <div>
     <p class="eyebrow">{% include icon.html name="book" %} The library</p>
