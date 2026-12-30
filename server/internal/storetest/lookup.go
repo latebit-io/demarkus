@@ -64,7 +64,6 @@ func testLookupMatching(t *testing.T, b LookupBackend) {
 	catalogPublish(t, b, "/substring-tag.md", "body", map[string]string{"tags": "golang", "title": "Nothing here", "importance": "0.4"})
 	catalogPublish(t, b, "/parts.md", "body", map[string]string{"tags": "Harrow-Fuels", "title": "Nothing here"})
 
-	// Tags match whole or by hyphenated part, titles by substring.
 	assertLookup(t, b, "auth", catalog.Options{}, "/tagged.md", "/titled.md")
 	assertLookup(t, b, "AUTH", catalog.Options{}, "/tagged.md", "/titled.md")
 	assertLookup(t, b, "middleware", catalog.Options{}, "/titled.md")

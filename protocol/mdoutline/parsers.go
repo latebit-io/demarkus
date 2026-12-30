@@ -2,7 +2,6 @@ package mdoutline
 
 import (
 	"bytes"
-	"cmp"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -113,75 +112,12 @@ func (r blankRunReader) AdvanceLine() {
 	}
 }
 
-// Inlines visits the bounded inline parse of blocks holding marker.
-func (d *Document) Inlines(marker byte, visit func(blockStart int, src []byte, inline ast.Node)) {
-	walk(d.root, func(n ast.Node, entering bool) ast.WalkStatus {
-		if !entering || n.Type() != ast.TypeBlock || n.IsRaw() || n.Lines().Len() == 0 {
-			return ast.WalkContinue
-		}
-		raw := n.Lines().Value(d.src)
-		if bytes.IndexByte(raw, marker) < 0 {
-			return ast.WalkContinue
-		}
-		for len(raw) > 0 {
-			window := inlineWindow(raw)
-			raw = raw[len(window):]
-			if bytes.IndexByte(window, marker) >= 0 {
-				inline := headingContext{Context: parser.NewContext(), document: d.context}
-				visit(n.Lines().At(0).Start, window, inlineParser.Parse(text.NewReader(window), parser.WithContext(inline)))
-			}
-		}
-		return ast.WalkContinue
-	})
-}
-
-func inlineWindow(raw []byte) []byte {
-	markup, depth, ticks, closed, boundary := 0, 0, 0, 0, 0
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		if strings.IndexByte(inlineMarkupBytes, c) >= 0 {
-			markup++
-		}
-		switch {
-		case c == '`':
-			run := len(raw[i:]) - len(bytes.TrimLeft(raw[i:], "`"))
-			markup += run - 1
-			i += run - 1
-			switch ticks {
-			case 0:
-				ticks = run
-			case run:
-				ticks = 0
-			}
-		case ticks > 0:
-		case c == '\\' && i+1 < len(raw) && util.IsPunct(raw[i+1]):
-			i++
-		case c == '[' || c == '(':
-			depth++
-		case c == ']' || c == ')':
-			depth = max(depth-1, 0)
-		}
-		if c == '\n' || c == ')' {
-			boundary = i + 1
-		}
-		if ticks == 0 && depth == 0 && (c == '\n' || c == ')' || c == ' ') {
-			closed = i + 1
-		}
-		if markup*(i+1) > maxInlineCost {
-			return raw[:cmp.Or(closed, boundary, i+1)]
-		}
-	}
-	return raw
-}
-
 func headingText(h *ast.Heading, src []byte, document parser.Context) string {
 	raw := h.Lines().Value(src)
 	var b strings.Builder
 	markup := 0
 	for _, c := range raw {
-		if strings.IndexByte(inlineMarkupBytes, c) >= 0 {
-			markup++
-		}
+		markup += markupByte(c)
 	}
 	if markup == 0 || markup*len(raw) > maxInlineCost {
 		for _, line := range h.Lines().Sliced(0, h.Lines().Len()) {

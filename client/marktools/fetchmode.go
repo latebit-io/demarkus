@@ -108,7 +108,6 @@ func (t *Tools) fullOrOutline(ctx context.Context, f *fetched, args FetchArgs) R
 	key := f.target.Host + f.target.Path
 	prev, seenBefore := t.seenLookup(ctx, key)
 	if seenBefore && !args.Force && cur.Identified() && prev == cur {
-		// Sources and linking documents can change under an unchanged body.
 		lines := make([]string, 0, len(extra))
 		for _, name := range slices.Sorted(maps.Keys(extra)) {
 			lines = append(lines, name+": "+extra[name])

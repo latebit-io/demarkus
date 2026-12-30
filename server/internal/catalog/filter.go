@@ -32,7 +32,7 @@ type Predicate struct {
 	value string    // predExact, predTag: the value to compare; predBasedOn: the source
 	t     time.Time // predModAfter, predModBefore: the boundary
 
-	targets []string // predLinksTo, predRelatesTo: any one satisfies it
+	targets []string
 }
 
 // ParseFilter joins repeated links-to, relates-to; unknown keys match exactly.

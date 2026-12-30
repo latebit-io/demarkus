@@ -609,7 +609,7 @@ The response header echoes `match: body` and the table gains a `Snippet` column 
 | /debugging.md#quic-udp-buffer-size-warning | 0.70 | Debugging › QUIC UDP Buffer Size Warning | debugging, gotchas | quic-go tries to increase the UDP receive buffer ... |
 ```
 
-`Path` is the document path followed by `#` and the section anchor; a bare-path section carries the document path alone. `Title` is the document title, a `›` separator, and the heading text; a bare-path row carries the document title alone. `Snippet` is one line of at most 240 bytes drawn from the section text with markup removed; truncation MUST fall on a UTF-8 rune boundary so the snippet is valid UTF-8. In body mode `matches` and `total` count section rows, partial rows included. The response MUST NOT include more of the body than the snippet.
+`Path` is the document path followed by `#` and the section anchor; a bare-path section carries the document path alone. `Title` is the document title, a `›` separator, and the heading text; a bare-path row carries the document title alone. `Snippet` is one line of at most 240 bytes drawn from the section text with markup removed; truncation MUST fall on a UTF-8 rune boundary so the snippet is valid UTF-8. In body mode `matches` and `total` count section rows, partial rows included. The response MUST NOT include more of the body than the snippet and, with `links: true`, link labels.
 
 **Incoming links** (`links-to`): an OPTIONAL capability, answered in any mode, listing the current, non-archived documents that link to a document.
 

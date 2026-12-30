@@ -133,7 +133,6 @@ func (t *Tools) curateScope(ctx context.Context, target Target, args CurateArgs,
 	return text(out)
 }
 
-// anchoredInbound keeps links naming a section; notes report gaps.
 func (t *Tools) anchoredInbound(ctx context.Context, target Target) (inbound []curate.Inbound, notes []string) {
 	scope, err := t.graphScope(ctx)
 	if err != nil {

@@ -46,7 +46,6 @@ func validWidth(cells []string) bool {
 	return len(cells) >= catalogColumns && len(cells) <= maxColumns
 }
 
-// Optional columns follow in order: Snippet, Pins, Links.
 func headerColumns(cells []string) (render.Columns, bool) {
 	var c render.Columns
 	if !validWidth(cells) {

@@ -3,6 +3,7 @@ package links
 import (
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,17 +112,78 @@ func TestAnchoredLinksCutsLongBlocksBetweenLinks(t *testing.T) {
 		unit  string
 		links int
 	}{
-		"table rows":       {"| [a](/a.md) | `x_y` | [b][r] |\n", 2},
-		"one line":         {"[a](/a.md) and [b][r], ", 2},
-		"no spaces":        {"[a](/a.md)[b](/b.md)", 2},
-		"wrapped labels":   {"see [a long\nlabel](/a.md) there ", 1},
-		"parentheses":      {"[a (or b)](/a(1).md) ", 1},
-		"links in code":    {"`[a](/a.md) [b](/b.md)` [c](/c.md) ", 1},
-		"escaped brackets": {"\\[ [a](/a.md) \\` ", 1},
+		"table rows":              {"| [a](/a.md) | `x_y` | [b][r] |\n", 2},
+		"one line":                {"[a](/a.md) and [b][r], ", 2},
+		"no spaces":               {"[a](/a.md)[b](/b.md)", 2},
+		"wrapped labels":          {"see [a long\nlabel](/a.md) there ", 1},
+		"parentheses":             {"[a (or b)](/a(1).md) ", 1},
+		"links in code":           {"`[a](/a.md) [b](/b.md)` [c](/c.md) ", 1},
+		"escaped brackets":        {"\\[ [a](/a.md) \\` ", 1},
+		"unclosed paren":          {"( [a (or\nb) label](/a.md) ", 1},
+		"links in tags":           {"<a title=\"see [a](/a.md) there\">x</a> [c](/c.md) ", 1},
+		"links in comments":       {"<!-- a -> [a](/a.md) there --> [c](/c.md) ", 1},
+		"tag after tag-like text": {"3 < 5 or <a title=\"see [a](/a.md) there\">x</a> [c](/c.md) ", 1},
+		"tag-like text":           {"<5ms or <n, see [old -> new](/a.md) ", 1},
+		"parenthesis in title":    {"[a](/a.md \"sad :( face\") ", 1},
+		"parenthesis in target":   {"[a](</my docs/a (1.md>) *b* ", 1},
+		"padded table":            {"| `x` |" + strings.Repeat(" ", 60) + "| [a](/a.md) |\n", 1},
 	} {
-		body := strings.Repeat(tt.unit, repeats) + "\n\n[r]: /r.md\n"
-		if got := len(AnchoredLinks(body)); got != tt.links*repeats {
-			t.Errorf("%s: %d links, want %d", name, got, tt.links*repeats)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for pad := range 8 {
+				body := strings.Repeat("w", 7*pad+1) + " " + strings.Repeat(tt.unit, repeats) + "\n\n[r]: /r.md\n"
+				if got := len(AnchoredLinks(body)); got != tt.links*repeats {
+					t.Errorf("pad %d: %d links, want %d", pad, got, tt.links*repeats)
+				}
+			}
+		})
+	}
+}
+
+func TestAnchoredLinksReadsUnitsPastTheCutLength(t *testing.T) {
+	dense, padding := strings.Repeat("*a ", 3000), strings.Repeat("*word* ", 200)
+	for name, tt := range map[string]struct {
+		body string
+		want []string
+	}{
+		"dense label":             {"[" + dense + "](/a.md#old)", []string{"/a.md#old"}},
+		"dense label, code":       {"[" + dense + "`](/b.md)`](/a.md#old)", []string{"/a.md#old"}},
+		"dense reference label":   {"[" + dense + "][r]\n\n[r]: /r.md", []string{"/r.md#"}},
+		"dense image":             {"![" + dense + "](/a.png) [b](/b.md)", []string{"/b.md#"}},
+		"dense code span":         {"`" + dense + "[x](/x.md)` [b](/b.md)", []string{"/b.md#"}},
+		"code span at the cut":    {padding + "`" + dense + "[x](/x.md)` [b](/b.md)", []string{"/b.md#"}},
+		"unclosed ticks":          {"```` " + padding + padding + "`[x](/x.md)` [b](/b.md)", []string{"/b.md#"}},
+		"dense label, inner link": {"[" + dense + "[in](/in.md) `[x](/x.md)`](/a.md)", []string{"/in.md#"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			found := AnchoredLinks(tt.body)
+			got := make([]string, 0, len(found))
+			for _, link := range found {
+				got = append(got, link.Dest+"#"+link.Fragment)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("links %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAnchoredLinksReadsTargetsLiterally(t *testing.T) {
+	const repeats = 600
+	rest := strings.Repeat("`[x](/x.md)` some *words* [d](/d.md) ", repeats) + "\n\n[`r]: /r.md\n"
+	for head, links := range map[string]int{
+		"[a](/b`c)": 1, "![a](/b`c)": 0, "[a](<b`c>)": 1, "[a](/b (it`s))": 1, "[a](\"`\")": 1, "[`a`](/b`c)": 1, "[a][`r]": 1,
+	} {
+		found := AnchoredLinks(head + " " + rest)
+		if len(found) != links+repeats {
+			t.Errorf("%s: %d links, want %d", head, len(found), links+repeats)
+			continue
+		}
+		for _, link := range found[links:] {
+			if link.Dest != "/d.md" {
+				t.Errorf("%s: link to %s, want /d.md", head, link.Dest)
+				break
+			}
 		}
 	}
 }
@@ -137,6 +199,7 @@ func TestAnchoredLinksStaysLinearOnHostileMarkdown(t *testing.T) {
 		"open links": "[a](", "open images": "![](", "nested quotes": "> [", "emphasis": "*a_ ]", "nested lists": "1. ]",
 		"brackets": "[", "closed brackets": "[]", "reversed links": "](", "code spans": "]`a``b```", "tags": "]<a ", "comments": "]<!--",
 		"titles": "[a](b \"", "definitions": "[a]: b\n", "short lines": "[a](\n",
+		"dense labels": "[" + strings.Repeat("*a ", 700) + "](b)", "nested labels": "[*a* [b](c) ", "closers": "[a](b)](c)) ",
 	} {
 		t.Run(name, func(t *testing.T) {
 			quarter, whole := extract(strings.Repeat(unit, size/4/len(unit))), extract(strings.Repeat(unit, size/len(unit)))

@@ -146,9 +146,9 @@ type lookupAllReport struct {
 	leftOut        int
 	closest        []string
 	failures       []lookupAllFailure
-	columns        render.Columns // Snippet: body match requested; Pins: pins requested
-	catalogWorlds  []string       // worlds that answered a body request from the catalog
-	pinlessWorlds  []string       // worlds whose table had no Pins column
+	columns        render.Columns
+	catalogWorlds  []string
+	pinlessWorlds  []string
 	unlinkedWorlds []string
 	lackingWorlds  []string
 }

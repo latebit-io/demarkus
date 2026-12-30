@@ -45,10 +45,9 @@ var PreferredRelations = []string{"supersedes", "superseded-by", "amends", "depe
 // from when the source reports one (so a block can be cited as path/vN#anchor
 // rather than as a head that may have moved on), and the document's metadata.
 type Document struct {
-	Body     string
-	Version  int
-	Metadata map[string]string
-	// LinkedFrom prints whatever the budget; empty prints nothing.
+	Body       string
+	Version    int
+	Metadata   map[string]string
 	LinkedFrom string
 }
 
@@ -374,7 +373,6 @@ func (e *expansion) relations(path string, doc *cached) []graph.RelRef {
 	return refs
 }
 
-// preferFirst orders candidates by PreferredRelations, keeping ties in order.
 func preferFirst(candidates []graph.RelRef) []graph.RelRef {
 	slices.SortStableFunc(candidates, func(a, b graph.RelRef) int { return cmp.Compare(RelationRank(a.Rel), RelationRank(b.Rel)) })
 	return candidates

@@ -165,7 +165,6 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 		matches, err = lookup.Lookup(ctx, spec.query, opts)
 	}
 	if errors.Is(err, storagebackend.ErrBodyMatchUnavailable) {
-		// The catalog answers instead, except similar and links-to.
 		matches, err = catalog.Matches{}, nil
 		linksUnknown = catalog.ReadsLinks(spec.preds)
 		if mode != catalog.MatchSimilar && !linksUnknown {
