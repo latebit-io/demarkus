@@ -18,15 +18,18 @@ You can switch agents and keep the same notebook.
 
 ## Memory helps agents do better work
 
-We put memory to the test in 48 coding agent runs, with 160 hidden checks and 46 blind code reviews.
+We put memory to the test in 435 coding agent runs and 346 blind code reviews.
+On work that depended on earlier project decisions:
 
 | | Without memory | With memory |
 |---|---|---|
-| Checks passed | 50% | **88%** |
-| Changes ready to merge | 2 of 10 | **7 of 10** |
-| Corrections needed | 21 | **4** |
+| Runs that passed every hidden test | 0 of 120 | **120 of 120** |
+| Changes ready to merge | 0 of 100 | **100 of 120** |
+| Corrections needed | 322 | **20** |
 
-<sub>December 2026 pilot: Claude Sonnet 5.6 on six tasks where past decisions mattered, under four memory setups. Results compare full memory with none. Claude Opus 5.6 did the reviews; merge results cover five tasks.</sub>
+[See the tests and the data](https://www.demarkus.io/blog/does-memory-help-coding-agents/)
+
+<sub>December 2026, Claude Sonnet 5.6. The six tasks needed rules found only in the project's notes. On two tasks that didn't, both sides passed every run. Claude Opus 5.6 did the reviews.</sub>
 
 ## Start here
 
