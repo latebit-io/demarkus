@@ -28,13 +28,14 @@ layout: default
 <section class="ownership" id="usefulness" aria-labelledby="usefulness-title">
   <h2 id="usefulness-title">Memory helps agents do better work</h2>
   <div>
-    <p>We put memory to the test in 48 coding agent runs, with 160 hidden checks and 46 blind code reviews.</p>
+    <p>We put memory to the test in 435 coding agent runs and 346 blind code reviews. On work that depended on earlier project decisions:</p>
     <ul>
-      <li><p><strong>88% of checks passed</strong> with memory, 50% without.</p></li>
-      <li><p><strong>7 of 10 changes were ready to merge</strong> with memory, 2 of 10 without.</p></li>
-      <li><p><strong>4 corrections needed</strong> with memory, 21 without.</p></li>
+      <li><p><strong>120 of 120 runs passed every hidden test</strong> with memory, 0 of 120 without.</p></li>
+      <li><p><strong>100 of 120 changes were ready to merge</strong> with memory, 0 of 100 without.</p></li>
+      <li><p><strong>20 corrections needed</strong> with memory, 322 without.</p></li>
     </ul>
-    <p class="first-try">December 2026 pilot: Claude Sonnet 5.6 on six tasks where past decisions mattered, under four memory setups. Results compare full memory with none. Claude Opus 5.6 did the reviews; merge results cover five tasks.</p>
+    <p class="first-try">December 2026, Claude Sonnet 5.6. The six tasks needed rules found only in the project’s notes. On two tasks that didn’t, both sides passed every run. Claude Opus 5.6 did the reviews.</p>
+    <div class="actions"><a class="text-link" href="{{ '/blog/does-memory-help-coding-agents/' | relative_url }}">See the tests and the data {% include icon.html name="arrow" %}</a></div>
   </div>
 </section>
 
