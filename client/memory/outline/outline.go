@@ -1,4 +1,3 @@
-// Package outline sizes and renders outline-mode bodies.
 package outline
 
 import (

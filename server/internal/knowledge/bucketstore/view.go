@@ -131,7 +131,6 @@ func (view *snapshotView) VerifyChain(ctx context.Context, reqPath string) error
 	return err
 }
 
-// Lookup may answer backend.ErrBodyMatchUnavailable when options.Sectioned.
 func (view *snapshotView) Lookup(ctx context.Context, query string, options catalog.Options) (catalog.Matches, error) {
 	return viewRead(ctx, view, catalogRead, func(ctx context.Context, r *readView) (catalog.Matches, error) {
 		if !options.Sectioned() {
