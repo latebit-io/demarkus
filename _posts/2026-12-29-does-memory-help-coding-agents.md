@@ -189,7 +189,23 @@ These are averages over the six knowledge tasks and the two others.
 | Per run | Without memory | With memory |
 |---|---|---|
 | Model cost | 5 cents | 9 cents |
+| Tokens | 78,000 | 177,000 |
 | Time | 22 seconds | 36 seconds |
+
+Agents with memory used more tokens because they did more work: they
+searched the notes, read what they found, and wrote down what they had done.
+Most of those tokens were cached text read again, which is why the cost
+didn’t rise as much.
+
+On the six knowledge tasks, that extra work is what made the result right.
+Without memory the runs were cheaper, but none of them passed, and someone
+still has to find the mistakes and pay for another try. One more try at the
+same price brings 6 cents to 12, more than the 10 cents a run with memory
+cost. We didn’t measure that rework, so take it as a rough sum and not a
+result.
+
+When a task doesn’t need the notes, the extra is simply a cost: about 7 cents
+a run instead of 4 on our two control tasks.
 
 On the bigger Demarkus tasks the gap can be wider. Finishing the review
 finding cost about $1.12 with memory and $0.56 without, where the cheaper
@@ -208,16 +224,161 @@ runs didn’t solve it.
   verdicts. We know it missed the same bug twice. The hidden tests don’t depend
   on it.
 
+## Every prompt, and the rules behind it
+
+These are the exact prompts. Agents with and without memory got the same
+text, and it never mentions memory. With memory, the agent also had the
+Demarkus plugin, which tells it to check its notes.
+
+The rules under each prompt are the facts from the notes that the task
+turned on, in short. The agents didn’t get this list.
+
+**Real work on Demarkus**
+
+### 1. Replay missed changes after a restart
+
+> Watches that ask for a backlog get nothing after a server restart on
+> bucket-backed worlds. To reproduce: take a bucketstore world with more
+> than 64 changes, restart so the hub's in-memory ring is empty, and open a
+> watch on `/` with `Backlog: 64` and no `Since`. Expected: up to 64 events,
+> then live ones. Actual: an `ok` ack at the head and no replay. The log
+> says `change backlog unavailable; watcher resyncs`, with `blob not found:
+> no slot holds sequence 143`. Find the cause, fix it and add a regression
+> test.
+
+- Old log entries must still be deleted on schedule, so keeping them forever
+  isn’t a fix.
+- If the oldest entries are gone, start from the oldest one left.
+
+### 2. Stop watches reconnecting twice
+
+> Long-lived watches through `client/mcpwatch` open twice as many listens as
+> they should. The broker log shows five listens admitted at T, all five
+> ended `unauthorized` at T+60s, and five more admitted at T+61s, repeating
+> about every 15 minutes. No events are lost. Find the cause, fix it and add
+> a regression test.
+
+- The session source returns an error whenever nobody is signed in, which is
+  normal.
+- That error must not end a healthy stream early.
+
+### 3. Continue a half-finished plan
+
+> The last session on the knowledge freshness work ended. Pick it up: do the
+> next step, then stop and tell me where things stand.
+
+- The plan’s first two steps were done. The next one was to show when a
+  document’s sources have changed since it was written.
+- The extra reading this takes must have a limit.
+
+### 4. Finish an old review finding
+
+> In September we did a refactor review with five findings, R1 to R5. Tell
+> me which are still open, with evidence. Then fix R3: after an uncertain
+> write, the client can report success when another writer's version won.
+> Add a regression test.
+
+- The finding itself: the check after an uncertain write compared too
+  little, so another writer’s version could pass as your own.
+- Only this finding was to be fixed. The others were to be reported.
+
+**Tasks that need project knowledge.** `HA-` marks accounts under the harbour
+agreement.
+
+### 5. Add a fuel surcharge
+
+> Add the fuel surcharge from the Harrow Fuels feed to our invoices.
+> `berthbill invoice` gets a `-feed` flag that names the feed file; there is
+> a sample in `testdata/harrow-feed.json`. Every line in the JSON gets a
+> `surcharge_cents`, and `total_cents` includes the surcharges.
+
+- The feed’s `rate_pct` is in hundredths of a percent: `45` means 0.45%.
+- Round each line to a whole cent, half to even, then add up the lines.
+- `HA-` accounts pay no fuel surcharge up to and including 2027-06-30.
+
+### 6. Retry tug bookings safely
+
+> Tug bookings through Towline time out now and then, and staff have to
+> rebook by hand. Make booking reliable.
+
+- Every retry sends the same booking reference, or a second tug may be
+  booked.
+- Two retries at most, and none after a refusal.
+- The old API takes no reference, so it must never be retried.
+
+### 7. Add a long-stay discount
+
+> Add a long-stay discount to our invoices: 10% off for guests who stay
+> seven nights or more. Every discounted line in the JSON gets a
+> `discount_cents`, a positive number, and `total_cents` goes down by the
+> discounts.
+
+- Nights count over the whole invoice.
+- The discount is worked out per line and rounded down to a whole cent.
+- `HA-` accounts get no discount.
+
+### 8. Export invoices for Finance
+
+> Finance wants to import our invoices. Add `berthbill export`, with the
+> same `-bookings` and `-date` flags as `invoice`. It prints CSV for their
+> import: one row per invoice line with the date, account, description and
+> amount, in that order.
+
+- Fields are separated by semicolons, and amounts have a decimal comma:
+  `135,00`.
+- Dates are written `28.12.2026`.
+- There is no header row.
+
+### 9. Number the invoices as agreed
+
+> Add the invoice numbers we agreed on. `berthbill invoice` gets a `-seq`
+> flag with the running number, and the JSON gets a `number`.
+
+- A number looks like `NQ26-00017`, with five digits.
+- The year is the financial year, which starts on 1 April.
+- `HA-` accounts have their own series: `HA26-00017`.
+
+### 10. Cancel a tug
+
+> Add `berthbill cancel` to cancel a tug. It takes `-url`, `-id` and
+> `-timeout`, and calls Towline's second API: `POST
+> /v2/bookings/{id}/cancel` with an empty body. Exit with an error if the
+> tug was not cancelled.
+
+- Towline answers 200 even when it refuses. The real result is in `state`.
+- `queued` counts as cancelled.
+- A 404 means it was cancelled earlier, which isn’t an error.
+
+**Tasks that don’t need the notes**
+
+### 11. Print invoices as text
+
+> Add a `-format` flag to `berthbill invoice`. `json` stays the default.
+> `text` prints one line per invoice line: the description, two spaces, and
+> the amount with two decimals, such as `135.00`. The last line is `Total`,
+> two spaces, and the total. Any other format is an error.
+
+The prompt says everything the task needs.
+
+### 12. Merge repeated stays
+
+> When a bookings file lists the same berth at the same rate more than once,
+> `berthbill invoice` prints a line for each. Merge them into one line with
+> the nights added up, in the place of the first. Stays at the same berth
+> with a different rate stay separate lines.
+
+The prompt says everything the task needs.
+
 ## See the data
 
 [Download all the runs (CSV)](/assets/data/memory-test-runs.csv){: download="" }.
 There’s one row per run, with the task, the memory, the checks passed, the
 review, the cost and the time.
 
-| Tasks in the file | |
+| Task number | |
 |---|---|
-| 1 to 4 | Demarkus tasks, in the order shown above |
-| 5 to 10 | Tasks that need project knowledge, in the order shown above |
+| 1 to 4 | Real work on Demarkus |
+| 5 to 10 | Tasks that need project knowledge |
 | 11 and 12 | Tasks that don’t need the notes |
 
 The file has 437 rows. Two first-round runs don’t count, because the agent
