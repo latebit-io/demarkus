@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 func TestLoadEmpty(t *testing.T) {

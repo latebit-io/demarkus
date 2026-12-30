@@ -2,10 +2,12 @@ package storetest
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/render"
 	"github.com/latebit-io/demarkus/server/internal/backend"
 	"github.com/latebit-io/demarkus/server/internal/backend/backendtest"
 	"github.com/latebit-io/demarkus/server/internal/catalog"
@@ -40,7 +42,7 @@ func sendSettled(t testing.TB, h *handler.Handler, req protocol.Request) (resp p
 	t.Helper()
 	settle(func() bool {
 		resp = Send(t, h, req)
-		return req.Verb != protocol.VerbLookup || resp.Status != protocol.StatusOK || !protocol.Downgraded(req.Metadata["match"], resp.Metadata["match"])
+		return req.Verb != protocol.VerbLookup || resp.Status != protocol.StatusOK || !protocol.Downgraded(req.Metadata["match"], resp.Metadata["match"]) && !strings.Contains(resp.Body, render.LinksUnknownNote)
 	})
 	return resp
 }

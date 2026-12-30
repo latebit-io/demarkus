@@ -434,8 +434,8 @@ func TestActiveSectionIndexTracksLiveData(t *testing.T) {
 	const requestTimeout = 200 * time.Millisecond
 	store := openSectionStore(t, objects, func(options *Options) { options.RequestTimeout = requestTimeout })
 	cycle := func(n int) {
-		publishPruned(t, store, "/observations.md", memtest.AgentGraphBody(n))
-		publishPruned(t, store, "/index.md", fmt.Appendf(nil, "# Index\n\nCycle %d observations.\n", n))
+		publishPruned(t, store, "/observations.md", memtest.AgentGraphBody(n), n)
+		publishPruned(t, store, "/index.md", fmt.Appendf(nil, "# Index\n\nCycle %d observations, [run](/runs/%d.md).\n", n, n), n)
 		settledRows(t, store, "observations")
 	}
 	settle := func() {

@@ -47,6 +47,9 @@ func lookupRows(results []catalog.Result, spec *lookupSpec) []render.LookupRow {
 		if spec.pins {
 			row.Pins = r.Pins(spec.preds)
 		}
+		if spec.links {
+			row.Links = r.Links(spec.preds)
+		}
 		rows = append(rows, row)
 	}
 	return rows
@@ -60,6 +63,7 @@ type lookupSpec struct {
 	limit        int
 	preds        []catalog.Predicate
 	pins         bool
+	links        bool
 	draft        *neardup.Text
 	draftErr     error
 }
@@ -118,7 +122,14 @@ func parseLookup(req protocol.Request) (lookupSpec, error) {
 	if err != nil {
 		return spec, err
 	}
-	return lookupSpec{query: query, mode: mode, matchCarried: matchCarried, limit: min(limit, maxLookupResults), preds: preds, pins: pins}, nil
+	links, err := protocol.ParseFlag("links", req.Metadata["links"])
+	if err != nil {
+		return spec, err
+	}
+	if links && !catalog.ListsLinks(preds) {
+		return spec, errors.New("links needs a links-to or relates-to filter")
+	}
+	return lookupSpec{query: query, mode: mode, matchCarried: matchCarried, limit: min(limit, maxLookupResults), preds: preds, pins: pins, links: links}, nil
 }
 
 func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
@@ -148,16 +159,15 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 	// authorized matches nor reveal their existence (no path, not counted).
 	opts := catalog.Options{Scope: req.Path, Filter: spec.preds, Max: spec.limit, Match: mode, Skip: h.unreadable(token), Prior: h.lookupPrior, Draft: spec.draft}
 	var matches catalog.Matches
+	linksUnknown := false
 	err := spec.draftErr
 	if err == nil {
 		matches, err = lookup.Lookup(ctx, spec.query, opts)
 	}
 	if errors.Is(err, storagebackend.ErrBodyMatchUnavailable) {
-		// The view's snapshot has no section index yet: answer from the
-		// catalog on the same snapshot and echo the mode answered (SPEC 6.7).
-		// A similar request has no catalog answer; its table is empty.
 		matches, err = catalog.Matches{}, nil
-		if mode != catalog.MatchSimilar {
+		linksUnknown = catalog.ReadsLinks(spec.preds)
+		if mode != catalog.MatchSimilar && !linksUnknown {
 			opts.Match = catalog.MatchCatalog
 			matches, err = lookup.Lookup(ctx, spec.query, opts)
 		}
@@ -174,6 +184,6 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 	if spec.matchCarried {
 		echo = string(mode)
 	}
-	answer := render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins, Total: matches.Total, AllTerms: matches.AllTerms, Unmatched: matches.Unmatched, LeftOut: matches.LeftOut, Closest: matches.Closest}
+	answer := render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins, Links: spec.links, LinksUnknown: linksUnknown, Total: matches.Total, AllTerms: matches.AllTerms, Unmatched: matches.Unmatched, LeftOut: matches.LeftOut, Closest: matches.Closest}
 	h.writeResponse(w, answer.Response(lookupRows(matches.Rows, spec)))
 }

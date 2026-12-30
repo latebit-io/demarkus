@@ -123,9 +123,9 @@ func TestBackstopKeepsNoBaseAcrossAdoptions(t *testing.T) {
 	eager := roleSite(objects, Eager).open(t, 0)
 	backstop := roleSite(objects, Backstop).open(t, 0)
 	cycle := func(n int) {
-		publishPruned(t, eager, "/graph.md", memtest.AgentGraphBody(n))
+		publishPruned(t, eager, "/graph.md", memtest.AgentGraphBody(n), n)
 		for server := range 5 {
-			publishPruned(t, eager, fmt.Sprintf("/index/server-%d.md", server), fmt.Appendf(nil, "# Index %d\n\nCycle %d.\n", server, n))
+			publishPruned(t, eager, fmt.Sprintf("/index/server-%d.md", server), fmt.Appendf(nil, "# Index %d\n\nCycle %d.\n", server, n), n)
 		}
 		mustSucceed(t, eager.checkpoint(ctx))
 		mustSucceed(t, backstop.poll(ctx))

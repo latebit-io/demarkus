@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/fetchdedup"
 	"github.com/latebit-io/demarkus/client/mcpfmt"
+	"github.com/latebit-io/demarkus/client/memory/lookupexpand"
 	"github.com/latebit-io/demarkus/client/memory/outline"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/contentcheck"
@@ -42,6 +45,7 @@ func (t *Tools) Fetch(ctx context.Context, args FetchArgs) Result {
 		return t.Context(ctx, docURL)
 	}
 	token := t.readToken(ctx, target.Host)
+	linkedFrom := t.startLinkedFrom(ctx, target, docURL)
 	result, err := t.backend.Fetch(ctx, fetch.FetchRequest{Host: target.Host, Path: target.Path, Token: token})
 	if err != nil {
 		return t.failed(SiteFetch, target.Host, err)
@@ -57,23 +61,26 @@ func (t *Tools) Fetch(ctx context.Context, args FetchArgs) Result {
 	}
 	// A section works at any size and skips dedup: it asks for content the
 	// agent has not necessarily seen.
+	var section string
 	if anchor != "" {
-		section, err := sectionOf(body, docURL, anchor)
-		if err != nil {
+		if section, err = sectionOf(body, docURL, anchor); err != nil {
 			return failure("%v", err)
 		}
-		extra := map[string]string{"section": "#" + anchor}
-		addDrift(extra, t.driftLine(ctx, target, token, result.Response.Metadata))
+	}
+	extra := map[string]string{}
+	addLine(extra, mcpfmt.DriftKey, t.driftLine(ctx, target, token, result.Response.Metadata))
+	addLine(extra, lookupexpand.LinkedFrom, linkedFrom(linkedFromWait).line)
+	if anchor != "" {
+		extra["section"] = "#" + anchor
 		addReadWarning(extra, section, result.Response.Metadata)
 		return text(mcpfmt.FullWith(result, docframe.Frame(section), extra, mcpfmt.FetchKeys...))
 	}
-	return t.fullOrOutline(ctx, &fetched{target: target, docURL: docURL, result: result, token: token}, args)
+	return t.fullOrOutline(ctx, &fetched{target: target, docURL: docURL, result: result, extra: extra}, args)
 }
 
-// addDrift adds the drift line to extra, if any.
-func addDrift(extra map[string]string, drift string) {
-	if drift != "" {
-		extra["drift"] = drift
+func addLine(extra map[string]string, key, line string) {
+	if line != "" {
+		extra[key] = line
 	}
 }
 
@@ -90,26 +97,23 @@ type fetched struct {
 	target Target
 	docURL string
 	result fetch.Result
-	token  string
+	extra  map[string]string
 }
 
 func (t *Tools) fullOrOutline(ctx context.Context, f *fetched, args FetchArgs) Result {
-	meta, body := f.result.Response.Metadata, f.result.Response.Body
+	meta, body, extra := f.result.Response.Metadata, f.result.Response.Body, f.extra
 	// Dedup needs an identity: with version and etag both absent, a changed
 	// document would compare equal and be reported as unchanged.
 	cur := fetchdedup.Doc{Version: meta["version"], Etag: meta["etag"]}
-	drift := t.driftLine(ctx, f.target, f.token, meta)
 	key := f.target.Host + f.target.Path
 	prev, seenBefore := t.seenLookup(ctx, key)
 	if seenBefore && !args.Force && cur.Identified() && prev == cur {
-		// The body is unchanged; its sources may still have moved.
-		if drift != "" {
-			return text(fetchdedup.UnchangedNotice(cur, "drift: "+drift))
+		lines := make([]string, 0, len(extra))
+		for _, name := range slices.Sorted(maps.Keys(extra)) {
+			lines = append(lines, name+": "+extra[name])
 		}
-		return text(fetchdedup.UnchangedNotice(cur))
+		return text(fetchdedup.UnchangedNotice(cur, lines...))
 	}
-	extra := map[string]string{}
-	addDrift(extra, drift)
 	if seenBefore && cur.Identified() && prev != cur {
 		extra["note"] = fetchdedup.ChangedNote(prev, cur)
 	}

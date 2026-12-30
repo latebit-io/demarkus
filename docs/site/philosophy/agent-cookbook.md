@@ -44,12 +44,12 @@ The document graph is the navigation system. Keeping it clean preserves usabilit
 **Goal:** Find related content by following inbound links.
 
 **Workflow:**
-1. Agent crawls the graph from a starting document using `mark_explore` with `depth`.
-2. Agent calls `mark_explore` with `direction: incoming` on a specific page to find what links to it.
+1. Agent calls `mark_explore` with `direction: incoming` on a page. The page's server lists its own documents that link there, whoever wrote them.
+2. For links from other servers, agent first crawls them with `mark_explore` and `depth`.
 3. Agent reads the linking documents to gather context and discover related topics.
-4. Graph persists at `~/.mark/graph.json`; each session builds on previous crawls.
+4. Crawled links persist at `~/.mark/graph.json`; each session builds on previous crawls.
 
-Each backlink carries provenance (the link's label text, the source section anchor it appears under, and an occurrence count), so the agent knows *why* and *where* a document links before fetching it. Publishers can also declare typed relations via `rel-<predicate>` metadata keys (`rel-supersedes: /adr/0002.md`, comma-separated for multiple targets); crawls ingest these as typed edges, so `mark_explore` can answer "what replaced this" (`[supersedes]`), not just "what mentions this".
+Each backlink carries provenance (the link's label text, the source section anchor it appears under, and an occurrence count), so the agent knows *why* and *where* a document links before fetching it. Publishers can also declare typed relations via `rel-<predicate>` metadata keys (`rel-supersedes: /adr/0002.md`, comma-separated for multiple targets); the server and crawls both read these as typed edges, so `mark_explore` can answer "what replaced this" (`[supersedes]`), not just "what mentions this".
 
 **Why it works:**
 Knowing who links *to* a page is as valuable as knowing what it links *to*. Agents build richer knowledge maps over multiple sessions without re-crawling.

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/latebit-io/demarkus/protocol/mdoutline"
 	"github.com/latebit-io/demarkus/protocol/mdtext"
 	"github.com/latebit-io/demarkus/protocol/neardup"
 )
@@ -87,6 +88,7 @@ type DocSections struct {
 	vocab    termSet // every token in the sections' text and trails
 	sections []section
 	sig      uint64 // near-duplicate signature of the whole own text; 0 under neardup.MinTokens
+	links    []bodyLink
 }
 
 // Len returns the number of indexed sections.
@@ -158,13 +160,16 @@ func IndexSections(body []byte) *DocSections { return IndexSectionsString(string
 // IndexSectionsString is IndexSections for a body held as a string, which it
 // indexes without a copy.
 func IndexSectionsString(src string) *DocSections {
+	parsed := mdoutline.Parse(src)
 	var raws []rawSection
-	for _, p := range mdtext.Split(src) {
+	for _, p := range mdtext.SplitAt(src, parsed.Headings) {
 		if s, ok := newSection(p.Anchor, p.Heading, p.Own, p.Trail); ok {
 			raws = append(raws, s)
 		}
 	}
-	return assignIDs(raws)
+	doc := assignIDs(raws)
+	doc.links = indexLinks(parsed)
+	return doc
 }
 
 // assignIDs builds the document vocabulary and converts each section's

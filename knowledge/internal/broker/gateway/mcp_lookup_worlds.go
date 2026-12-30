@@ -42,6 +42,7 @@ type lookupAllMatch struct {
 	anchor     string // body mode: section anchor without '#'
 	snippet    string // body mode only
 	pins       string // pins requested: the wire's comma-separated cell
+	links      []protocol.DocLink
 	rank       int
 	partial    bool
 }
@@ -67,6 +68,7 @@ type lookupAllWorldResult struct {
 	closest   []protocol.NearMiss
 	catalog   bool // body match requested, world answered from its catalog
 	pins      bool // the world's table had a Pins column
+	links     bool
 	lacking   bool
 	err       error
 }
@@ -91,7 +93,7 @@ func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktool
 	if _, err := protocol.ParseMatch(lookup.Match); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	report := lookupAllReport{query: args.Query, scope: scope, worlds: len(worlds), columns: render.Columns{Snippet: lookup.Match == fetch.MatchBody, Pins: lookup.Pins}}
+	report := lookupAllReport{query: args.Query, scope: scope, worlds: len(worlds), columns: render.Columns{Snippet: lookup.Match == fetch.MatchBody, Pins: lookup.Pins, Links: fetch.LinksTo(lookup.Filter)}}
 	report.collect(g.lookupAllWorlds(ctx, worlds, lookup))
 	if len(worlds) > 0 && len(report.failures)+len(report.lackingWorlds) == len(worlds) {
 		return mcp.NewToolResultError(report.unanswered()), nil
@@ -118,14 +120,15 @@ func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktool
 	merged := report.result()
 	text := mcpfmt.Format(merged, mcpfmt.Options{Envelope: &mcpfmt.LookupAll, Verbose: args.Render.Verbose})
 	if args.Budget > 0 {
+		reads := g.tools.Expander()
 		text += lookupexpand.Expand(ctx, lookupexpand.Input{
 			Table: merged.Response.Body, Query: args.Query, Full: report.shownFull(), Budget: args.Budget, Spent: len(text),
 			Fetch: func(ctx context.Context, loc string) (lookupexpand.Document, error) {
-				worldName, path, err := parseToolURL(loc)
+				target, err := resolveToolTarget(ctx, loc)
 				if err != nil {
 					return lookupexpand.Document{}, err
 				}
-				return marktools.FetchBody(g.dispatcher.Fetch(ctx, fetch.FetchRequest{Host: worldName, Path: path}))
+				return reads.Document(ctx, target, loc)
 			},
 		})
 	}
@@ -134,19 +137,20 @@ func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktool
 
 // lookupAllReport is everything the merged table renders.
 type lookupAllReport struct {
-	query         string
-	scope         string
-	worlds        int
-	matches       []lookupAllMatch
-	allTerms      int
-	unmatched     []string
-	leftOut       int
-	closest       []string
-	failures      []lookupAllFailure
-	columns       render.Columns // Snippet: body match requested; Pins: pins requested
-	catalogWorlds []string       // worlds that answered a body request from the catalog
-	pinlessWorlds []string       // worlds whose table had no Pins column
-	lackingWorlds []string
+	query          string
+	scope          string
+	worlds         int
+	matches        []lookupAllMatch
+	allTerms       int
+	unmatched      []string
+	leftOut        int
+	closest        []string
+	failures       []lookupAllFailure
+	columns        render.Columns
+	catalogWorlds  []string
+	pinlessWorlds  []string
+	unlinkedWorlds []string
+	lackingWorlds  []string
 }
 
 // lookupAllWorlds sends lookup to every world; Host is filled in per world.
@@ -266,6 +270,9 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 		if r.columns.Pins && !result.pins {
 			r.pinlessWorlds = append(r.pinlessWorlds, result.world)
 		}
+		if r.columns.Links && !result.links {
+			r.unlinkedWorlds = append(r.unlinkedWorlds, result.world)
+		}
 		r.matches = append(r.matches, result.matches...)
 		r.allTerms += result.full
 		r.leftOut += result.leftOut
@@ -282,6 +289,7 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 	sort.Strings(r.lackingWorlds)
 	sort.Strings(r.catalogWorlds)
 	sort.Strings(r.pinlessWorlds)
+	sort.Strings(r.unlinkedWorlds)
 }
 
 func compareNearMisses(a, b lookupAllNearMiss) int {
@@ -319,7 +327,8 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 		return lookupAllWorldResult{}, err
 	}
 	matches := make([]lookupAllMatch, 0, len(table.Rows))
-	for i, row := range table.Rows {
+	for i := range table.Rows {
+		row := &table.Rows[i]
 		matches = append(matches, lookupAllMatch{
 			world:      world,
 			path:       row.Path,
@@ -330,6 +339,7 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 			tags:       row.Tags,
 			snippet:    row.Snippet,
 			pins:       row.Pins,
+			links:      row.Links,
 			rank:       i,
 			partial:    i >= full,
 		})
@@ -339,12 +349,12 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 	if err != nil || want != len(matches) {
 		return lookupAllWorldResult{}, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
 	}
-	return lookupAllWorldResult{matches: matches, full: full, unmatched: fetch.UnmatchedTerms(result.Response, query), leftOut: leftOut, closest: closest, pins: table.Pins}, nil
+	return lookupAllWorldResult{matches: matches, full: full, unmatched: fetch.UnmatchedTerms(result.Response, query), leftOut: leftOut, closest: closest, pins: table.Pins, links: table.Links}, nil
 }
 
 func (m *lookupAllMatch) holdsEvery(query string) bool {
-	title, tags := strings.ToLower(m.title), protocol.SplitTags(strings.ToLower(m.tags))
-	lacks := func(term string) bool { return !strings.Contains(title, term) && !slices.Contains(tags, term) }
+	tags := protocol.SplitTags(m.tags)
+	lacks := func(term string) bool { return !protocol.TermMatches(m.title, tags, term) }
 	for field := range strings.FieldsSeq(strings.ToLower(query)) {
 		if lacks(field) && slices.ContainsFunc(mdtext.QueryTerms(field), lacks) {
 			return false
@@ -392,16 +402,10 @@ func (r *lookupAllReport) table() string {
 	b.WriteString(render.LookupHeader(r.columns))
 	for i := range r.matches {
 		match := &r.matches[i]
-		location := render.Location(qualifiedLookupURL(match.world, match.path), match.anchor)
-		fmt.Fprintf(&b, "| %s | %.2f | %s | %s |", location, match.importance,
-			lookuptable.Escape(match.title), lookuptable.Escape(match.tags))
-		if r.columns.Snippet {
-			fmt.Fprintf(&b, " %s |", lookuptable.Escape(match.snippet))
-		}
-		if r.columns.Pins {
-			fmt.Fprintf(&b, " %s |", lookuptable.Escape(match.pins))
-		}
-		b.WriteString("\n")
+		b.WriteString(render.LookupRowLine(&render.LookupRow{
+			Path: qualifiedLookupURL(match.world, match.path), Anchor: match.anchor, Importance: match.importance,
+			Title: match.title, Tags: []string{match.tags}, Snippet: match.snippet, Pins: []string{match.pins}, Links: match.links,
+		}, r.columns))
 	}
 	if r.columns.Snippet {
 		b.WriteString(render.PartialNote(r.shownFull(), len(r.matches)))
@@ -413,6 +417,9 @@ func (r *lookupAllReport) table() string {
 	}
 	if len(r.pinlessWorlds) > 0 {
 		b.WriteString(mcpfmt.Note(mcpfmt.PinsMissingNote + ": " + strings.Join(r.pinlessWorlds, ", ")))
+	}
+	if len(r.unlinkedWorlds) > 0 {
+		b.WriteString(mcpfmt.Note(mcpfmt.LinksMissingNote + ": " + strings.Join(r.unlinkedWorlds, ", ")))
 	}
 	if len(r.lackingWorlds) > 0 {
 		b.WriteString(mcpfmt.Note(r.lacking()))

@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/generation"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // DeriveSource is the row the document fetched at host and docPath adds to

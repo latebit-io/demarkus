@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // mockFetcher returns canned responses keyed by "host/path".

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/latebit-io/demarkus/client/generation"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 func TestRevalidationSingleFlightAndCancellation(t *testing.T) {

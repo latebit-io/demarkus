@@ -321,8 +321,8 @@ policy() {
 # graph store, cache or tokens. Stdin stays open until the call is answered,
 # as a host keeps it: closing stdin ends the session and cancels the call.
 mcp_call() {
-  local url=$1 tool=$2 arguments=$3 answered="$WORK/mcp.answered"
-  mkdir -p "$WORK/mcphome"
+  local url=$1 tool=$2 arguments=$3 answered="$WORK/mcp.answered" home="$WORK/${MCP_HOME:-mcphome}"
+  mkdir -p "$home"
   rm -f "$answered"
   {
     printf '%s\n' \
@@ -334,7 +334,7 @@ mcp_call() {
       sleep 0.1
       waited=$((waited + 1))
     done
-  } | HOME="$WORK/mcphome" client/bin/demarkus-mcp -host "$url" -token "$W" -insecure -no-cache 2>>"$WORK/mcp.log" | {
+  } | HOME="$home" client/bin/demarkus-mcp -host "$url" -token "$W" -insecure -no-cache 2>>"$WORK/mcp.log" | {
     while IFS= read -r line; do
       case $line in *'"id":2,'* | *'"id":2}'*) printf '%s\n' "$line"; break ;; esac
     done
@@ -355,6 +355,13 @@ mcp_tools() {
   expect "mcp publish at a stale version offers a merge" 'merge' -- mcp_call "$U" mark_publish '{"url":"/docs/a.md","body":"# A\\nmine\\n","expected_version":1}'
   expect "mcp append resolves the version itself" 'version' -- mcp_call "$U" mark_append '{"url":"/mcp/new.md","body":"second"}'
   expect "mcp fetch sees the append" 'second' -- mcp_call "$U" mark_fetch '{"url":"/mcp/new.md"}'
+  expect "mcp publish links to a document" 'created' -- mcp_call "$U" mark_publish '{"url":"/mcp/linking.md","body":"# Linking\n\nReplaces [the first](/mcp/new.md).\n","expected_version":0,"metadata":{"tags":"smoke,mcp","importance":"0.1","rel-supersedes":"/mcp/new.md"}}'
+  MCP_HOME=mcphome-second expect "mcp explore lists a link another client wrote" 'incoming: listed by this document.s store.*mcp/linking\.md' -- mcp_call "$U" mark_explore '{"url":"/mcp/new.md"}'
+  MCP_HOME=mcphome-second expect "mcp fetch names a document that replaces this one" 'linked-from: /mcp/linking\.md \(supersedes\)' -- mcp_call "$U" mark_fetch '{"url":"/mcp/new.md"}'
+  expect "mcp archive archives the linking document" 'archived' -- mcp_call "$U" mark_archive '{"url":"/mcp/linking.md"}'
+  unlinked=$(MCP_HOME=mcphome-second mcp_call "$U" mark_explore '{"url":"/mcp/new.md"}')
+  expect "mcp explore still lists after the archive" 'incoming: listed by this document.s store' -- printf '%s\n' "$unlinked"
+  refute "mcp explore drops an archived link" 'mcp/linking\.md' -- printf '%s\n' "$unlinked"
   expect "mcp archive archives the document" 'archived' -- mcp_call "$U" mark_archive '{"url":"/mcp/new.md"}'
   expect "mcp append route today creates the journal" 'status: created' -- mcp_call "$U" mark_append '{"url":"/","route":"today","body":"Smoke entry.","tags":"smoke"}'
   expect "mcp append route today is idempotent" 'status: present' -- mcp_call "$U" mark_append '{"url":"/","route":"today","body":"Smoke entry.","tags":"smoke"}'

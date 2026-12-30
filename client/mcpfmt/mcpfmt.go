@@ -11,6 +11,7 @@ import (
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/lookuptable"
+	"github.com/latebit-io/demarkus/client/memory/lookupexpand"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/mark3labs/mcp-go/mcp"
 )
@@ -99,14 +100,14 @@ func FullWith(r fetch.Result, body string, extra map[string]string, keys ...stri
 	return render(r.Response.Status, withExtra(r.Response.Metadata, extra), keys, true, body)
 }
 
-// withExtra overlays extra on meta without mutating it: the map may belong
-// to a cached response.
+// DriftKey heads the line on sources past their pin.
+const DriftKey = "drift"
+
 func withExtra(meta, extra map[string]string) map[string]string {
-	if len(extra) == 0 {
-		return meta
-	}
 	merged := make(map[string]string, len(meta)+len(extra))
 	maps.Copy(merged, meta)
+	delete(merged, DriftKey)
+	delete(merged, lookupexpand.LinkedFrom)
 	maps.Copy(merged, extra)
 	return merged
 }
@@ -203,6 +204,17 @@ func PinsMissing(req fetch.LookupRequest, r fetch.Result) string {
 		return ""
 	}
 	return Note(PinsMissingNote)
+}
+
+// LinksMissingNote reports a links-to filter the server did not answer.
+const LinksMissingNote = "links-to not answered: the server predates it or is still indexing; no rows is not none"
+
+// LinksMissing notes an answer without a Links column.
+func LinksMissing(req fetch.LookupRequest, r fetch.Result) string {
+	if !fetch.LinksUnanswered(req, r) {
+		return ""
+	}
+	return Note(LinksMissingNote)
 }
 
 // CatalogFallbackNote is what a tool reports when body match was requested

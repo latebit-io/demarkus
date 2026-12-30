@@ -117,9 +117,7 @@ func headingText(h *ast.Heading, src []byte, document parser.Context) string {
 	var b strings.Builder
 	markup := 0
 	for _, c := range raw {
-		if strings.IndexByte(inlineMarkupBytes, c) >= 0 {
-			markup++
-		}
+		markup += markupByte(c)
 	}
 	if markup == 0 || markup*len(raw) > maxInlineCost {
 		for _, line := range h.Lines().Sliced(0, h.Lines().Len()) {

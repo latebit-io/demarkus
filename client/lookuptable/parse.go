@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/render"
 )
 
@@ -19,6 +20,7 @@ type Row struct {
 	Tags       string
 	Snippet    string
 	Pins       string
+	Links      []protocol.DocLink
 }
 
 // Table is a parsed LOOKUP result and the optional columns it carried: a
@@ -80,11 +82,17 @@ func parseRow(cells []string, columns render.Columns, width int) (Row, error) {
 		Title:      Unescape(cells[2]),
 		Tags:       Unescape(cells[3]),
 	}
+	rest := cells[catalogColumns:]
 	if columns.Snippet {
-		row.Snippet = Unescape(cells[catalogColumns])
+		row.Snippet, rest = Unescape(rest[0]), rest[1:]
 	}
 	if columns.Pins {
-		row.Pins = Unescape(cells[len(cells)-1])
+		row.Pins, rest = Unescape(rest[0]), rest[1:]
+	}
+	if columns.Links {
+		if row.Links, err = protocol.ParseDocLinks(Unescape(rest[0])); err != nil {
+			return Row{}, fmt.Errorf("malformed LOOKUP response: %w", err)
+		}
 	}
 	return row, nil
 }

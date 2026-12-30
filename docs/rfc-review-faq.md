@@ -50,7 +50,7 @@ Primary: `mark_lookup` catalog queries. Secondary: graph traversal and hub pages
 
 Deterministic scoring, no embeddings (`server/internal/catalog/catalog.go`).
 
-- Score = count of distinct query terms matching tags (exact, case-insensitive) or title (substring, case-insensitive).
+- Score = count of distinct query terms matching tags (a whole tag or one part of a hyphenated tag, case-insensitive) or title (substring, case-insensitive).
 - Sort: score desc, then declared `importance`, then modification time, then path.
 - Filters apply before ranking.
 

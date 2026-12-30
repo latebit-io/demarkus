@@ -2,6 +2,7 @@ package marktools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -95,7 +96,8 @@ func (t *Tools) cachedRelations(ctx context.Context, target Target, relations *g
 	}
 	scope.seed(ctx, target)
 	section := graphSection{scope: scope, target: target, relations: relations}
-	found, rows, err := section.queryRelations(ctx)
+	incoming := heldIncoming(errors.New("the document was not read"))
+	found, rows, err := section.queryRelations(ctx, &incoming)
 	if err != nil {
 		unread.Text += fmt.Sprintf("; query relations: %v", err)
 		return unread
@@ -194,10 +196,16 @@ func (t *Tools) writeGraphSection(ctx context.Context, b *strings.Builder, g gra
 		return nil
 	}
 	if g.relations == nil {
-		b.WriteString(mcpfmt.FormatExploreBacklinks(g.scope.Store.BacklinksEnriched(g.target.NodeURL)))
+		incoming := t.askIncoming(ctx, g.target)
+		b.WriteString(incoming.note)
+		b.WriteString(mcpfmt.FormatExploreBacklinks(incoming.over(g.scope.Store).BacklinksEnriched(g.target.NodeURL), incoming.listed != nil))
 		return nil
 	}
-	found, _, err := g.queryRelations(ctx)
+	var incoming incomingLinks
+	if g.relations.Direction != graphstore.NeighborhoodOutgoing {
+		incoming = t.askIncoming(ctx, g.target)
+	}
+	found, _, err := g.queryRelations(ctx, &incoming)
 	if err != nil {
 		bad := failure("query relations: %v", err)
 		return &bad
@@ -206,11 +214,11 @@ func (t *Tools) writeGraphSection(ctx context.Context, b *strings.Builder, g gra
 	return nil
 }
 
-func (g *graphSection) queryRelations(ctx context.Context) (found string, rows int, err error) {
+func (g *graphSection) queryRelations(ctx context.Context, incoming *incomingLinks) (found string, rows int, err error) {
 	if g.relations.Direction != graphstore.NeighborhoodOutgoing {
-		found = g.scope.Store.RevalidateBacklinks(ctx, g.target.NodeURL, g.scope.Fetch)
+		found = incoming.note + g.scope.Store.RevalidateBacklinks(ctx, g.target.NodeURL, incoming.listed, g.scope.Fetch)
 	}
-	page, err := g.scope.Store.Neighborhood(g.target.NodeURL, *g.relations)
+	page, err := incoming.over(g.scope.Store).Neighborhood(g.target.NodeURL, *g.relations)
 	if err != nil {
 		return "", 0, err
 	}

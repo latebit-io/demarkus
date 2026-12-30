@@ -17,12 +17,10 @@ import (
 	"container/heap"
 	"fmt"
 	"iter"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/mdtext"
@@ -45,6 +43,7 @@ type Entry struct {
 	standing  protocol.Standing // status: tag tier, weighting importance
 	generated bool              // graph data no mode answers with (SPEC 6.7)
 	pins      []string          // rel-based-on targets, for based-on filters
+	relations []relation
 }
 
 // Result is a ranked LOOKUP match. Anchor, Heading, and Snippet are set
@@ -57,6 +56,7 @@ type Result struct {
 	Heading string      // body mode: heading text of the section
 	Snippet string      // body mode: one line of section text, at most SnippetBytes
 	Hit     neardup.Hit // similar mode: the verdict, worded by the renderer
+	doc     *DocSections
 }
 
 // Matches is a lookup's rows and its counts before Max.
@@ -174,6 +174,7 @@ func (e *Entry) Prepare() {
 	for i, pin := range pins {
 		e.pins[i] = pin.Target(e.Path)
 	}
+	e.relations = relationsOf(e)
 }
 
 // SetSections installs a prebuilt section index for a document, for stores
@@ -286,8 +287,8 @@ func Search(index Index, query string, opts Options) (Matches, error) {
 	scope := NormalizeScope(opts.Scope)
 
 	best := topResults{max: opts.Max}
-	for e := range index.Entries(scope) {
-		if !opts.eligible(e, scope) {
+	for e, doc := range index.Entries(scope) {
+		if !opts.eligible(e, doc, scope) {
 			continue
 		}
 		score := 0
@@ -300,20 +301,20 @@ func Search(index Index, query string, opts Options) (Matches, error) {
 		if opts.skips(e) {
 			continue
 		}
-		best.offer(e, score)
+		best.offer(e, doc, score)
 	}
 	return Matches{Rows: best.sorted(), Total: best.offered}, nil
 }
 
 // admits reports whether e is a candidate in any mode: authored, under scope,
 // passing the filter and Skip.
-func (opts *Options) admits(e *Entry, scope string) bool {
-	return opts.eligible(e, scope) && !opts.skips(e)
+func (opts *Options) admits(e *Entry, doc *DocSections, scope string) bool {
+	return opts.eligible(e, doc, scope) && !opts.skips(e)
 }
 
 // eligible is admits before Skip.
-func (opts *Options) eligible(e *Entry, scope string) bool {
-	return !e.generated && underScope(e.Path, scope) && MatchesAll(e, opts.Filter)
+func (opts *Options) eligible(e *Entry, doc *DocSections, scope string) bool {
+	return !e.generated && underScope(e.Path, scope) && MatchesAll(e, doc, opts.Filter)
 }
 
 func (opts *Options) skips(e *Entry) bool { return opts.Skip != nil && opts.Skip(e.Path) }
@@ -326,15 +327,15 @@ type topResults struct {
 	offered int // every match offered, kept or not
 }
 
-func (top *topResults) offer(e *Entry, score int) {
+func (top *topResults) offer(e *Entry, doc *DocSections, score int) {
 	top.offered++
 	if top.max <= 0 || len(top.results) < top.max {
-		heap.Push(top, Result{Entry: *e, Score: score})
+		heap.Push(top, Result{Entry: *e, Score: score, doc: doc})
 		return
 	}
 	probe := Result{Path: e.Path, Importance: e.Importance, Modified: e.Modified, standing: e.standing, Score: score}
 	if better(&probe, &top.results[0]) {
-		top.results[0] = Result{Entry: *e, Score: score}
+		top.results[0] = Result{Entry: *e, Score: score, doc: doc}
 		heap.Fix(top, 0)
 	}
 }
@@ -386,9 +387,7 @@ func CountTerms(s string, limit int) int {
 	return len(seen)
 }
 
-// MatchScore counts how many distinct query terms appear in the entry's tags
-// (exact, case-insensitive) or title (substring, case-insensitive). Terms are
-// normalized here; Lookup normalizes once via Tokenize and uses matchScore.
+// MatchScore counts the distinct terms the tags or title match.
 func MatchScore(e *Entry, terms []string) int {
 	return matchScore(e, normalizeTerms(terms))
 }
@@ -413,48 +412,11 @@ func normalizeTerms(terms []string) []string {
 func matchScore(e *Entry, terms []string) int {
 	score := 0
 	for _, term := range terms {
-		if containsLower(e.Title, term) || slices.ContainsFunc(e.Tags, func(tag string) bool { return strings.EqualFold(tag, term) }) {
+		if protocol.TermMatches(e.Title, e.Tags, term) {
 			score++
 		}
 	}
 	return score
-}
-
-// containsLower reports whether s, lowercased, contains term, which is
-// lowercase and not empty.
-func containsLower(s, term string) bool {
-	if !isASCII(s) {
-		return strings.Contains(strings.ToLower(s), term)
-	}
-	for start := 0; start+len(term) <= len(s); start++ {
-		if equalLowerASCII(s[start:start+len(term)], term) {
-			return true
-		}
-	}
-	return false
-}
-
-// equalLowerASCII compares ASCII s, lowercased, with term of the same length.
-func equalLowerASCII(s, term string) bool {
-	for index := range len(s) {
-		c := s[index]
-		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if c != term[index] {
-			return false
-		}
-	}
-	return true
-}
-
-func isASCII(s string) bool {
-	for index := range len(s) {
-		if s[index] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
 }
 
 // sortResults orders results by better.

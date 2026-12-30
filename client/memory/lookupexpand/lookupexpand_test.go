@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -483,5 +484,32 @@ func TestExpandSeedsRelationsFromPartialRowsWithoutAFullMatch(t *testing.T) {
 		if strings.Contains(out, "is within") {
 			t.Errorf("%s: a row was expanded twice:\n%s", name, out)
 		}
+	}
+}
+
+func TestExpandFollowsSupersessionBeforeManyAmendments(t *testing.T) {
+	var calls []string
+	fetch := func(_ context.Context, path string) (Document, error) {
+		calls = append(calls, path)
+		doc := Document{Body: "# " + path + "\n"}
+		if path == "/top.md" {
+			doc.Metadata = map[string]string{"rel-amends": "/a.md, /b.md, /c.md", "rel-supersedes": "/old.md"}
+		}
+		return doc, nil
+	}
+	out := expand(t.Context(), rowTable("/top.md"), "top", 4096, fetch)
+	if want := []string{"/top.md", "/old.md", "/a.md", "/b.md"}; !slices.Equal(calls, want) {
+		t.Errorf("read %v, want %v:\n%s", calls, want, out)
+	}
+}
+
+func TestExpandPrintsLinkedFromPastTheBudget(t *testing.T) {
+	body := "# Old\n\nTwo hours.\n"
+	fetch := func(context.Context, string) (Document, error) {
+		return Document{Body: body, LinkedFrom: "/new.md (supersedes)"}, nil
+	}
+	out := expand(t.Context(), rowTable("/old.md"), "old", len(body)+30, fetch)
+	if !strings.Contains(out, "Two hours.\n\n>>> linked-from: /new.md (supersedes)\n") {
+		t.Errorf("a tight budget hid what replaced the document:\n%s", out)
 	}
 }

@@ -29,8 +29,10 @@ type Piece struct {
 // Split cuts src by the shared mdoutline rule. Text before the first
 // heading is one bare piece (empty anchor) when it is not blank; a body
 // with no headings is that one piece.
-func Split(src string) []Piece {
-	hs := mdoutline.Headings(src)
+func Split(src string) []Piece { return SplitAt(src, mdoutline.Headings(src)) }
+
+// SplitAt is Split with src's headings already read.
+func SplitAt(src string, hs []mdoutline.Heading) []Piece {
 	var pieces []Piece
 	preambleEnd := len(src)
 	if len(hs) > 0 {

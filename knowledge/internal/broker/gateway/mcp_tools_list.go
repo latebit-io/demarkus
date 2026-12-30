@@ -31,7 +31,7 @@ func mcpTools() []mcp.Tool {
 
 func markFetchTool() mcp.Tool { return mcpfmt.FetchTool(mcpURLDesc, "") }
 
-func markExploreTool() mcp.Tool { return mcpfmt.ExploreTool(mcpURLDesc, "Links are recorded per pod.") }
+func markExploreTool() mcp.Tool { return mcpfmt.ExploreTool(mcpURLDesc, "") }
 
 func markListTool() mcp.Tool { return mcpfmt.ListTool(mcpURLDesc, "") }
 

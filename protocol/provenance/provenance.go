@@ -172,6 +172,12 @@ func Drift(pinned, current int) (problem, fix string) {
 	return "", ""
 }
 
+// DocumentOf is target without a document version suffix.
+func DocumentOf(target string) string {
+	doc, _ := cutVersion(target)
+	return doc
+}
+
 // cutVersion splits a document version path (SPEC 9.2, /doc.md/v5) into the
 // document and its version; anything else is a document with no version.
 func cutVersion(target string) (source, version string) {

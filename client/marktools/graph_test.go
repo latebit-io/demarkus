@@ -8,18 +8,18 @@ import (
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/fetchtest"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/marktools"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // graphHooks is a surface with one graph store; targets are keyed by identity.
 func graphHooks(store *graphstore.Store, seeded *[]string) marktools.Hooks {
 	hooks := writingHooks()
 	hooks.Resolve = func(_ context.Context, raw string) (marktools.Target, error) {
-		return marktools.Target{Host: "host:6309", Path: raw, NodeURL: "mark://host" + raw}, nil
+		return marktools.Target{Host: "host:6309", Path: raw, NodeURL: "mark://host" + raw, Authority: "mark://host"}, nil
 	}
 	hooks.Graph = func(context.Context) (*marktools.GraphScope, error) {
 		if store == nil {

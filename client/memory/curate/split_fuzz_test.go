@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/outline"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/mdoutline"
 )
 

@@ -3,6 +3,7 @@ package promote_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,6 +80,28 @@ func TestDedupOutcomesThatAreNotAnAnswer(t *testing.T) {
 	}}
 	if err := full.Dedup(t.Context(), dedupCheck()); err == nil || !strings.Contains(err.Error(), "or more matches") {
 		t.Errorf("a full page = %v, want it refused as untrustworthy", err)
+	}
+}
+
+func TestDedupAsksForEachTagAlone(t *testing.T) {
+	var asked []string
+	search := promote.Search{Lookup: func(_ context.Context, req fetch.LookupRequest) (fetch.Result, error) {
+		if req.Filter == "" {
+			return fetchtest.Lookup(req.Query, req.Scope, req.Match), nil
+		}
+		asked = append(asked, req.Query+" "+req.Filter)
+		both := render.LookupRow{Path: "/docs/both.md", Title: "Both", Tags: []string{"retry", "backoff"}}
+		return fetchtest.Lookup(req.Query, req.Scope, req.Match, render.LookupRow{Path: "/docs/" + req.Filter[len("tag="):] + ".md", Title: "One"}, both), nil
+	}}
+	check := promote.Examine(&promote.Draft{Path: "/docs/retry-rules.md", Body: dedupDraft, Metadata: map[string]string{"tags": "retry,backoff,domain:eng"}}, nil, nil)
+	if err := search.Dedup(t.Context(), check); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"* tag=backoff", "* tag=retry"}; !slices.Equal(asked, want) {
+		t.Errorf("tag lookups = %q, want %q", asked, want)
+	}
+	if len(check.Candidates) != 1 || check.Candidates[0].Path != "/docs/both.md" || len(check.Related) != 2 {
+		t.Errorf("candidates = %+v, related = %q", check.Candidates, check.Related)
 	}
 }
 

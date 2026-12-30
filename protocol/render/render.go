@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/latebit-io/demarkus/protocol"
 )
 
 var escaper = strings.NewReplacer(
@@ -83,12 +85,14 @@ type LookupRow struct {
 	Tags       []string
 	Snippet    string
 	Pins       []string
+	Links      []protocol.DocLink
 }
 
 // Columns names the optional LOOKUP columns, which follow Tags in this order.
 type Columns struct {
 	Snippet bool // body and similar mode
 	Pins    bool // the request carried pins: true
+	Links   bool
 }
 
 // LookupHeading opens a LOOKUP result.
@@ -104,6 +108,9 @@ func LookupHeader(c Columns) string {
 	}
 	if c.Pins {
 		header, separator = header+" Pins |", separator+"------|"
+	}
+	if c.Links {
+		header, separator = header+" Links |", separator+"-------|"
 	}
 	return header + "\n" + separator + "\n"
 }
@@ -134,6 +141,9 @@ func LookupRowLine(row *LookupRow, c Columns) string {
 	}
 	if c.Pins {
 		cells = append(cells, EscapeCell(strings.Join(row.Pins, ", ")))
+	}
+	if c.Links {
+		cells = append(cells, EscapeCell(protocol.FormatDocLinks(row.Links)))
 	}
 	return JoinRow(cells) + "\n"
 }

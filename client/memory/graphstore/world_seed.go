@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // worldRows turns a world's checkpoint rows into graph rows observed at

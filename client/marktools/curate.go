@@ -5,14 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/docwrite"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/audit"
 	"github.com/latebit-io/demarkus/client/memory/curate"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // curateSources bounds the linking documents read for anchored links.
@@ -132,24 +133,23 @@ func (t *Tools) curateScope(ctx context.Context, target Target, args CurateArgs,
 	return text(out)
 }
 
-// anchoredInbound reads the documents the graph store says link here and
-// keeps the links that name a section. No store, or a source that could not
-// be read, is a note: the list is then partial, never claimed complete.
 func (t *Tools) anchoredInbound(ctx context.Context, target Target) (inbound []curate.Inbound, notes []string) {
 	scope, err := t.graphScope(ctx)
 	if err != nil {
 		return nil, []string{"inbound links unknown: " + err.Error()}
 	}
 	scope.seed(ctx, target)
-	seen := map[string]bool{}
-	var sources []string
-	for _, bl := range scope.Store.BacklinksEnriched(target.NodeURL) {
-		if !seen[bl.URL] {
-			seen[bl.URL] = true
-			sources = append(sources, bl.URL)
+	incoming, held := t.askIncoming(ctx, target), scope.Store.Backlinks(target.NodeURL)
+	if incoming.listed == nil || !incoming.listed.Complete() || len(held) == 0 {
+		notes = append(notes, strings.TrimSpace(incoming.note))
+	}
+	sources := incoming.over(scope.Store).Backlinks(target.NodeURL)
+	for _, source := range held {
+		if !slices.Contains(sources, source) {
+			sources = append(sources, source)
 		}
 	}
-	if len(sources) == 0 {
+	if len(sources) == 0 && incoming.listed == nil {
 		return nil, []string{"no inbound links in the graph store; run mark_explore with depth on the hub first if the store is cold"}
 	}
 	if len(sources) > curateSources {

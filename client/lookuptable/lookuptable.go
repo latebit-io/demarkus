@@ -10,10 +10,9 @@ import (
 	"github.com/latebit-io/demarkus/protocol/render"
 )
 
-// Columns of the catalog table; Snippet and Pins each append one.
 const (
 	catalogColumns = 4
-	maxColumns     = 6
+	maxColumns     = 7
 )
 
 var headerCells = []string{"Path", "Importance", "Title", "Tags"}
@@ -47,8 +46,6 @@ func validWidth(cells []string) bool {
 	return len(cells) >= catalogColumns && len(cells) <= maxColumns
 }
 
-// headerColumns reads the optional columns a header row names: the catalog
-// four, then Snippet, then Pins, each at most once and in that order.
 func headerColumns(cells []string) (render.Columns, bool) {
 	var c render.Columns
 	if !validWidth(cells) {
@@ -66,6 +63,9 @@ func headerColumns(cells []string) (render.Columns, bool) {
 	if len(rest) > 0 && strings.EqualFold(rest[0], "Pins") {
 		c.Pins, rest = true, rest[1:]
 	}
+	if len(rest) > 0 && strings.EqualFold(rest[0], "Links") {
+		c.Links, rest = true, rest[1:]
+	}
 	return c, len(rest) == 0
 }
 
@@ -80,6 +80,12 @@ func IsHeader(cells []string) bool {
 func HeaderOf(body string) (render.Columns, bool) {
 	_, columns, width := findHeader(strings.Split(body, "\n"))
 	return columns, width > 0
+}
+
+// LacksLinks reports a table with neither links nor their note.
+func LacksLinks(body string) bool {
+	columns, ok := HeaderOf(body)
+	return ok && !columns.Links && !strings.Contains(body, render.LinksUnknownNote)
 }
 
 // findHeader locates the first header row: its line, columns and width,

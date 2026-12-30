@@ -12,6 +12,7 @@ import (
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/fetchtest"
+	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/knowledge/internal/broker/core"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/render"
@@ -448,6 +449,33 @@ func TestLookupWorldsBasedOnCarriesPinsAndFlagsPinlessWorlds(t *testing.T) {
 	}
 }
 
+func TestLookupWorldsSaysWhichDidNotAnswerLinksTo(t *testing.T) {
+	cfg := mcpTestConfig()
+	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"})
+	d := &fakeDispatcher{
+		LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+			if !fetch.LinksTo(r.Filter) {
+				t.Errorf("links not asked for filter %q", r.Filter)
+			}
+			row := render.LookupRow{Path: "/auth.md", Importance: 0.9, Title: "Auth", Tags: []string{"auth"}, Links: []protocol.DocLink{{Rel: "amends", Count: 1}}}
+			if r.Host == "team-a" {
+				return fetchtest.LinksLookup(1, row), nil
+			}
+			return fetchtest.LinksUnknown(), nil
+		},
+	}
+	res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookup(withAliceClaims(context.Background()), callToolReq("mark_lookup", map[string]any{"query": "*", "filter": "links-to=/x.md"}))
+	if err != nil || res.IsError {
+		t.Fatalf("handleMarkLookup: err %v res %+v", err, res)
+	}
+	text := toolResultText(t, res)
+	for _, want := range []string{"| mark://team-a/auth.md | 0.90 | Auth | auth | 1:amends:: |", "note: " + mcpfmt.LinksMissingNote + ": team-b\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("response missing %q\nfull:\n%s", want, text)
+		}
+	}
+}
+
 func TestLookupWorldsWithoutBasedOnShowsNoPins(t *testing.T) {
 	d := &fakeDispatcher{
 		LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
@@ -779,8 +807,8 @@ func TestLookupWorldsReportsMalformedClosest(t *testing.T) {
 }
 
 func TestHoldsEveryFollowsCatalogMatching(t *testing.T) {
-	match := lookupAllMatch{title: "Authentication design", tags: "Token, broker, .net, #incident"}
-	for query, want := range map[string]bool{"auth": true, "auth token": true, "design tok": false, "auth quota": false, ".net": true, "#incident auth?": true, "a design": true, ".org": false} {
+	match := lookupAllMatch{title: "Authentication design", tags: "Token, broker, .net, #incident, Bank-Transfer"}
+	for query, want := range map[string]bool{"auth": true, "auth token": true, "design tok": false, "auth quota": false, ".net": true, "#incident auth?": true, "a design": true, ".org": false, "transfer token": true, "ransfer": false} {
 		if got := match.holdsEvery(query); got != want {
 			t.Errorf("holdsEvery(%q) = %v, want %v", query, got, want)
 		}

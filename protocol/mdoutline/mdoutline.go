@@ -31,11 +31,25 @@ type Heading struct {
 // Headings parses body as markdown and returns all headings in document
 // order: ATX and setext, never # lines inside fences or indented code.
 // Each helper reparses; bodies are small enough that sharing state buys nothing.
-func Headings(body string) []Heading {
-	src := []byte(body)
-	pc := parser.NewContext()
-	doc := blockParser.Parse(blankRunReader{text.NewReader(src)}, parser.WithContext(pc))
+func Headings(body string) []Heading { return Parse(body).Headings }
 
+// Document is one bounded block parse, shared by its readers.
+type Document struct {
+	Headings []Heading
+	src      []byte
+	root     ast.Node
+	context  parser.Context
+}
+
+// Parse reads body's blocks and headings; Inlines reads the rest.
+func Parse(body string) *Document {
+	d := &Document{src: []byte(body), context: parser.NewContext()}
+	d.root = blockParser.Parse(blankRunReader{text.NewReader(d.src)}, parser.WithContext(d.context))
+	d.Headings = headings(d.root, d.src, d.context)
+	return d
+}
+
+func headings(doc ast.Node, src []byte, pc parser.Context) []Heading {
 	var hs []Heading
 	walk(doc, func(n ast.Node, entering bool) ast.WalkStatus {
 		if !entering {

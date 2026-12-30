@@ -361,7 +361,7 @@ func (t *Tools) promoteDryRun(ctx context.Context, target Target, check *promote
 			c.Body, c.Truncated = bound(head.Body, candidateCap)
 			continue
 		}
-		d, err := FetchBody(t.fetch(ctx, target, c.Path))
+		d, err := fetchBody(t.fetch(ctx, target, c.Path))
 		if err != nil {
 			check.Notes = append(check.Notes, fmt.Sprintf("%s not read: %v", c.Path, err))
 			continue

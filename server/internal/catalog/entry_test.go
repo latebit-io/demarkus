@@ -159,7 +159,7 @@ func TestPreparedPinsAliasMetadata(t *testing.T) {
 		return growth
 	}
 	without, with := build("other"), build(provenance.Key)
-	if extra := (with - without) / n; extra > 128 {
-		t.Errorf("pins add %d bytes an entry, want at most 128", extra)
+	if extra := (with - without) / n; extra > 192 {
+		t.Errorf("pins add %d bytes an entry, want at most 192", extra)
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // FreshnessWindow bounds claims of recent source validation, not source changes.
@@ -15,6 +15,7 @@ const FreshnessWindow = 5 * time.Minute
 const (
 	ViewDocument   = "document"
 	ViewFederation = "federation"
+	ViewServer     = "server"
 )
 
 // Observation describes source evidence.
@@ -105,6 +106,9 @@ func (o *Observation) Freshness() string {
 func (o *Observation) Annotation() string {
 	if o == nil {
 		return " [freshness: unknown]"
+	}
+	if o.View == ViewServer {
+		return ""
 	}
 	s := " [freshness: " + o.Freshness()
 	if o.View == ViewFederation {

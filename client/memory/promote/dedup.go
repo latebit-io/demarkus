@@ -1,11 +1,11 @@
 package promote
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/lookuptable"
@@ -62,10 +62,17 @@ func (s *Search) byTitleThenTags(ctx context.Context, check *Check) error {
 	if len(tags) == 0 {
 		return nil
 	}
-	rows, _, err := s.rows(ctx, fetch.LookupRequest{Query: strings.Join(tags[:min(3, len(tags))], " ")})
-	if err != nil {
-		return err
+	var rows []lookuptable.Row
+	for _, tag := range tags[:min(3, len(tags))] {
+		tagged, _, err := s.rows(ctx, fetch.LookupRequest{Query: "*", Filter: "tag=" + tag})
+		if err != nil {
+			return err
+		}
+		rows = append(rows, tagged...)
 	}
+	slices.SortStableFunc(rows, func(a, b lookuptable.Row) int {
+		return len(sharedTags(b.Tags, tags)) - len(sharedTags(a.Tags, tags))
+	})
 	var related []string
 	check.Candidates, related = Candidates(rows, &check.Draft, true)
 	for _, r := range related {
@@ -109,14 +116,14 @@ func (s *Search) rows(ctx context.Context, req fetch.LookupRequest) (rows []look
 	case req.Match != "" && req.Match != fetch.MatchCatalog && r.Response.Status == protocol.StatusBadRequest:
 		return nil, false, ErrModeUnsupported
 	case r.Response.Status != protocol.StatusOK:
-		return nil, false, fmt.Errorf("lookup %q: %s", req.Query, r.Response.Status)
+		return nil, false, fmt.Errorf("lookup %q: %s", cmp.Or(req.Filter, req.Query), r.Response.Status)
 	}
 	table, err := lookuptable.ParseTable(r.Response.Body)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(table.Rows) >= DedupLimit {
-		return nil, false, fmt.Errorf("lookup %q: %d or more matches; narrow the draft's title or tags", req.Query, DedupLimit)
+		return nil, false, fmt.Errorf("lookup %q: %d or more matches; narrow the draft's title or tags", cmp.Or(req.Filter, req.Query), DedupLimit)
 	}
 	full, err := fetch.AllTerms(r.Response, len(table.Rows))
 	if err != nil {

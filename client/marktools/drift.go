@@ -8,12 +8,11 @@ import (
 
 	"github.com/latebit-io/demarkus/client/docwrite"
 	"github.com/latebit-io/demarkus/client/fetch"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/provenance"
 )
 
-// maxDriftReads bounds the sources one fetch reads to judge its pins.
 const maxDriftReads = 5
 
 // driftLine words the pinned sources on this store a fetched document has
@@ -26,7 +25,7 @@ func (t *Tools) driftLine(ctx context.Context, target Target, token string, meta
 	}
 	var sources []source
 	// A version path (/doc.md/vN) is read too; its pins resolve from the document.
-	doc := provenance.ParsePin(target.Path).Source
+	doc := provenance.DocumentOf(target.Path)
 	resolve, seen := links.ResolverFor(target.Host), map[string]bool{}
 	for _, pin := range provenance.Parse(meta[provenance.Key]) {
 		pinned := pin.DocumentVersion()

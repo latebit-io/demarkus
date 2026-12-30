@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/latebit-io/demarkus/protocol"
 )
 
 // Node represents a document in the graph.
@@ -118,12 +120,9 @@ func (g *Graph) AddEdgeInfo(e Edge) { //nolint:gocritic // hugeParam: by value i
 // Absorb folds another occurrence of the edge into e: Counts add, and the
 // first occurrence with a Label supplies Label and Anchor.
 func (e *Edge) Absorb(occurrence *Edge) {
-	e.Count += max(occurrence.Count, 1)
-	if e.Label == "" && occurrence.Label != "" {
-		e.Label, e.Anchor = occurrence.Label, occurrence.Anchor
-	} else if e.Label == "" && e.Anchor == "" && occurrence.Anchor != "" {
-		e.Anchor = occurrence.Anchor
-	}
+	link := protocol.DocLink{Count: e.Count, Label: e.Label, Anchor: e.Anchor}
+	link.Absorb(protocol.DocLink{Count: max(occurrence.Count, 1), Label: occurrence.Label, Anchor: occurrence.Anchor})
+	e.Count, e.Label, e.Anchor = link.Count, link.Label, link.Anchor
 }
 
 // GetNode returns the node for a URL, or nil if not found.

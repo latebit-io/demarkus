@@ -75,7 +75,7 @@ func TestFormatExploreBacklinksKeepsEvidenceAndCapsRows(t *testing.T) {
 	}
 	rows[0].Title, rows[0].Rel, rows[0].Anchor = "Decision", "supersedes", "decision"
 	rows[0].Label, rows[0].Count = "Old decision", 2
-	text := FormatExploreBacklinks(rows)
+	text := FormatExploreBacklinks(rows, false)
 	for _, want := range []string{"## Backlinks (12)", "[Decision](mark://world/00.md)", "[supersedes]", "#decision", "Old decision", "x2", "freshness: unknown", "+2 more backlinks"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
@@ -84,7 +84,7 @@ func TestFormatExploreBacklinksKeepsEvidenceAndCapsRows(t *testing.T) {
 	if strings.Contains(text, "mark://world/10.md") || strings.Contains(text, "[source](") || strings.Count(text, "\n- ") != 10 {
 		t.Fatalf("default backlinks exceeded their output contract:\n%s", text)
 	}
-	if empty := FormatExploreBacklinks(nil); empty != "## Backlinks (0)\n(none recorded; depth on a hub crawls for them)\n" {
+	if empty := FormatExploreBacklinks(nil, false); empty != "## Backlinks (0)\n(none recorded; depth on a hub crawls for them)\n" {
 		t.Fatalf("empty graph claimed absence: %q", empty)
 	}
 }

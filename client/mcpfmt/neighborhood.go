@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -27,11 +27,15 @@ func NeighborhoodRequested(req *mcp.CallToolRequest) bool {
 	return false
 }
 
-// FormatExploreBacklinks caps default output without repeating outbound relations.
-func FormatExploreBacklinks(backlinks []graphstore.BacklinkEntry) string {
+// FormatExploreBacklinks caps the rows; listed means none is certain.
+func FormatExploreBacklinks(backlinks []graphstore.BacklinkEntry, listed bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## Backlinks (%d)\n", len(backlinks))
-	if len(backlinks) == 0 {
+	switch {
+	case len(backlinks) > 0:
+	case listed:
+		b.WriteString("(none)\n")
+	default:
 		b.WriteString("(none recorded; depth on a hub crawls for them)\n")
 	}
 	for _, link := range backlinks[:min(len(backlinks), neighborhoodPageSize)] {

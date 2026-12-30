@@ -34,6 +34,16 @@ func PartialLookup(query, scope string, allTerms int, rows ...render.LookupRow) 
 	return fetch.Result{Response: answer.Response(rows)}
 }
 
+// LinksLookup is a links-to answer of rows out of total.
+func LinksLookup(total int, rows ...render.LookupRow) fetch.Result {
+	return fetch.Result{Response: render.Lookup{Query: "*", Scope: "/", Links: true, Total: total}.Response(rows)}
+}
+
+// LinksUnknown is a links-to answer while the index is built.
+func LinksUnknown() fetch.Result {
+	return fetch.Result{Response: render.Lookup{Query: "*", Scope: "/", Links: true, LinksUnknown: true}.Response(nil)}
+}
+
 // Versions is the server's rendering of a valid history of current versions.
 func Versions(docPath string, current int) fetch.Result {
 	modified := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

@@ -13,13 +13,13 @@ import (
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/docwrite"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/lookuptable"
 	"github.com/latebit-io/demarkus/client/memory/gate"
 	"github.com/latebit-io/demarkus/client/merge"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/docframe"
 	"github.com/latebit-io/demarkus/protocol/layout"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/mdoutline"
 	"github.com/latebit-io/demarkus/protocol/provenance"
 	"github.com/latebit-io/demarkus/protocol/publishpolicy"
@@ -591,7 +591,8 @@ func docTitle(r lookuptable.Row) string {
 // SimilarCandidates folds the rows of a similar lookup into the candidates:
 // a path already listed gains the verdict, a new one is a candidate to read.
 func SimilarCandidates(candidates []Candidate, related []string, rows []lookuptable.Row) (merged []Candidate, rest []string) {
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		why := r.Snippet
 		if r.Anchor != "" {
 			why += " in #" + r.Anchor
@@ -601,7 +602,7 @@ func SimilarCandidates(candidates []Candidate, related []string, rows []lookupta
 			candidates[i].Fetch = true
 			continue
 		}
-		candidates = append(candidates, Candidate{Path: r.Path, Title: docTitle(r), Tags: r.Tags, Why: why, Fetch: true})
+		candidates = append(candidates, Candidate{Path: r.Path, Title: docTitle(*r), Tags: r.Tags, Why: why, Fetch: true})
 		related = slices.DeleteFunc(related, func(s string) bool { return strings.HasPrefix(s, r.Path+": ") })
 	}
 	return candidates, related

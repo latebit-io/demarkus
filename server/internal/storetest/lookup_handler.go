@@ -27,6 +27,8 @@ func RunLookupHandlerConformance(t *testing.T, factory LookupFactory) {
 		{"BodyReadAuthFiltering", testHandlerBodyReadAuth},
 		{"BodyFallbackEchoesCatalog", testHandlerBodyFallback},
 		{"PinsColumn", testHandlerPinsColumn},
+		{"LinksColumn", testHandlerLinksColumn},
+		{"LinksUnknown", testHandlerLinksUnknown},
 		{"TotalCountsReadableMatches", testHandlerTotal},
 		{"BodyPartialRows", testHandlerBodyPartial},
 	}
@@ -276,7 +278,7 @@ type fallbackView struct{ backend.ReadView }
 // Lookup answers catalog mode only: a section-index mode is refused as a
 // bucket store does before its index covers the snapshot.
 func (v fallbackView) Lookup(ctx context.Context, query string, opts catalog.Options) (catalog.Matches, error) {
-	if protocol.MatchSectioned(string(opts.Match)) {
+	if opts.Sectioned() {
 		return catalog.Matches{}, backend.ErrBodyMatchUnavailable
 	}
 	return v.ReadView.Lookup(ctx, query, opts)
