@@ -74,7 +74,7 @@ Business, Enterprise, or Edu.
 | `demarkus-knowledge` | Host multiple team spaces, single sign-on, agent access, and the shared graph |
 | `demarkus` | Read, edit, search, map, watch, import, and export documents |
 | `demarkus-tui` | Browse knowledge documents in a terminal |
-| `demarkus-mcp` | Connect an agent to one space with the `lean` or `full` set of MCP tools |
+| `demarkus-mcp` | Connect an agent to one space through MCP tools |
 | `demarkus-plugin` | Run the helper that the agent plugins install automatically |
 | `demarkus-token` | Generate access tokens and join URLs |
 | `demarkus-publish` | Publish directly on a server that accepts only read requests |

@@ -78,11 +78,19 @@ To update a page, use its current version number or run `demarkus edit`.
 A hub links to knowledge documents on other servers. Add `mark://`
 links to your index, then publish `/.well-known/agent-manifest.md` with
 the purpose of your site, important paths, and how to contribute.
-Agents can find that guide with `mark_discover`.
+Agents can read that guide with `mark_fetch`.
 
-With the full MCP tool set, an agent can use `mark_graph` to follow links
-across servers and `mark_graph_publish` to publish the resulting
-[map](/graph/) as Markdown.
+An agent can use `mark_explore` with a `depth` to follow links across
+servers. To save the resulting [map](/graph/) as Markdown, use the
+command line:
+
+```bash
+demarkus graph -depth 3 mark://yourdomain.com/index.md
+demarkus graph export -o graph.md
+```
+
+The file includes every server you’ve mapped from this computer. Check it
+before you publish it.
 
 ## Check the service
 {: #operate }

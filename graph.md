@@ -23,15 +23,15 @@ next_url: /library/
 
 - **In the [library](/library/#see-the-graph)**, choose **Map** for an overview of a world. From a document, choose **Graph** to see links to and from it.
 - **In the [terminal browser](/reference/tui-keybindings/)**, press `d` for outgoing links or `r` for backlinks and other relationships. In either view, press `t` for the full map.
-- **In a chat**, ask “Which decisions depend on this one? Show me the sources.” With the full `demarkus-mcp` tool set, run `mark_graph` first. `mark_graph_export` returns a Markdown map. `mark_graph_publish` publishes it to `/graph.md`.
+- **In a chat**, ask “Which decisions depend on this one? Show me the sources.” Your agent can use `mark_explore` to list what links to it.
 
 ## How knowledge documents connect
 {: #how-links-are-tracked }
 
 Add a [Markdown link](/reference/markdown/#link-graph) from one document to
-another. When you publish, Demarkus records the link text, which section
-it came from, and how often it appears. The graph stays on disk between
-sessions.
+another. Demarkus records the link text, which section it came from, and
+how often it appears. The server lists links between the documents it
+stores, so one agent’s links are there for the next.
 
 Demarkus links each new document from the nearest index. If there’s no
 index, you’ll see a message. Run `/soul-doctor` on your project memory or
@@ -56,12 +56,23 @@ relationships separate from ordinary links between the same documents.
 ## How agents follow links
 {: #how-the-agent-uses-it }
 
+Your agent uses the graph progressively. It reads one document, sees what
+it links to, and opens only what it needs next. If another document names
+a relationship to the one it’s reading, your agent also sees a
+`linked-from` line:
+
+```text
+linked-from: /adr/0007-metadata-rules.md (supersedes)
+```
+
+When a newer decision says it replaces an older one, an agent reading
+the older one finds out without having to ask.
+
 | Tool | When to use it |
 |---|---|
-| `mark_lookup` | Find a starting point by title, tag, or text. Set a `budget` to include excerpts and related documents. |
-| `mark_explore` | Read the outline and see links, backlinks, and other documents in the same folder. |
-| `mark_backlinks` | Find documents that link here and check that the links still work. |
-| `mark_graph` | Follow links and named relationships up to a depth you choose. |
+| `mark_lookup` | Search by title, tag, or text. A `budget` adds excerpts and related documents. |
+| `mark_fetch` | Read a document, its links, and up to three `linked-from` entries. |
+| `mark_explore` | See what links to a document before you change it. A `depth` follows more links. |
 
 ## Links between teams
 {: #across-worlds }

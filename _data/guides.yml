@@ -25,16 +25,16 @@
         commands recall debugging Claude Codex demarkus-memory
         soul-context soul-journal soul-doctor soul-join soul-init soul-curate
         soul-archive soul-status soul-default soul-refresh promote promote-scan
-        mark_lookup mark_fetch mark_explore mark_publish mark_lookup_all
+        mark_lookup mark_fetch mark_explore mark_publish
         custom agent infrastructure demarkus-mcp
     - name: Team knowledge
       hint: Review a knowledge document before sharing it with your team.
       path: /knowledge/
-      keywords: promote policy knowledge-doctor world commands demarkus-knowledge mark_lookup_all soul-refresh
+      keywords: promote policy knowledge-doctor world commands demarkus-knowledge mark_lookup soul-refresh
     - name: Knowledge graph
       hint: Follow the links between a decision and the work it affects.
       path: /graph/
-      keywords: backlinks relations mark_lookup mark_graph mark_explore mark_backlinks mark_graph_export mark_graph_publish
+      keywords: backlinks relations linked-from mark_lookup mark_fetch mark_explore
     - name: Library
       hint: Read, search, and edit knowledge documents in your browser.
       path: /library/

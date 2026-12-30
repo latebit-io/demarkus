@@ -64,8 +64,8 @@ Say you’re building a coding agent for a payments app.
   `mark_lookup` and use `mark_fetch` to read why retries reuse the same
   payment reference.
 - **Team knowledge.** [Connect your team’s knowledge base](/ecosystem/#any-mcp-host).
-  Your agent can look up the refund policy with `mark_lookup_all`, which
-  searches the spaces you can read. You can [share the fix](/knowledge/#day-to-day)
+  Your agent can look up the refund policy with `mark_lookup`, which
+  searches every space you can read. You can [share the fix](/knowledge/#day-to-day)
   without sharing your journal.
 
 ## What your agent saves

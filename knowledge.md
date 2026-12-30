@@ -40,7 +40,7 @@ to browse them or [follow links](/graph/) between teams.
 
 **Find an answer.** Try “Why do we release updates on Tuesdays?
 Show me where we decided that.” Your agent searches the spaces you can read
-with `mark_lookup_all`. If one is unavailable, the results say which one.
+with `mark_lookup`. If one is unavailable, the results say which one.
 Run `/knowledge` to see your connections and their indexes.
 
 **Share a document.** From [your own memory](/memory/), run `/promote <path>` or, in Codex,
