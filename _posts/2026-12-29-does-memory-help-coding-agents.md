@@ -184,7 +184,8 @@ they are in the data. Without the fuel surcharge task, the result is still
 
 ## What it costs
 
-These are averages over the six knowledge tasks and the two others.
+These are averages for one run, over the six knowledge tasks and the two
+others.
 
 | Per run | Without memory | With memory |
 |---|---|---|
@@ -197,19 +198,71 @@ searched the notes, read what they found, and wrote down what they had done.
 Most of those tokens were cached text read again, which is why the cost
 didn’t rise as much.
 
-On the six knowledge tasks, that extra work is what made the result right.
-Without memory the runs were cheaper, but none of them passed, and someone
-still has to find the mistakes and pay for another try. One more try at the
-same price brings 6 cents to 12, more than the 10 cents a run with memory
-cost. We didn’t measure that rework, so take it as a rough sum and not a
-result.
-
 When a task doesn’t need the notes, the extra is simply a cost: about 7 cents
 a run instead of 4 on our two control tasks.
 
 On the bigger Demarkus tasks the gap can be wider. Finishing the review
 finding cost about $1.12 with memory and $0.56 without, where the cheaper
 runs didn’t solve it.
+
+## What it takes to get it approved
+
+A cheap first try isn’t cheap if the work comes back. So we had the changes
+that needed fixes corrected. A new agent got the change, the task and the
+reviewer’s comments, then the whole change was reviewed again, until the
+reviewer approved it.
+
+On five of the six knowledge tasks we can compare both sides, with 100
+changes each. Without memory, every change was sent back at least once. With
+memory, none were.
+
+| Average to an approved change | Without memory | With memory |
+|---|---|---|
+| Cost | 40 cents | 22 cents |
+| Time | 92 seconds | 59 seconds |
+| Tokens | 236,000 | 223,000 |
+| Turns | 15.7 | 14.9 |
+
+That counts everything: writing the code, fixing it and every review.
+
+- **Cost and time are clear savings,** and they hold on all five tasks.
+- **Tokens and turns are close.** On two of the five tasks, memory used
+  slightly more tokens.
+
+The coding agent alone, without the reviews, looks like this.
+
+| Average, coding agent only | Without memory | With memory |
+|---|---|---|
+| Cost | 14 cents | 10 cents |
+| Time | 54 seconds | 40 seconds |
+| Tokens | 163,000 | 184,000 |
+| Turns | 6.9 | 10.3 |
+
+So memory takes more turns and tokens up front, to search and read the notes,
+and saves a round of review and rework.
+
+A few things to know about these numbers:
+
+- **The sixth task isn’t in them.** On the invoice numbers, the agents without
+  memory asked a question and wrote no code, so there was nothing to fix. That
+  is also the one task where memory needed rework: all 20 changes went back
+  once for the `00017` bug, and cost 40 cents each to get approved.
+- **The comments helped the side without memory.** The reviewer knew the
+  project’s rules, so its comments supplied the missing facts.
+- **Reviews are counted at Claude Opus 5.6 prices.** A cheaper reviewer would
+  narrow the gap in cost.
+- **We couldn’t measure people’s time.** Outside a test, someone has to notice
+  the mistake and explain it.
+
+## What’s left afterwards
+
+Some of the tokens spent on memory buy more than the task in hand. All 160
+runs with memory left notes behind: what they built, how they tested it and
+what was still open. The next agent can start from there, and on a [shared
+knowledge base](/knowledge/), so can the rest of the team. Without memory,
+that knowledge ends with the session.
+
+We didn’t test how much those notes help later work.
 
 ## What this doesn’t show
 
@@ -375,12 +428,16 @@ The prompt says everything the task needs.
 There’s one row per run, with the task, the memory, the checks passed, the
 review, the cost and the time.
 
+[Download the path to approval (CSV)](/assets/data/memory-test-approval.csv){: download="" }.
+There’s one row for each change from the six knowledge tasks, with what the
+coding and the reviews took.
+
 | Task number | |
 |---|---|
 | 1 to 4 | Real work on Demarkus |
 | 5 to 10 | Tasks that need project knowledge |
 | 11 and 12 | Tasks that don’t need the notes |
 
-The file has 437 rows. Two first-round runs don’t count, because the agent
+The first file has 437 rows. Two first-round runs don’t count, because the agent
 could see a finished version of the feature it was asked to build. We ran
 those two again, and the originals are marked in the file.
