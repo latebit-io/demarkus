@@ -281,6 +281,9 @@ We didn’t test how much those notes help later work.
   verdicts. We know it missed the same bug twice. The hidden tests don’t depend
   on it.
 
+**Next:** a study comparing Demarkus with flat files in Git, across several
+agents, projects and sessions.
+
 ## Every prompt, and the rules behind it
 
 These are the exact prompts. Agents with and without memory got the same
