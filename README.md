@@ -27,6 +27,9 @@ On work that depended on earlier project decisions:
 | Changes ready to merge | 0 of 100 | **100 of 120** |
 | Corrections needed | 322 | **20** |
 
+Approved work cost **44% less** and took **36% less time** with memory, across
+five tasks that needed project knowledge.
+
 [See the tests and the data](https://www.demarkus.io/blog/does-memory-help-coding-agents/)
 
 <sub>December 2026, Claude Sonnet 5.6. The six tasks needed rules found only in the project's notes. On two tasks that didn't, both sides passed every run. Claude Opus 5.6 did the reviews.</sub>
