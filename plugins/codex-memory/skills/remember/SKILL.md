@@ -32,7 +32,7 @@ Under `<root>` (`/.well-known/demarkus/template.md` overrides the directory name
 
 ## Read
 
-The server instructions carry the read contract. Scope `<root>` or a narrower established subtree; outside it only for cross-project intent. Related documents in scope: `mark_explore`, with `direction: incoming` for who links to one, `depth` to crawl from a hub.
+The server instructions carry the read contract. Recall: in one step, `mark_lookup` `<root>` and `mark_lookup` `/` (one call when `<root>` is `/`): another project's decision can bind this one; name that project, never edit its document unasked. A directory inside `<root>` the user names: that alone. Related documents: `mark_explore`, with `direction: incoming` for who links to one, `depth` to crawl from a hub.
 
 ## Write
 

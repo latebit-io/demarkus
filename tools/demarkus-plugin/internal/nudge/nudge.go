@@ -83,7 +83,7 @@ var knowledgeRecallRe = regexp.MustCompile(memoryRecallRe.String() + `|\bwhat do
 
 var adrRe = regexp.MustCompile(`/adr/.*\.md$`)
 
-const memoryRecallNudge = "This reads like a recall question. Before answering from this conversation alone, check demarkus first: mark_lookup the project for the subject (and mark_fetch the project /index.md), then answer from what's recorded; or say plainly if nothing is there."
+const memoryRecallNudge = "This reads like a recall question. Before answering from this conversation alone, check demarkus first: mark_lookup the project and the whole store for the subject (and mark_fetch the project /index.md), then answer from what's recorded; or say plainly if nothing is there."
 
 const knowledgeRecallNudge = "This reads like a recall question. If it concerns shared or organizational knowledge, check the joined demarkus knowledge system first: mark_lookup the system for the subject (and fetch the relevant world's index.md / the root hub), then answer from what's recorded; or say plainly if nothing is there."
 

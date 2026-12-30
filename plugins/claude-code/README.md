@@ -13,6 +13,8 @@ This is the personal counterpart to [`demarkus-knowledge`](../claude-code-knowle
 
 Zero-config: the plugin spawns a local `demarkus-server`, generates a capability token, and wires the `mark_*` MCP tools (fetch, list, lookup, publish, append, archive, explore, and more).
 
+Claude Code loads `mark_lookup`, `mark_fetch`, `mark_append` and `mark_publish` at session start, about 1,500 tokens in every session for each store served by the local `demarkus-mcp`. The other tools, and all tools of a soul joined through an HTTPS broker, wait behind tool search.
+
 ## What it does
 
 - **`/soul`**: show your soul's index.
@@ -46,7 +48,7 @@ The same plugin runs in Cowork with local MCP servers enabled. Its MCP server st
 
 Guidance asks the agent to recall before it starts; the check makes the first step notice. On by default.
 
-- **What is refused.** The first tool call of a session, whatever the tool, when no soul read came before it: `mark_lookup`, `mark_fetch` or `mark_explore` on a memory. The refusal names the project root and the store, and tells the agent to look the task's subject up and retry, or to retry at once when the session has no tool for that store.
+- **What is refused.** The first tool call of a session, whatever the tool, when no soul read came before it: `mark_lookup`, `mark_fetch` or `mark_explore` on a memory. The refusal names the project root, `/` and the store, and tells the agent to look the task's subject up and retry, or to retry at once when the session has no tool for that store.
 - **Once per session.** After that one refusal, or after a soul read, the check is silent for the rest of the session. Subagents share their parent's session. A session costs at most one extra step.
 - **Never refused.** Any `mark_*` tool, `ToolSearch` and `Skill`. These do not use up the refusal either.
 - **Only where there is something to recall.** The project must be known in its store. A new project, a stale binding, an unconfigured local soul, a store that does not answer within 3 seconds or a soul reached through an HTTPS broker (its sign-in belongs to the host, so the hook cannot look) gets no refusal, and the session is not checked again. For a store that did not answer or sits behind a broker, the hook's stderr says why.

@@ -51,9 +51,13 @@ func recallFirst(in *Input, target func(*Input) (store, root string, err error))
 	if err != nil || root == "" {
 		return allow(), err
 	}
+	scope := fmt.Sprintf("%#q", root)
+	if root != "/" {
+		scope += " and `/`"
+	}
 	return Decision{Decision: "block", Reason: fmt.Sprintf(
-		"Recall first: mark_lookup %#q in store %#q for this task's subject, then retry this call. No tool for that store in this session: retry now.",
-		root, store)}, nil
+		"Recall first: mark_lookup %s in store %#q for this task's subject, then retry this call. No tool for that store in this session: retry now.",
+		scope, store)}, nil
 }
 
 func recallTarget(in *Input) (store, root string, err error) {
