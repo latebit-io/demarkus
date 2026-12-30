@@ -55,7 +55,7 @@ func TestRecallFirstRefusesTheFirstCall(t *testing.T) {
 	if d.Decision != "block" {
 		t.Fatalf("first call with no soul read = %q, want block", d.Decision)
 	}
-	for _, want := range []string{"Recall first", "mark_lookup `/demarkus/`", "store `soul`", "retry"} {
+	for _, want := range []string{"Recall first", "mark_lookup `/demarkus/` and `/` in store `soul`", "retry"} {
 		if !strings.Contains(d.Reason, want) {
 			t.Errorf("reason %q lacks %q", d.Reason, want)
 		}
@@ -67,6 +67,13 @@ func TestRecallFirstRefusesTheFirstCall(t *testing.T) {
 	}
 	if d := mustRecall(t, &Input{ToolName: "Bash", SessionID: "session-2"}); d.Decision != "block" {
 		t.Fatalf("another session's first call = %q, want block", d.Decision)
+	}
+}
+
+func TestRecallFirstAtTheStoreRootNamesOneScope(t *testing.T) {
+	recallHome(t).root = "/"
+	if d, want := mustRecall(t, sessionCall("Bash")), "mark_lookup `/` in store `soul`"; !strings.Contains(d.Reason, want) {
+		t.Errorf("reason %q lacks %q", d.Reason, want)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -175,7 +176,7 @@ const (
 
 func (h *handler) tools(host string) []mcpserver.ServerTool {
 	url := urlDesc(host)
-	return []mcpserver.ServerTool{
+	tools := []mcpserver.ServerTool{
 		{Tool: mcpfmt.FetchTool(url, ""), Handler: h.markFetch},
 		{Tool: mcpfmt.ExploreTool(url, ""), Handler: h.markExplore},
 		{Tool: mcpfmt.ListTool(url, ""), Handler: h.markList},
@@ -187,6 +188,18 @@ func (h *handler) tools(host string) []mcpserver.ServerTool {
 		{Tool: mcpfmt.DoctorTool(scopeDesc(host), ""), Handler: h.markDoctor},
 		{Tool: mcpfmt.CurateTool(url, writesRequireToken), Handler: h.markCurate},
 		{Tool: mcpfmt.PromoteTool(url, writesRequireToken, promote.AllPhases), Handler: h.markPromote},
+	}
+	if host != "" {
+		alwaysLoad(tools, "mark_lookup", "mark_fetch", "mark_append", "mark_publish")
+	}
+	return tools
+}
+
+func alwaysLoad(tools []mcpserver.ServerTool, names ...string) {
+	for i := range tools {
+		if slices.Contains(names, tools[i].Tool.Name) {
+			tools[i].Tool.Meta = mcp.NewMetaFromMap(map[string]any{"anthropic/alwaysLoad": true})
+		}
 	}
 }
 

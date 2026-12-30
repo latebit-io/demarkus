@@ -35,8 +35,8 @@ func eval(t *testing.T, in *Input) string {
 
 func TestRecallMemory(t *testing.T) {
 	setupHome(t, map[string]string{"plugin-memory.conf": "SOUL_DIR=/x\nPORT=6310\nMODE=default\n"})
-	if eval(t, &Input{Event: "recall", Surface: "memory", Prompt: "did we decide on the cache format?"}) == "" {
-		t.Error("recall question should nudge")
+	if got := eval(t, &Input{Event: "recall", Surface: "memory", Prompt: "did we decide on the cache format?"}); !strings.Contains(got, "the project and the whole store") {
+		t.Errorf("recall question nudge = %q, want both scopes named", got)
 	}
 	if eval(t, &Input{Event: "recall", Surface: "memory", Prompt: "write a function to add two numbers"}) != "" {
 		t.Error("plain prompt should not nudge")
