@@ -10,10 +10,10 @@ import (
 
 // AnchoredLink is a body link, its label and section anchor.
 type AnchoredLink struct {
-	Dest     string // destination, fragment stripped (same filtering as Extract)
-	Fragment string // destination fragment (no '#'), "" for the whole document
-	Label    string // rendered link text, "" for [](x.md)
-	Anchor   string // enclosing section anchor (no '#'), "" above the first heading
+	Dest     string
+	Fragment string
+	Label    string
+	Anchor   string
 }
 
 // AnchoredLinks matches Extract, with destinations unescaped.
