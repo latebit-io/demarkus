@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/latebit-io/demarkus/client/internal/filelock"
-	"github.com/latebit-io/demarkus/client/links"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // linkRe matches markdown list items: - [title](url) with optional — date suffix.

@@ -18,8 +18,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/facts"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/host"
 	"github.com/latebit-io/demarkus/tools/demarkus-plugin/internal/toolname"

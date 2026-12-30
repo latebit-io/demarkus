@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/latebit-io/demarkus/client/lookuptable"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/quic-go/quic-go"
 )
@@ -55,10 +56,17 @@ type LookupRequest struct {
 
 // BasedOn reports whether a LOOKUP filter has a based-on clause, for a
 // caller deciding whether to ask for pins.
-func BasedOn(filter string) bool {
+func BasedOn(filter string) bool { return filtersBy(filter, "based-on") }
+
+// LinksTo reports a links-to or relates-to clause in filter.
+func LinksTo(filter string) bool {
+	return filtersBy(filter, "links-to") || filtersBy(filter, "relates-to")
+}
+
+func filtersBy(filter, name string) bool {
 	for clause := range strings.SplitSeq(filter, ",") {
 		key, _, _ := strings.Cut(clause, "=")
-		if strings.TrimSpace(key) == "based-on" {
+		if strings.TrimSpace(key) == name {
 			return true
 		}
 	}
@@ -138,6 +146,9 @@ func (r LookupRequest) Request() (protocol.Request, error) {
 	}
 	if r.Pins {
 		req.Metadata["pins"] = "true"
+	}
+	if LinksTo(r.Filter) {
+		req.Metadata["links"] = "true"
 	}
 	req.Body = r.Body
 	return req, nil
@@ -266,6 +277,11 @@ func (c *Client) read(ctx context.Context, host string, req protocol.Request) (R
 // in catalog mode: an ok response without the match: body echo.
 func AnsweredFromCatalog(req LookupRequest, r Result) bool {
 	return r.Response.Status == protocol.StatusOK && protocol.Downgraded(req.Match, r.Response.Metadata["match"])
+}
+
+// LinksUnanswered reports a links filter the server left out unexplained.
+func LinksUnanswered(req LookupRequest, r Result) bool {
+	return LinksTo(req.Filter) && r.Response.Status == protocol.StatusOK && lookuptable.LacksLinks(r.Response.Body)
 }
 
 // AllTerms counts full matches before limit; rows when unsent.

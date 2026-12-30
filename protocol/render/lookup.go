@@ -11,12 +11,17 @@ import (
 type Lookup struct {
 	Query, Scope, Match string
 	Pins                bool
+	Links               bool
+	LinksUnknown        bool
 	Total               int
 	AllTerms            int
 	Unmatched           []string
 	LeftOut             int
 	Closest             []protocol.NearMiss
 }
+
+// LinksUnknownNote trails a table that cannot answer links-to yet.
+const LinksUnknownNote = "\nnote: links are not indexed yet, so this is no answer to links-to; retry\n"
 
 // PartialNote trails a table that holds partial rows.
 func PartialNote(allTerms, rows int) string {
@@ -57,7 +62,7 @@ func LookupResponse(query, scope string, rows []LookupRow, match string) protoco
 
 // Response renders rows under l's heading and columns.
 func (l Lookup) Response(rows []LookupRow) protocol.Response {
-	columns := Columns{Snippet: protocol.MatchSectioned(l.Match), Pins: l.Pins}
+	columns := Columns{Snippet: protocol.MatchSectioned(l.Match), Pins: l.Pins, Links: l.Links && !l.LinksUnknown}
 	var sb strings.Builder
 	sb.WriteString(LookupHeading(l.Query, l.Scope))
 	sb.WriteString(LookupHeader(columns))
@@ -86,6 +91,9 @@ func (l Lookup) Response(rows []LookupRow) protocol.Response {
 			}
 			sb.WriteString(LeftOutNote(l.LeftOut, closest))
 		}
+	}
+	if l.LinksUnknown {
+		sb.WriteString(LinksUnknownNote)
 	}
 	return protocol.Response{Status: protocol.StatusOK, Metadata: meta, Body: sb.String()}
 }

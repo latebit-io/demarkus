@@ -24,11 +24,11 @@ import (
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
 	"github.com/latebit-io/demarkus/client/internal/tokens"
 	"github.com/latebit-io/demarkus/client/joinurl"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 )
 
@@ -934,6 +934,9 @@ func lookupMain(ctx context.Context, args []string) {
 	}
 	if fetch.AnsweredFromCatalog(req, result) {
 		fmt.Fprintln(os.Stderr, "note: server answered from the catalog (no body match); an empty table is not evidence of absence")
+	}
+	if fetch.LinksUnanswered(req, result) {
+		fmt.Fprintln(os.Stderr, "note: links-to not answered, the server predates it; an empty table is not evidence of absence")
 	}
 
 	readOutput{*verbose, *structured}.write(result, "lookup", fs.Arg(0))

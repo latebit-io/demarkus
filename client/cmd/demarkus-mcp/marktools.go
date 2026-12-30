@@ -11,9 +11,9 @@ import (
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/fetchdedup"
 	"github.com/latebit-io/demarkus/client/internal/knowledge"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/marktools"
 	"github.com/latebit-io/demarkus/client/mcpbind"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // bodies binds the shared tool bodies to this server: URLs resolve against

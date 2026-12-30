@@ -51,9 +51,9 @@ func (s *storedBytes) Replace(ctx context.Context, key string, generation blob.G
 // and old snapshots share nothing pinned. With WATCH on, the hub must evict.
 func TestPublishPruneHeapTracksLiveData(t *testing.T) {
 	cycle := func(t *testing.T, store *Store, n int) {
-		publishPruned(t, store, "/graph.md", memtest.AgentGraphBody(n))
+		publishPruned(t, store, "/graph.md", memtest.AgentGraphBody(n), n)
 		for server := range 5 {
-			publishPruned(t, store, fmt.Sprintf("/index/server-%d.md", server), fmt.Appendf(nil, "# Index %d\n\nCycle %d.\n", server, n))
+			publishPruned(t, store, fmt.Sprintf("/index/server-%d.md", server), fmt.Appendf(nil, "# Index %d\n\nCycle %d.\n", server, n), n)
 		}
 	}
 	t.Run("plain", func(t *testing.T) { checkCommitHeap(t, 0, cycle) })
@@ -71,7 +71,7 @@ func TestConcurrentCommitHeapTracksLiveData(t *testing.T) {
 				if writer == 0 {
 					body = memtest.AgentGraphBody(n)
 				}
-				publishPruned(t, store, fmt.Sprintf("/w/%d.md", writer), body)
+				publishPruned(t, store, fmt.Sprintf("/w/%d.md", writer), body, n)
 			})
 		}
 		wg.Wait()
@@ -80,8 +80,8 @@ func TestConcurrentCommitHeapTracksLiveData(t *testing.T) {
 
 // publishPruned publishes body under the agent's retention, so every write
 // past warmup also prunes.
-func publishPruned(t *testing.T, store *Store, path string, body []byte) {
-	meta := map[string]string{"retention": "20", "agent": "federation"}
+func publishPruned(t *testing.T, store *Store, path string, body []byte, n int) {
+	meta := map[string]string{"retention": "20", "agent": "federation", "rel-related": fmt.Sprintf("/runs/%d.md, /notes/%d.md", n, n)}
 	if _, err := store.Publish(context.Background(), backend.WriteRequest{Path: path, ExpectedVersion: -1, Content: body, Metadata: meta}); err != nil {
 		t.Errorf("publish %s: %v", path, err)
 	}

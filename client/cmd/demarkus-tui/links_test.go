@@ -13,7 +13,7 @@ import (
 
 	"github.com/latebit-io/demarkus/client/internal/bookmarks"
 	"github.com/latebit-io/demarkus/client/internal/termlinks"
-	"github.com/latebit-io/demarkus/client/links"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 func TestIsExternalURL(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/provenance"
 	"github.com/latebit-io/demarkus/protocol/storefmt"
 )
@@ -19,6 +20,8 @@ const (
 	predModAfter                  // modification time after a date
 	predModBefore                 // modification time before a date
 	predBasedOn                   // a rel-based-on pin on a source, any version
+	predLinksTo
+	predRelatesTo
 )
 
 // Predicate is one parsed filter clause. A document must satisfy every
@@ -28,17 +31,18 @@ type Predicate struct {
 	key   string    // predExact: the metadata key
 	value string    // predExact, predTag: the value to compare; predBasedOn: the source
 	t     time.Time // predModAfter, predModBefore: the boundary
+
+	targets []string // predLinksTo, predRelatesTo: any one satisfies it
 }
 
-// ParseFilter parses comma-separated "key=value" clauses. Built-ins: "tag"
-// (membership), "modified-after"/"modified-before" (against the modification
-// time), "based-on" (BasedOn); any other key matches metadata exactly.
+// ParseFilter joins repeated links-to, relates-to; unknown keys match exactly.
 func ParseFilter(s string) ([]Predicate, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return nil, nil
 	}
 	var preds []Predicate
+	var linked, related []string
 	for clause := range strings.SplitSeq(s, ",") {
 		clause = strings.TrimSpace(clause)
 		if clause == "" {
@@ -65,9 +69,27 @@ func ParseFilter(s string) ([]Predicate, error) {
 			preds = append(preds, Predicate{kind: predTag, value: value})
 		case "based-on":
 			preds = append(preds, BasedOn(value))
+		case "links-to", "relates-to":
+			targets := &linked
+			if key == "relates-to" {
+				targets = &related
+			}
+			if links.ParseRef(value).External() || !strings.HasPrefix(value, "/") && !strings.HasPrefix(strings.ToLower(value), "mark://") {
+				return nil, fmt.Errorf("filter %s: %q is no path or mark:// URL", key, value)
+			}
+			if len(*targets) == maxLinkTargets {
+				return nil, fmt.Errorf("filter %s: more than %d targets", key, maxLinkTargets)
+			}
+			*targets = append(*targets, value)
 		default:
 			preds = append(preds, Predicate{kind: predExact, key: key, value: value})
 		}
+	}
+	if len(linked) > 0 {
+		preds = append(preds, LinksTo(linked...))
+	}
+	if len(related) > 0 {
+		preds = append(preds, RelatesTo(related...))
 	}
 	return preds, nil
 }
@@ -115,20 +137,17 @@ func parseFilterTime(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("invalid date %q (want RFC 3339 or YYYY-MM-DD)", s)
 }
 
-// MatchesAll reports whether the entry satisfies every predicate. Exported
-// so LookupCatalog backends apply identical filter semantics; Predicate
-// fields stay unexported on purpose.
-func MatchesAll(e *Entry, preds []Predicate) bool {
+// MatchesAll reports whether every predicate holds; doc may be nil.
+func MatchesAll(e *Entry, doc *DocSections, preds []Predicate) bool {
 	for _, p := range preds {
-		if !p.matches(e) {
+		if !p.matches(e, doc) {
 			return false
 		}
 	}
 	return true
 }
 
-// matches reports whether a single predicate holds for the entry.
-func (p Predicate) matches(e *Entry) bool {
+func (p Predicate) matches(e *Entry, doc *DocSections) bool {
 	switch p.kind {
 	case predExact:
 		return e.Metadata[p.key] == p.value
@@ -145,6 +164,8 @@ func (p Predicate) matches(e *Entry) bool {
 		return e.Modified.Before(p.t)
 	case predBasedOn:
 		return slices.ContainsFunc(e.pins, p.pinMatches)
+	case predLinksTo, predRelatesTo:
+		return p.linked(e, doc)
 	default:
 		return false
 	}

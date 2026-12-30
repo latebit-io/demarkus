@@ -218,25 +218,39 @@ then `may be stale`; sources it could not read and sources past the
 five-read limit are counted. Nothing is stored; pins on other worlds,
 repositories and the web are not read.
 
+A document that others in its world declare a relation to gets a
+`linked-from:` line, on sections, outlines and the unchanged notice too:
+`/adr/0002.md (amends), /plans/x.md (implements); 4 more in mark_explore`.
+Up to three documents are named with up to three relations each, first
+`supersedes`, `superseded-by`, `amends`, `depends-on`, `implements` and
+`derived-from`, chosen among the 100 most important. Plain links do not
+count here; `mark_explore` lists them. No line means none, or that the
+world did not answer; a lookup waits one second in all.
+
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `url` | string | yes | `mark://{worldName}/{path}`; `mark://{worldName}/<dir>/.context` reads a session primer instead: the directory's `index.md`, its three newest journal entries, the roadmap when present and the plans listing (names from the world's template layout), each body capped, with a Coverage section for what could not be read; a directory whose `index.md` is absent or archived answers one `status: new` or `status: archived` line instead. The same path works as an MCP resource. |
 
 #### `mark_explore`
 
-Orient around one document in one call: outline head, outbound links, cached
+Orient around one document in one call: outline head, outbound links,
 backlinks, and sibling documents, capped at ten rows each. Supplying any relation
 query argument (`direction`, `relations`, `page_size`, or `cursor`) replaces the
 backlinks section with grouped incoming/outgoing relations and source evidence.
 These explicit relation queries paginate independently of other sections, and
 answer for a `not-found` or `archived` document too: who still links to it.
-`direction: incoming` re-reads the linking documents first.
+
+The document's world lists its own documents that link there, whoever wrote
+them, up to 1000. Links from other worlds and servers come from the graph
+store, and `direction: incoming` re-reads those first. The `incoming:` line
+says which source answered. When the world cannot list them within five
+seconds, the graph store answers alone and may miss links.
 
 `depth` crawls outbound links that deep before anything else is answered and
 adds a `## Crawl` section: how many documents and links it found, whether it
 finished, and the first ten documents that did not answer `ok`, at most 200
 documents. External links are recorded, not followed. The crawl fills the
-graph store that backlinks and relations read.
+graph store that outgoing relations and links from other worlds are read from.
 
 With a `cursor` the answer is the status and the next relations page alone:
 no card, no crawl.
@@ -276,7 +290,8 @@ validation status, and a list of versions with timestamps.
 Look up documents by subject against the world's catalog. Matches the
 query against each document's declared tags and title and returns an
 importance-ranked markdown table of matches (path, importance, title,
-tags), not document bodies. A catalog lookup, not full-text search:
+tags), not document bodies unless `budget` asks for them; each document
+printed that way carries the `linked-from:` line of `mark_fetch`. A catalog lookup, not full-text search:
 a subject never tagged or titled is not found unless `match` is
 `body`, which also matches section text (SPEC §6.7). Body rows carry
 `path#anchor`, the heading in the title, and a fifth `Snippet` column;
@@ -297,7 +312,7 @@ unauthenticated like the other reads.
 | --- | --- | --- | --- |
 | `url` | string | no | Scope: `mark://{worldName}/` for the whole world, or a directory like `mark://{worldName}/adr/`. A bare path like `/adr/` is that directory in every readable world; omitted, everything in every readable world. A document URL is refused with a pointer to `mark_fetch` and its directory. |
 | `query` | string | yes | Subject; matched against tags and titles (min 2 chars). |
-| `filter` | string | no | Comma-separated `key=value`; built-ins `tag=`, `modified-after=`, `modified-before=`, `based-on=` (documents whose `rel-based-on` pins a document, directory, repository URL or GitHub tree/blob path, any version). With `based-on=` the rows gain a `Pins` column: the pins it matched. A server that predates it sends none, and a note says so. |
+| `filter` | string | no | Comma-separated `key=value`; built-ins `tag=`, `modified-after=`, `modified-before=`, `based-on=` (documents whose `rel-based-on` pins a document, directory, repository URL or GitHub tree/blob path, any version). With `based-on=` the rows gain a `Pins` column: the pins it matched. A server that predates it sends none, and a note says so. `links-to=` keeps documents that link to a document, a comma written `%2C`, and adds a `Links` column; a path matches links within a world, a `mark://` URL only links written in full, and repeating it matches either. A world that cannot answer gets a note. |
 | `limit` | number | no | Max results (server default 10, cap 1000). |
 | `match` | string | no | `catalog` (default) or `body`. |
 
@@ -460,9 +475,9 @@ the directory archived.
 Bring one document into shape. Without `apply` it is a read: the
 style findings on the document, the mechanical change the tool
 proposes, the findings that need the agent after it, the inbound
-anchored links to repoint (read from the documents the graph store
-says link here; a cold store is a `note:`), a proposal hash, then
-every proposed body in full. Under 8 KB the proposal is an edit in
+anchored links to repoint (read from the documents `mark_explore`
+would list; a `note:` says when some may be missing), a proposal hash,
+then every proposed body in full. Under 8 KB the proposal is an edit in
 place: a frontmatter fence lifted into metadata, em dashes replaced,
 status tokens moved out of headings onto a `Status:` line, the
 metadata description inserted as the missing summary. At or over
@@ -537,8 +552,8 @@ draft refuses.
   (required axes and fields and tag values outside an axis's allowed
   list as findings; an unreadable policy is `policy-unavailable`), the
   style rules, and the catalog: a body-mode lookup on the draft's title, then
-  a catalog lookup on its subject tags when the title found nothing
-  (a page that fills twice is `incomplete-dedup`). Candidates are the
+  one exact lookup for each of its three longest subject tags when the
+  title found nothing (a full page is `incomplete-dedup`). Candidates are the
   target path, a same-title row (both shown with their body, capped at
   4 KB) and a row sharing two subject tags; other rows are `related:`.
   `version:` is the target's current version, 0 when it does not exist.

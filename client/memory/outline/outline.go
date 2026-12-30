@@ -1,5 +1,4 @@
-// Package outline sizes and renders outline-mode bodies and anchors links to
-// their sections. Splitting and slugging are protocol/mdoutline's.
+// Package outline sizes and renders outline-mode bodies.
 package outline
 
 import (

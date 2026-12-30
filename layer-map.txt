@@ -42,7 +42,6 @@ client/internal/cache                           storeclient
 client/internal/filelock                        storeclient
 client/internal/tokens                          storeclient
 client/joinurl                                  storeclient
-client/links                                    storeclient
 client/listing                                  storeclient
 client/listwalk                                 storeclient
 client/lookuptable                              storeclient

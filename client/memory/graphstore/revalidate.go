@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // RevalidationLimit bounds source attempts, including pre-fetch failures.
@@ -43,10 +43,9 @@ func ValidationSummary(result Revalidation, err error) string {
 	return text
 }
 
-// RevalidateBacklinks refreshes the sources linking to url and reports the
-// pass; an empty string means nothing links there. Shared by every surface.
-func (s *Store) RevalidateBacklinks(ctx context.Context, url string, fetchFn FetchFunc) string {
-	urls := s.Backlinks(url)
+// RevalidateBacklinks skips sources in listed; nothing to check is "".
+func (s *Store) RevalidateBacklinks(ctx context.Context, url string, listed *Incoming, fetchFn FetchFunc) string {
+	urls := s.unlistedSources(url, listed)
 	if len(urls) == 0 {
 		return ""
 	}

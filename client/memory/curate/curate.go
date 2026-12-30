@@ -20,13 +20,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/latebit-io/demarkus/client/docwrite"
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/gate"
 	"github.com/latebit-io/demarkus/client/memory/hub"
 	"github.com/latebit-io/demarkus/client/memory/outline"
 	"github.com/latebit-io/demarkus/client/merge"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/docframe"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/mdoutline"
 	"github.com/latebit-io/demarkus/protocol/neardup"
 	"github.com/latebit-io/demarkus/protocol/provenance"
@@ -1081,7 +1081,7 @@ type Source struct{ Name, Path, Body string }
 func InboundFrom(src *Source, targetPath, targetURL string) []Inbound {
 	var out []Inbound
 	want := links.CanonicalURL(targetURL)
-	for _, link := range outline.AnchoredLinks(src.Body) {
+	for _, link := range links.AnchoredLinks(src.Body) {
 		if link.Fragment == "" {
 			continue
 		}

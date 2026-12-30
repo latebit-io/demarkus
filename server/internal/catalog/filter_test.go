@@ -65,7 +65,7 @@ func TestPredicateMatches(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseFilter(%q): %v", tt.filter, err)
 			}
-			if got := MatchesAll(e, preds); got != tt.want {
+			if got := MatchesAll(e, nil, preds); got != tt.want {
 				t.Errorf("matchesAll for %q = %v, want %v", tt.filter, got, tt.want)
 			}
 		})
@@ -98,11 +98,11 @@ func TestBasedOnMatchesPinsAtAnyVersion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ParseFilter(%q): %v", tt.filter, err)
 		}
-		if got := MatchesAll(e, preds); got != tt.want {
+		if got := MatchesAll(e, nil, preds); got != tt.want {
 			t.Errorf("MatchesAll(%q) = %v, want %v", tt.filter, got, tt.want)
 		}
 	}
-	if MatchesAll(&Entry{Path: "/b.md"}, []Predicate{BasedOn("/adr/0006.md")}) {
+	if MatchesAll(&Entry{Path: "/b.md"}, nil, []Predicate{BasedOn("/adr/0006.md")}) {
 		t.Error("a document without pins matched")
 	}
 }

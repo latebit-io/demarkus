@@ -53,8 +53,8 @@ func TestCurateReportsWithInboundLinks(t *testing.T) {
 			t.Errorf("report missing %q:\n%s", want, got.Text)
 		}
 	}
-	if strings.Contains(got.Text, "note:") || len(backend.PublishCalls) != 0 {
-		t.Errorf("report wrote or warned:\n%s", got.Text)
+	if strings.Count(got.Text, "note:") != 1 || !strings.Contains(got.Text, "note: incoming: from this client's graph, may miss links: ") || len(backend.PublishCalls) != 0 {
+		t.Errorf("report wrote, or did not say only that its links may be partial:\n%s", got.Text)
 	}
 	// Without a graph store the inbound list is a stated gap, not an empty claim.
 	plain := newTools(t, backend, directHooks()).Curate(t.Context(), marktools.CurateArgs{URL: "/doc.md"})

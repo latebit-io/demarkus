@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/memtest"
 )
 

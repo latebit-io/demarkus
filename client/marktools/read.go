@@ -120,24 +120,24 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 	if t.hooks.Looked != nil {
 		t.hooks.Looked(lookup, result)
 	}
-	out := mcpfmt.Format(result, args.Render) + mcpfmt.CatalogFallback(lookup, result) + mcpfmt.PinsMissing(lookup, result)
+	out := mcpfmt.Format(result, args.Render) + mcpfmt.CatalogFallback(lookup, result) + mcpfmt.PinsMissing(lookup, result) + mcpfmt.LinksMissing(lookup, result)
 	if args.Budget > 0 && result.Response.Status == protocol.StatusOK {
 		full, err := fetch.AllTerms(result.Response, math.MaxInt)
 		if err != nil {
 			return t.failed(SiteLookup, target.Host, err)
 		}
+		reads := t.Expander()
 		out += lookupexpand.Expand(ctx, lookupexpand.Input{
 			Table: result.Response.Body, Query: args.Query, Full: full, Budget: args.Budget, Spent: len(out),
 			Fetch: func(ctx context.Context, path string) (lookupexpand.Document, error) {
-				return FetchBody(t.backend.Fetch(ctx, fetch.FetchRequest{Host: target.Host, Path: path, Token: lookup.Token}))
+				return reads.Document(ctx, target.at(path), path)
 			},
 		})
 	}
 	return text(out)
 }
 
-// FetchBody adapts a fetch result to lookupexpand's document or error contract.
-func FetchBody(r fetch.Result, err error) (lookupexpand.Document, error) {
+func fetchBody(r fetch.Result, err error) (lookupexpand.Document, error) {
 	if err != nil {
 		return lookupexpand.Document{}, err
 	}

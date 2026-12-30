@@ -24,8 +24,9 @@ Supersedes, depends on, implements, derives from: whatever your catalog needs. A
 | Tool | What it does |
 |---|---|
 | `mark_lookup` | Find by tag, title, or section text. With a `budget`, returns the matching passages plus the documents related to the best match |
+| `mark_fetch`, and `mark_lookup` with a `budget` | A `linked-from:` line names documents on the same server that supersede, amend or otherwise declare a relation to the one shown |
 | `mark_explore` | Orient around one document: outline, links out, backlinks, siblings |
-| `mark_explore` with `direction: incoming` | Who links here, grouped by relation, revision-aware, with freshness checks |
+| `mark_explore` with `direction: incoming` | Who links here, grouped by relation. The server lists its own documents, whoever wrote them; links from other servers come from what was crawled, with freshness checks |
 | `mark_explore` with `depth` | Crawl outbound links that deep; typed relations included |
 
 The graph persists between sessions at `~/.mark/graph.json`, shared by the CLI, TUI, and MCP server.

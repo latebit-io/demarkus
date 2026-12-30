@@ -136,7 +136,7 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Orient around one document: outline, outbound links, backlinks, siblings (10 each). Relation query arguments request grouped, paginated neighborhoods with fresh backlinks; depth adds a link crawl. Links are recorded per pod.",
+    "description": "Orient around one document: outline, outbound links, backlinks, siblings (10 each). Relation query arguments request grouped, paginated neighborhoods with fresh backlinks; depth adds a link crawl.",
     "inputSchema": {
       "properties": {
         "cursor": {

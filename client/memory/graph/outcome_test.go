@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 type fetchFunc func(context.Context, links.Target) (FetchResult, error)

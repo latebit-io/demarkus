@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // nodeRowRe matches a node table row: | [label](url) | title | status | N |

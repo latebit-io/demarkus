@@ -1,6 +1,7 @@
 package lookuptable
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,10 +12,11 @@ import (
 // The input is what the server renders, so parser and producer cannot drift.
 func TestParseTableReadsServerRendering(t *testing.T) {
 	rows := []render.LookupRow{
-		{Path: "/a_b.md", Anchor: "sec", Importance: 0.9, Title: "Pipes | and [brackets]", Tags: []string{"x", "y"}, Snippet: "a hit\nwrapped", Pins: []string{"/s.md/v2", "https://h/o/r/tree/abc1234/x_y"}},
+		{Path: "/a_b.md", Anchor: "sec", Importance: 0.9, Title: "Pipes | and [brackets]", Tags: []string{"x", "y"}, Snippet: "a hit\nwrapped", Pins: []string{"/s.md/v2", "https://h/o/r/tree/abc1234/x_y"},
+			Links: []protocol.DocLink{{Count: 2, Anchor: "sec_a", Label: "a | b"}, {Rel: "amends", Count: 1}}},
 		{Path: "/plain.md", Importance: 0, Title: "Plain", Tags: nil},
 	}
-	for _, c := range []render.Columns{{}, {Snippet: true}, {Pins: true}, {Snippet: true, Pins: true}} {
+	for _, c := range []render.Columns{{}, {Snippet: true}, {Pins: true}, {Links: true}, {Snippet: true, Pins: true}, {Snippet: true, Pins: true, Links: true}} {
 		var b strings.Builder
 		b.WriteString(render.LookupHeading("q", "/"))
 		b.WriteString(render.LookupHeader(c))
@@ -38,6 +40,9 @@ func TestParseTableReadsServerRendering(t *testing.T) {
 		if wantPins := map[bool]string{false: "", true: "/s.md/v2, https://h/o/r/tree/abc1234/x_y"}[c.Pins]; got.Pins != wantPins {
 			t.Errorf("%+v: pins = %q, want %q", c, got.Pins, wantPins)
 		}
+		if wantLinks := map[bool][]protocol.DocLink{true: rows[0].Links}[c.Links]; !slices.Equal(got.Links, wantLinks) {
+			t.Errorf("%+v: links = %+v, want %+v", c, got.Links, wantLinks)
+		}
 	}
 }
 
@@ -54,6 +59,8 @@ func TestParseTableRejectsMalformed(t *testing.T) {
 		{name: "relative path", body: header + "| a.md | 0.50 | T | x |\n"},
 		{name: "pins row under catalog header", body: header + "| /a.md | 0.50 | T | x | /s.md/v1 |\n"},
 		{name: "pins before snippet", body: "| Path | Importance | Title | Tags | Pins | Snippet |\n|---|---|---|---|---|---|\n| /a.md | 0.50 | T | x | p | s |\n"},
+		{name: "links before pins", body: "| Path | Importance | Title | Tags | Links | Pins |\n|---|---|---|---|---|---|\n| /a.md | 0.50 | T | x | 1::: | p |\n"},
+		{name: "links unreadable", body: render.LookupHeader(render.Columns{Links: true}) + "| /a.md | 0.50 | T | x | amends |\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

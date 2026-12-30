@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/latebit-io/demarkus/client/links"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // Render helpers for the fetch, resource and explore bodies.

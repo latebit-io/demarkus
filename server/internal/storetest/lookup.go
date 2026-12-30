@@ -40,6 +40,9 @@ func RunLookupConformance(t *testing.T, factory LookupFactory) {
 		{"UpdateReplacesEntry", testLookupUpdateReplacesEntry},
 		{"MaxCap", testLookupMaxCap},
 		{"OmitsGeneratedGraph", testLookupOmitsGeneratedGraph},
+		{"LinksTo", testLookupLinksTo},
+		{"LinksToFollowsWrites", testLookupLinksToFollowsWrites},
+		{"RelatesTo", testLookupRelatesTo},
 	}
 	for _, st := range append(subtests, bodyLookupSubtests...) {
 		t.Run(st.name, func(t *testing.T) {
@@ -58,14 +61,17 @@ func testLookupMatching(t *testing.T, b LookupBackend) {
 	// Distinct importances keep same-score orderings timestamp-independent.
 	catalogPublish(t, b, "/tagged.md", "body", map[string]string{"tags": "auth,Go", "title": "Unrelated", "importance": "0.6"})
 	catalogPublish(t, b, "/titled.md", "body", map[string]string{"tags": "misc", "title": "Auth Middleware Design"})
-	catalogPublish(t, b, "/substring-tag.md", "body", map[string]string{"tags": "golang", "title": "Nothing here"})
+	catalogPublish(t, b, "/substring-tag.md", "body", map[string]string{"tags": "golang", "title": "Nothing here", "importance": "0.4"})
+	catalogPublish(t, b, "/parts.md", "body", map[string]string{"tags": "Harrow-Fuels", "title": "Nothing here"})
 
-	// Tag matches are exact (case-insensitive); title matches are substrings.
+	// Tags match whole or by hyphenated part, titles by substring.
 	assertLookup(t, b, "auth", catalog.Options{}, "/tagged.md", "/titled.md")
 	assertLookup(t, b, "AUTH", catalog.Options{}, "/tagged.md", "/titled.md")
 	assertLookup(t, b, "middleware", catalog.Options{}, "/titled.md")
 	// "go" is not the tag "golang", and no title contains it.
 	assertLookup(t, b, "go", catalog.Options{}, "/tagged.md")
+	assertLookup(t, b, "harrow", catalog.Options{}, "/parts.md")
+	assertLookup(t, b, "harro", catalog.Options{})
 	assertLookup(t, b, "kubernetes", catalog.Options{})
 	assertLookup(t, b, "", catalog.Options{})
 	assertLookup(t, b, "   ", catalog.Options{})

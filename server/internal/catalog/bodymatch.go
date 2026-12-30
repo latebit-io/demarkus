@@ -42,6 +42,7 @@ var functionWords = mdtext.TokenSet([]string{`
 
 type bodyCandidate struct {
 	entry    *Entry
+	doc      *DocSections
 	sec      *section
 	ids      []termID
 	catalog  bool
@@ -59,6 +60,7 @@ type partialRow struct {
 
 type partialDocument struct {
 	entry *Entry
+	doc   *DocSections
 	ids   []termID
 	rows  []partialRow
 }
@@ -113,6 +115,7 @@ func lookupBody(index Index, words []string, scope string, opts Options) Matches
 			Anchor:  f.sec.anchor,
 			Heading: f.sec.heading,
 			Snippet: snippet(f.sec.text, shown),
+			doc:     f.doc,
 		}
 	}
 	return matches
@@ -131,13 +134,13 @@ func (s *bodyScan) unmatched() []string {
 	return out
 }
 
-func (r *termRows) add(e *Entry, ids []termID, row partialRow) {
+func (r *termRows) add(e *Entry, doc *DocSections, ids []termID, row partialRow) {
 	r.rows = append(r.rows, row)
 	if n := len(r.documents); n == 0 || r.documents[n-1].entry != e {
-		r.documents = append(r.documents, partialDocument{entry: e, ids: ids})
+		r.documents = append(r.documents, partialDocument{entry: e, doc: doc, ids: ids})
 	}
-	doc := &r.documents[len(r.documents)-1]
-	doc.rows = r.rows[len(r.rows)-len(doc.rows)-1:]
+	last := &r.documents[len(r.documents)-1]
+	last.rows = r.rows[len(r.rows)-len(last.rows)-1:]
 }
 
 func newBodyScan(terms []string, layoutPrior func(path string) float64) *bodyScan {
@@ -171,7 +174,7 @@ func scanBody(index Index, terms []string, scope string, opts *Options) *bodySca
 	totalLength := 0
 	docHas := make([]bool, len(terms))
 	for e, doc := range index.Entries(scope) {
-		if !opts.admits(e, scope) {
+		if !opts.admits(e, doc, scope) {
 			continue
 		}
 		if doc == nil {
@@ -184,7 +187,7 @@ func scanBody(index Index, terms []string, scope string, opts *Options) *bodySca
 		if docMatches {
 			// The catalog answer: tags or title carry every term, so the
 			// document is the row, as in catalog mode.
-			scan.found = append(scan.found, bodyCandidate{entry: e, sec: &bareSection, catalog: true, ids: ids})
+			scan.found = append(scan.found, bodyCandidate{entry: e, doc: doc, sec: &bareSection, catalog: true, ids: ids})
 		}
 		for i := range doc.sections {
 			sec := &doc.sections[i]
@@ -212,13 +215,13 @@ func scanBody(index Index, terms []string, scope string, opts *Options) *bodySca
 			switch {
 			case docMatches || hits == 0:
 			case present == len(terms):
-				scan.found = append(scan.found, bodyCandidate{entry: e, sec: sec, ids: ids})
+				scan.found = append(scan.found, bodyCandidate{entry: e, doc: doc, sec: sec, ids: ids})
 			case !own || len(scan.found) >= partialFill:
 			case subjects < needed && len(scan.found)+len(scan.partial.rows) >= partialFill:
 			case subjects < needed:
-				scan.leftOut.add(e, ids, partialRow{sec: sec, subjects: subjects})
+				scan.leftOut.add(e, doc, ids, partialRow{sec: sec, subjects: subjects})
 			default:
-				scan.partial.add(e, ids, partialRow{sec: sec, subjects: subjects})
+				scan.partial.add(e, doc, ids, partialRow{sec: sec, subjects: subjects})
 			}
 		}
 	}
@@ -287,7 +290,7 @@ func (s *bodyScan) closest(shown []bodyCandidate, idf []float64) []protocol.Near
 func (s *bodyScan) rankRows(into []bodyCandidate, doc partialDocument, idf []float64, limit int) []bodyCandidate {
 	documentPrior := s.priorOf(doc.entry)
 	for _, row := range doc.rows {
-		cand := bodyCandidate{entry: doc.entry, sec: row.sec, ids: doc.ids, subjects: row.subjects}
+		cand := bodyCandidate{entry: doc.entry, doc: doc.doc, sec: row.sec, ids: doc.ids, subjects: row.subjects}
 		share := float64(row.subjects) / float64(len(s.subjects))
 		cand.score = s.bm25(&cand, idf) * share * documentPrior
 		into = keepBest(into, &cand, limit)

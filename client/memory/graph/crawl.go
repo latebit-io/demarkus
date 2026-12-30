@@ -12,10 +12,9 @@ import (
 	"unicode"
 
 	"github.com/latebit-io/demarkus/client/fetch"
-	"github.com/latebit-io/demarkus/client/links"
-	"github.com/latebit-io/demarkus/client/memory/outline"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/hiddentext"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/provenance"
 )
 
@@ -119,7 +118,7 @@ func (d Document) Edges() ExtractedEdges {
 	if IsGeneratedURL(docURL) {
 		return ExtractedEdges{}
 	}
-	anchored := outline.AnchoredLinks(d.result.Body)
+	anchored := links.AnchoredLinks(d.result.Body)
 	extracted := ExtractedEdges{Edges: make([]Edge, 0, len(anchored))}
 	for _, link := range anchored {
 		to := links.CanonicalURL(links.Resolve(base, link.Dest))

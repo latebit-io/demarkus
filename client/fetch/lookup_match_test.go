@@ -28,6 +28,15 @@ func TestLookupSendsMatchOnlyWhenSet(t *testing.T) {
 	}
 }
 
+func TestLookupAsksForTheLinksItsFilterNames(t *testing.T) {
+	for filter, want := range map[string]string{"": "", "tag=links-to": "", "links-to=/a.md": "true", "tag=x, relates-to=/a.md": "true"} {
+		req, err := LookupRequest{Scope: "/", Query: "*", Filter: filter}.Request()
+		if err != nil || req.Metadata["links"] != want {
+			t.Errorf("filter %q: links = %q, err %v, want %q", filter, req.Metadata["links"], err, want)
+		}
+	}
+}
+
 func TestLookupRejectsUnknownMatchBeforeDialing(t *testing.T) {
 	c := NewClient(Options{Insecure: true})
 	defer c.Close()

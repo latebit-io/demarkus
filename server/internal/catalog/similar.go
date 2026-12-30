@@ -29,7 +29,7 @@ func similar(index Index, opts Options) Matches {
 			continue
 		}
 		h := hits[i]
-		results[i] = Result{Entry: *entry, Anchor: h.Anchor, Heading: doc.heading(h.Anchor), Hit: h}
+		results[i] = Result{Entry: *entry, Anchor: h.Anchor, Heading: doc.heading(h.Anchor), Hit: h, doc: doc}
 	}
 	return Matches{Rows: results, Total: len(results)}
 }
@@ -38,7 +38,7 @@ func similar(index Index, opts Options) Matches {
 func targetsOf(index Index, scope string, opts *Options) iter.Seq[neardup.Target] {
 	return func(yield func(neardup.Target) bool) {
 		for entry, doc := range index.Entries(scope) {
-			if doc == nil || !opts.admits(entry, scope) {
+			if doc == nil || !opts.admits(entry, doc, scope) {
 				continue
 			}
 			if !yield(neardup.Target{Path: entry.Path, Sig: doc.sig, Sections: doc}) {

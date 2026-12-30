@@ -1,6 +1,7 @@
 package filestore
 
 import (
+	"fmt"
 	"runtime"
 	"testing"
 
@@ -27,9 +28,9 @@ func TestPublishPruneHeapTracksLiveData(t *testing.T) {
 func checkPublishPruneHeap(t *testing.T, store *Store) {
 	t.Helper()
 	ctx := t.Context()
-	meta := map[string]string{"retention": "20", "agent": "federation"}
 	version := 0
 	publish := func(n int) {
+		meta := map[string]string{"retention": "20", "agent": "federation", "rel-related": fmt.Sprintf("/runs/%d.md, /notes/%d.md", n, n)}
 		document, err := store.Publish(ctx, backend.WriteRequest{Path: "/graph.md", ExpectedVersion: version, Content: memtest.AgentGraphBody(n), Metadata: meta})
 		if err != nil {
 			t.Fatalf("publish %d: %v", n, err)

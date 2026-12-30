@@ -75,6 +75,7 @@ func TestLookupMatching(t *testing.T) {
 	c.Set(&Entry{Path: "/tagged.md", Tags: []string{"auth", "go"}, Title: "Unrelated"})
 	c.Set(&Entry{Path: "/titled.md", Tags: []string{"misc"}, Title: "Auth Middleware Design"})
 	c.Set(&Entry{Path: "/none.md", Tags: []string{"misc"}, Title: "Unrelated"})
+	c.Set(&Entry{Path: "/rates.md", Tags: []string{"Harrow-Fuels", "smart-meter"}, Title: "Last one stays in force"})
 
 	tests := []struct {
 		name  string
@@ -84,6 +85,11 @@ func TestLookupMatching(t *testing.T) {
 		{"tag match", "auth", []string{"/tagged.md", "/titled.md"}}, // title substring also matches
 		{"title substring", "middleware", []string{"/titled.md"}},
 		{"case insensitive", "AUTH", []string{"/tagged.md", "/titled.md"}},
+		{"one part of a tag", "harrow", []string{"/rates.md"}},
+		{"parts of one tag", "fuels harrow", []string{"/rates.md"}},
+		{"whole hyphenated tag", "harrow-fuels", []string{"/rates.md"}},
+		{"less than a part", "art", nil},
+		{"more than a part", "fuels-smart", nil},
 		{"no match", "kubernetes", nil},
 		{"empty query", "", nil},
 	}
@@ -286,8 +292,8 @@ func TestBoundedLookupEqualsSortAndCut(t *testing.T) {
 // Scoring an ASCII entry allocates nothing, since it runs on every entry a
 // lookup scans; a non-ASCII title is still matched case-insensitively.
 func TestMatchScoreAllocatesNothingForASCII(t *testing.T) {
-	e := &Entry{Title: "Agent Run Observation", Tags: []string{"Agent", "graph"}}
-	terms := []string{"agent", "observation", "graph", "missing"}
+	e := &Entry{Title: "Agent Run Observation", Tags: []string{"Agent", "graph-store"}}
+	terms := []string{"agent", "observation", "store", "missing"}
 	if allocations := testing.AllocsPerRun(100, func() { matchScore(e, terms) }); allocations != 0 {
 		t.Errorf("matchScore allocated %v times per call, want 0", allocations)
 	}

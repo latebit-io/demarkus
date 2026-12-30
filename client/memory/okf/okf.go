@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/frontmatter"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 // Reserved bundle filenames with defined structure. Every other ".md" file is a

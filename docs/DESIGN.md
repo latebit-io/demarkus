@@ -1255,7 +1255,8 @@ Hubs are the entry points into the information graph:
 
 **Backlinks**:
 - Knowing who links *to* you is as valuable as knowing what you link *to*
-- Client-side backlink index: built from crawled graph data, no server changes needed
+- Within a server: the server lists them (LOOKUP filter `links-to`), whoever wrote the link
+- Across servers: a client-side index built from crawled graph data
 - "What links here?" becomes a navigation primitive alongside "What does this link to?"
 - Enables discovery in reverse: find related content by following inbound connections
 
@@ -1292,7 +1293,7 @@ Hubs are the entry points into the information graph:
 **Implementation status** (shipped):
 - `graphstore` package (`client/memory/graphstore/`): persistent graph stored at `~/.mark/graph.json` with schema versioning and atomic saves
 - `CrawlAndPersist`: shared crawl path used by CLI (`demarkus graph`), TUI (`d` key), and MCP (`mark_explore` with `depth`); merges new nodes/edges into the existing store
-- `mark_explore` MCP tool: queries the stored graph for reverse links
+- `mark_explore` MCP tool: asks the server for its reverse links, and the stored graph for other servers'
 - TUI loads the stored graph instantly on `d`, then runs a live crawl in the background to discover new links
 - Graph as content: `Store.Export()` renders the graph as publishable markdown with `mark://` links (six-column Edges table: `From | To | Rel | Label | Anchor | Count`); `ParseExport()` parses it back; CLI `demarkus graph export`
 - Edge semantics: edges carry provenance (link label, source section anchor, occurrence count) and typed relations ingested from `rel-<predicate>` publisher metadata (ADR 0004)

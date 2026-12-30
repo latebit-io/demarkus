@@ -536,8 +536,13 @@ func cleanPath(docPath, dest string) string {
 	if !strings.HasPrefix(dest, "/") {
 		target = pathpkg.Join(pathpkg.Dir(docPath), dest)
 	}
-	if strings.HasSuffix(dest, "/") && !strings.HasSuffix(target, "/") {
+	if namesDirectory(dest) && !strings.HasSuffix(target, "/") {
 		target += "/"
 	}
 	return target
+}
+
+func namesDirectory(dest string) bool {
+	last := dest[strings.LastIndexByte(dest, '/')+1:]
+	return dest != "" && (last == "" || last == "." || last == "..")
 }

@@ -4,18 +4,19 @@
 package lookupexpand
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/lookuptable"
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/outline"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/contentcheck"
+	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/mdoutline"
 )
 
@@ -37,10 +38,8 @@ const MaxRelated = 3
 // maxUnfitListed bounds the rows the did-not-fit note names.
 const maxUnfitListed = 3
 
-// PreferredRelations are the rel-<predicate> keys followed first when the
-// strongest match declares more relations than MaxRelated: supersession,
-// dependency, implementation and derivation carry evidence, not navigation.
-var PreferredRelations = []string{"supersedes", "superseded-by", "depends-on", "implements", "derived-from"}
+// PreferredRelations are the predicates that carry evidence, strongest first.
+var PreferredRelations = []string{"supersedes", "superseded-by", "amends", "depends-on", "implements", "derived-from"}
 
 // Document is what a Fetch returns: the body, the immutable version it came
 // from when the source reports one (so a block can be cited as path/vN#anchor
@@ -49,7 +48,12 @@ type Document struct {
 	Body     string
 	Version  int
 	Metadata map[string]string
+	// LinkedFrom prints whatever the budget; empty prints nothing.
+	LinkedFrom string
 }
+
+// LinkedFrom keys the line naming typed links to a document.
+const LinkedFrom = "linked-from"
 
 // Fetch returns the document at a table row's location (a bare path or a
 // mark:// URL, as the table printed it).
@@ -342,6 +346,9 @@ func (e *expansion) relations(path string, doc *cached) []graph.RelRef {
 		return nil
 	}
 	e.linked[path] = true
+	if doc.LinkedFrom != "" {
+		e.write(Delimiter + " " + LinkedFrom + ": " + doc.LinkedFrom + "\n\n")
+	}
 	refs := graph.RelEdges(path, doc.Metadata).Refs
 	if len(refs) == 0 {
 		return nil
@@ -367,21 +374,18 @@ func (e *expansion) relations(path string, doc *cached) []graph.RelRef {
 	return refs
 }
 
-// preferFirst orders candidates so PreferredRelations come before the rest,
-// keeping declaration order within each group.
+// preferFirst orders candidates by PreferredRelations, keeping ties in order.
 func preferFirst(candidates []graph.RelRef) []graph.RelRef {
-	slices.SortStableFunc(candidates, func(a, b graph.RelRef) int {
-		pa, pb := slices.Contains(PreferredRelations, a.Rel), slices.Contains(PreferredRelations, b.Rel)
-		switch {
-		case pa == pb:
-			return 0
-		case pa:
-			return -1
-		default:
-			return 1
-		}
-	})
+	slices.SortStableFunc(candidates, func(a, b graph.RelRef) int { return cmp.Compare(RelationRank(a.Rel), RelationRank(b.Rel)) })
 	return candidates
+}
+
+// RelationRank is rel's place in PreferredRelations, last when absent.
+func RelationRank(rel string) int {
+	if i := slices.Index(PreferredRelations, rel); i >= 0 {
+		return i
+	}
+	return len(PreferredRelations)
 }
 
 // expandRelated follows source's queued relations one hop, within source's

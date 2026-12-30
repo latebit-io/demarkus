@@ -3,8 +3,8 @@ package graphstore
 import (
 	"slices"
 
-	"github.com/latebit-io/demarkus/client/links"
 	"github.com/latebit-io/demarkus/client/memory/graph"
+	"github.com/latebit-io/demarkus/protocol/links"
 )
 
 type sourceEvidence struct {
