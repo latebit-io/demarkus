@@ -52,8 +52,12 @@ on one task in a fresh container. The runs we compare had the same prompt,
 the same code and the same limits. Only the memory changed.
 
 With memory, the agent had to find the right note itself. For the Northquay
-tasks that meant searching more than 1,600 documents, nearly all of them our
-own real project notes. We never told it where to look.
+tasks, the plugin told it which project it was in, so it searched that
+project’s 13 notes and not the 1,600 other documents stored beside them. On
+the real Demarkus tasks it searched all of our roughly 1,500 project notes.
+
+*Corrected on 30 December 2026: this section first said that the Northquay
+agents searched more than 1,600 documents.*
 
 We scored every run in two ways:
 
