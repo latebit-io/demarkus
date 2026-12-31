@@ -307,7 +307,7 @@ func markLookupTool(host string) mcp.Tool {
 		mcp.WithDescription(mcpfmt.LookupDescription),
 		mcp.WithString("url", url...),
 	}, mcpfmt.LookupParams()...)
-	return mcpfmt.NewTool("mark_lookup", options...)
+	return mcpfmt.NewTool("mark_lookup", append(options, mcpfmt.OutsideBudgetParam())...)
 }
 
 // Tool handlers bind a call to a shared body; mcpbind reads the arguments.

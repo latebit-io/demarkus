@@ -13,6 +13,7 @@ import (
 	"github.com/latebit-io/demarkus/client/memory/graph"
 	"github.com/latebit-io/demarkus/client/memory/graphstore"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/render"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -266,6 +267,20 @@ func TestHandlerMarkLookupDefaultsToTheWholeHost(t *testing.T) {
 	assertIsToolError(t, res, "no server specified")
 	if len(scopes) != 1 {
 		t.Errorf("searched %v without a host", scopes)
+	}
+}
+
+func TestHandlerMarkLookupShowsRowsOutsideTheProject(t *testing.T) {
+	sc := &stubClient{LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+		return fetchtest.Lookup(r.Query, r.Scope, r.Match, render.LookupRow{Path: "/quay/c.md", Title: "C"}), nil
+	}}
+	h := &handler{client: sc, defaultHost: "mark://example.com"}
+	res, err := h.markLookup(t.Context(), newCallToolRequest(map[string]any{"url": "/tug/", "query": "auth"}))
+	if err != nil || res.IsError {
+		t.Fatalf("markLookup: err %v res %+v", err, res)
+	}
+	if got := resultText(t, res); !strings.Contains(got, "\nBest matches outside /tug/:\n") {
+		t.Errorf("markLookup = %q, want rows outside /tug/", got)
 	}
 }
 

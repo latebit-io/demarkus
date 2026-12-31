@@ -269,7 +269,7 @@
     "inputSchema": {
       "properties": {
         "budget": {
-          "description": "result tokens for the whole result: matched sections follow the table in rank order, then related documents of the strongest match, under '>>> path/vN#anchor' lines, whole sections, until spent (default 0: table only)",
+          "description": "tokens for the whole result except rows outside url: matched sections in rank order, then related documents of the strongest match, under '>>> path/vN#anchor' lines, whole sections, until spent (default 0: table only)",
           "type": "number"
         },
         "filter": {

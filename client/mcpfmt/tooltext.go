@@ -86,7 +86,9 @@ const (
 	promotePhaseDesc    = "which phase to run"
 	doctorDeepDesc      = "walk version history for lost metadata (default false)"
 	doctorPromotionDesc = "list promotion candidates, promoted ones excluded (default false)"
-	budgetDesc          = "result tokens for the whole result: matched sections follow the table in rank order, then related documents of the strongest match, under '" + lookupexpand.Delimiter + " path/vN#anchor' lines, whole sections, until spent (default 0: table only)"
+	budgetDesc          = "result tokens for the whole result: matched sections follow the table in rank order" + budgetTail
+	budgetOutsideDesc   = "tokens for the whole result except rows outside url: matched sections in rank order" + budgetTail
+	budgetTail          = ", then related documents of the strongest match, under '" + lookupexpand.Delimiter + " path/vN#anchor' lines, whole sections, until spent (default 0: table only)"
 )
 
 func describe(base, suffix string) mcp.ToolOption {
@@ -274,6 +276,11 @@ const budgetParam = "budget"
 // BudgetParam declares the budget argument on a lookup tool.
 func BudgetParam() mcp.ToolOption {
 	return mcp.WithNumber(budgetParam, mcp.Description(budgetDesc))
+}
+
+// OutsideBudgetParam replaces BudgetParam where lookups add rows outside url.
+func OutsideBudgetParam() mcp.ToolOption {
+	return mcp.WithNumber(budgetParam, mcp.Description(budgetOutsideDesc))
 }
 
 // Budget reads the budget argument as bytes; zero when absent or not positive.

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"strconv"
-	"sync"
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/mcpfmt"
@@ -112,16 +111,9 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 		Query: args.Query, Filter: args.Filter, Limit: args.Limit, Match: args.Match,
 		Pins: fetch.BasedOn(args.Filter),
 	}
-	wide, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var outside string
-	var wg sync.WaitGroup
-	wg.Go(func() { outside = t.outside(wide, lookup, args.Render.Verbose) })
+	finishOutside := t.startOutside(ctx, lookup, args.Render.Verbose)
 	result, err := t.backend.Lookup(ctx, lookup)
-	if err != nil || result.Response.Status != protocol.StatusOK {
-		cancel()
-	}
-	wg.Wait()
+	outside := finishOutside(err == nil && result.Response.Status == protocol.StatusOK)
 	if err != nil {
 		return t.failed(SiteLookup, target.Host, err)
 	}
@@ -130,9 +122,7 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 	}
 	out := mcpfmt.Format(result, args.Render) + mcpfmt.CatalogFallback(lookup, result) + mcpfmt.PinsMissing(lookup, result) + mcpfmt.LinksMissing(lookup, result)
 	spent := len(out)
-	if result.Response.Status == protocol.StatusOK {
-		out += outside
-	}
+	out += outside
 	if args.Budget > 0 && result.Response.Status == protocol.StatusOK {
 		full, err := fetch.AllTerms(result.Response, math.MaxInt)
 		if err != nil {
