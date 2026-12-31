@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"sync"
 
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/mcpfmt"
@@ -86,9 +87,7 @@ func listPageSize(raw any) (int, error) {
 	return size, nil
 }
 
-// LookupArgs are mark_lookup's arguments. Budget above zero appends the matched
-// sections, in rank order, then typed related documents, until the whole
-// result has spent that many tokens.
+// LookupArgs are mark_lookup's arguments. Budget excludes rows outside scope.
 type LookupArgs struct {
 	URL, Query    string
 	Filter, Match string
@@ -113,7 +112,16 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 		Query: args.Query, Filter: args.Filter, Limit: args.Limit, Match: args.Match,
 		Pins: fetch.BasedOn(args.Filter),
 	}
+	wide, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var outside string
+	var wg sync.WaitGroup
+	wg.Go(func() { outside = t.outside(wide, lookup, args.Render.Verbose) })
 	result, err := t.backend.Lookup(ctx, lookup)
+	if err != nil || result.Response.Status != protocol.StatusOK {
+		cancel()
+	}
+	wg.Wait()
 	if err != nil {
 		return t.failed(SiteLookup, target.Host, err)
 	}
@@ -121,6 +129,10 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 		t.hooks.Looked(lookup, result)
 	}
 	out := mcpfmt.Format(result, args.Render) + mcpfmt.CatalogFallback(lookup, result) + mcpfmt.PinsMissing(lookup, result) + mcpfmt.LinksMissing(lookup, result)
+	spent := len(out)
+	if result.Response.Status == protocol.StatusOK {
+		out += outside
+	}
 	if args.Budget > 0 && result.Response.Status == protocol.StatusOK {
 		full, err := fetch.AllTerms(result.Response, math.MaxInt)
 		if err != nil {
@@ -128,7 +140,7 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 		}
 		reads := t.Expander()
 		out += lookupexpand.Expand(ctx, lookupexpand.Input{
-			Table: result.Response.Body, Query: args.Query, Full: full, Budget: args.Budget, Spent: len(out),
+			Table: result.Response.Body, Query: args.Query, Full: full, Budget: args.Budget, Spent: spent,
 			Fetch: func(ctx context.Context, path string) (lookupexpand.Document, error) {
 				return reads.Document(ctx, target.at(path), path)
 			},

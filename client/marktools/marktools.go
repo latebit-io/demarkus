@@ -116,6 +116,7 @@ type Tools struct {
 	// named is how a doctor report names this surface's commands (SetCommands).
 	named       Commands
 	otherStores bool
+	showOutside bool
 }
 
 // New refuses a nil backend and a missing Resolve hook: every tool needs both.

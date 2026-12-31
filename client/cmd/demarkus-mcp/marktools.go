@@ -32,6 +32,7 @@ func (h *handler) bodies() (*marktools.Tools, error) {
 	}
 	// This server ships with the memory plugin, whose commands a report cites.
 	tools.SetCommands(marktools.SoulCommands())
+	tools.ShowOutside()
 	return tools, nil
 }
 
