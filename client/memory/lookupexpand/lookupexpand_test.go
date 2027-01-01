@@ -525,3 +525,24 @@ func TestExpandPrintsTheQuerysSectionsBeforeTheWordings(t *testing.T) {
 		t.Errorf("query's section at %d, a wording's at %d:\n%s", query, wording, out[:min(len(out), 400)])
 	}
 }
+
+func TestExpandShortensLongHeadings(t *testing.T) {
+	heading := func(name string, size int) string { return name + " " + strings.Repeat("x", size) }
+	filler := strings.Repeat("other words here\n\n", 600)
+	body := "# Long\n\n" + filler + "## " + heading("Alpha", 300) + "\n\nwalrus tariff\n\n## " + heading("Beta", 300) + "\n\nwalrus tariff too\n"
+	fetch := func(body string) Fetch {
+		return func(context.Context, string) (Document, error) { return Document{Body: body, Version: 1}, nil }
+	}
+	twice := expand(t.Context(), rowTable("/long.md", "/long.md"), "walrus tariff", 8*1024, fetch(body))
+	once := expand(t.Context(), rowTable("/long.md"), "walrus tariff", 8*1024, fetch(body))
+	if want := strings.Replace(once, "expanded 1 of 1", "expanded 2 of 2", 1); twice != want {
+		t.Errorf("a second row of the document adds text:\n%s\nwant:\n%s", twice, want)
+	}
+	if strings.Count(once, ">>> /long.md/v1\n") != 2 || strings.Contains(once, "/v1#alpha") {
+		t.Errorf("a long anchor is printed:\n%s", once)
+	}
+	huge := "# Long\n\n## " + heading("Alpha", 500_000) + "\n\nwalrus tariff\n"
+	if out := expand(t.Context(), rowTable("/long.md"), "walrus tariff", 6000, fetch(huge)); len(out) > 1024 {
+		t.Errorf("a heading over the budget prints %d bytes", len(out))
+	}
+}

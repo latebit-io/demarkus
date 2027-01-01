@@ -3,6 +3,7 @@ package lookuptable
 import (
 	"cmp"
 	"slices"
+	"strings"
 
 	"github.com/latebit-io/demarkus/protocol"
 )
@@ -14,10 +15,20 @@ const (
 	MaxClosest = 3
 	// FullAnswer rows end a server's left-out report.
 	FullAnswer = 10
+	// HeadingSeparator joins a row's document title and heading.
+	HeadingSeparator = " › "
 )
 
 // Place identifies a row: its document and section.
 type Place struct{ Document, Anchor string }
+
+// PlaceOf anchors a section without an anchor by its title.
+func PlaceOf(document, anchor, title string) Place {
+	if anchor == "" && strings.Contains(title, HeadingSeparator) {
+		anchor = title
+	}
+	return Place{Document: document, Anchor: anchor}
+}
 
 // Ranked is a row, Full when holding every query word.
 type Ranked[R any] struct {

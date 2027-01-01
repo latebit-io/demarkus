@@ -237,3 +237,15 @@ func TestLookupWordingsKeepTheFullMatchFirstInBodyOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupWordingsKeepBarePathSectionsApart(t *testing.T) {
+	alpha, beta := render.LookupRow{Path: "/long.md", Title: "Long › Alpha"}, render.LookupRow{Path: "/long.md", Title: "Long › Beta"}
+	backend := answering(map[string]fetch.Result{
+		"opening hours": bodyAnswer(render.Lookup{AllTerms: 2}, alpha, beta),
+		"gate shuts":    bodyAnswer(render.Lookup{AllTerms: 1}, beta),
+	})
+	got := newTools(t, backend, directHooks()).Lookup(t.Context(), wordingArgs("gate shuts"))
+	if n := strings.Count(got.Text, "| /long.md |"); got.IsError || n != 2 {
+		t.Errorf("answer shows %d rows, want 2:\n%s", n, got.Text)
+	}
+}

@@ -102,3 +102,34 @@ func TestLeadWithFull(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeRanksASectionWithoutAnAnchor(t *testing.T) {
+	type cells struct{ path, anchor, title string }
+	place := func(c *cells) Place { return PlaceOf(c.path, c.anchor, c.title) }
+	intro, section := cells{"/long.md", "intro", "Long › Intro"}, cells{"/long.md", "", "Long › Alpha"}
+	retitled := cells{"/long.md", "intro", "Renamed › Intro"}
+	whole, renamed := cells{"/long.md", "", "Long"}, cells{"/long.md", "", "Renamed"}
+	for name, tt := range map[string]struct {
+		first, second []cells
+		want          []cells
+	}{
+		"it stands for its document when ranked best": {[]cells{{"/a.md", "x", "A"}, intro}, []cells{section}, []cells{section, {"/a.md", "x", "A"}, intro}},
+		"an anchor outlasts a new title":              {[]cells{intro}, []cells{retitled}, []cells{intro}},
+		"a whole document outlasts a new title":       {[]cells{whole}, []cells{renamed}, []cells{whole}},
+	} {
+		answers := make([]Answer[cells], 2)
+		for i, rows := range [][]cells{tt.first, tt.second} {
+			for _, row := range rows {
+				answers[i].Rows = append(answers[i].Rows, Ranked[cells]{Row: row})
+			}
+		}
+		merged := Merge(answers, place, false, 10).Rows
+		got := make([]cells, len(merged))
+		for i := range merged {
+			got[i] = merged[i].Row
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: rows = %q, want %q", name, got, tt.want)
+		}
+	}
+}

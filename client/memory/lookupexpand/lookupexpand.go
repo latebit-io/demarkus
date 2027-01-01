@@ -38,6 +38,8 @@ const MaxRelated = 3
 // maxUnfitListed bounds the rows the did-not-fit note names.
 const maxUnfitListed = 3
 
+const maxAnchorBytes = 256
+
 // PreferredRelations are the predicates that carry evidence, strongest first.
 var PreferredRelations = []string{"supersedes", "superseded-by", "amends", "depends-on", "implements", "derived-from"}
 
@@ -70,13 +72,13 @@ type Input struct {
 	Fetch   Fetch
 }
 
-// pinned is the location with its version, when known, ahead of the anchor.
+// pinned is path/vN#anchor, without an unknown version or long anchor.
 func pinned(path, anchor string, version int) string {
 	loc := path
 	if version > 0 {
 		loc += "/v" + strconv.Itoa(version)
 	}
-	if anchor != "" {
+	if anchor != "" && len(anchor) <= maxAnchorBytes {
 		loc += "#" + anchor
 	}
 	return loc
@@ -118,6 +120,7 @@ type expansion struct {
 	spans      map[string][]span  // printed ranges per path
 	texts      map[string]string  // printed text to its first location
 	linked     map[string]bool    // paths whose relation line was printed
+	printed    map[row]bool       // rendered rows, true when any block fit
 	unfit      []string
 	unfitMore  int
 }
@@ -162,7 +165,7 @@ func Expand(ctx context.Context, in Input) string {
 	e := &expansion{
 		remaining: in.Budget - in.Spent, queries: queriesTerms(in.Queries), fetch: in.Fetch,
 		docs: make(map[string]*cached), spans: make(map[string][]span),
-		texts: make(map[string]string), linked: make(map[string]bool),
+		texts: make(map[string]string), linked: make(map[string]bool), printed: make(map[row]bool),
 	}
 	if e.remaining <= 0 {
 		e.note("the table alone used %d of %d result tokens; raise budget or fetch a row", in.Spent/BytesPerToken, in.Budget/BytesPerToken)
@@ -199,7 +202,13 @@ func (e *expansion) expandRows(ctx context.Context, rows []row) (top string, can
 			break
 		}
 		doc, ok := e.document(ctx, r.path)
-		if !ok || e.render(r.path, r.anchor, doc) == 0 {
+		if !ok {
+			continue
+		}
+		if _, seen := e.printed[r]; !seen {
+			e.printed[r] = e.render(r.path, r.anchor, doc) > 0
+		}
+		if !e.printed[r] {
 			continue
 		}
 		e.expanded++

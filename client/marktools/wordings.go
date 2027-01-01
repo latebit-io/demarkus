@@ -104,7 +104,7 @@ func mergeWordings(lookup *fetch.LookupRequest, answers []wordingAnswer, limit i
 		}
 	}
 	merged := lookuptable.Merge(tables, func(r *lookuptable.Row) lookuptable.Place {
-		return lookuptable.Place{Document: r.Path, Anchor: r.Anchor}
+		return lookuptable.PlaceOf(r.Path, r.Anchor, r.Title)
 	}, match == protocol.MatchBody, limit)
 
 	meta := map[string]string{"matches": strconv.Itoa(len(merged.Rows)), mcpfmt.WordingsKey: strconv.Itoa(len(answers))}
