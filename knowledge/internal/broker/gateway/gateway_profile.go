@@ -47,7 +47,7 @@ func KnowledgeProfile() *Profile {
 		ServerName:    "demarkus-knowledge-broker",
 		Instructions:  knowledgeInstructions,
 		StyleGuide:    gate.KnowledgeGuide,
-		Tools:         mcpTools(),
+		Tools:         coreLoaded(mcpTools()),
 		PromotePhases: promote.KnowledgePhases,
 	}
 }
@@ -60,7 +60,7 @@ func MemoryProfile() *Profile {
 		Instructions: memoryInstructions,
 		TenantScoped: true,
 		SeedMemory:   true,
-		Tools: []mcp.Tool{
+		Tools: coreLoaded([]mcp.Tool{
 			markFetchTool(),
 			markExploreTool(),
 			markListTool(),
@@ -73,9 +73,16 @@ func MemoryProfile() *Profile {
 			markDoctorTool(),
 			markCurateTool(),
 			markPromoteTool(promote.SoulPhases),
-		},
+		}),
 		PromotePhases: promote.SoulPhases,
 	}
+}
+
+func coreLoaded(tools []mcp.Tool) []mcp.Tool {
+	for i := range tools {
+		mcpfmt.AlwaysLoad(&tools[i])
+	}
+	return tools
 }
 
 // markWorldsSelfTool is the tenant-scoped mark_worlds variant: same

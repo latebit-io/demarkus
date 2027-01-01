@@ -10,7 +10,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -190,17 +189,11 @@ func (h *handler) tools(host string) []mcpserver.ServerTool {
 		{Tool: mcpfmt.PromoteTool(url, writesRequireToken, promote.AllPhases), Handler: h.markPromote},
 	}
 	if host != "" {
-		alwaysLoad(tools, "mark_lookup", "mark_fetch", "mark_append", "mark_publish")
-	}
-	return tools
-}
-
-func alwaysLoad(tools []mcpserver.ServerTool, names ...string) {
-	for i := range tools {
-		if slices.Contains(names, tools[i].Tool.Name) {
-			tools[i].Tool.Meta = mcp.NewMetaFromMap(map[string]any{"anthropic/alwaysLoad": true})
+		for i := range tools {
+			mcpfmt.AlwaysLoad(&tools[i].Tool)
 		}
 	}
+	return tools
 }
 
 // seenLookup returns the recorded identity for key, if any.

@@ -324,7 +324,7 @@ func (s *systemStatus) userWord() string {
 
 // knowledgeNotConnected tells the agent how an unreachable or unauthenticated
 // system shows up: its tools are missing, so no shared read can run.
-const knowledgeNotConnected = "A joined system whose `mark_*` tools are absent from this session is not connected (OAuth pending, or its MCP server not registered on this host): say so before answering a shared question, never answer from memory as if it were."
+const knowledgeNotConnected = "One whose `mark_*` tools are absent from this session is not connected (OAuth pending, or not registered on this host): say so before answering a shared question, never answer from memory as if it were."
 
 func knowledge(in Input, brand config.Brand) (Output, error) {
 	systems, err := config.ListKnowledgeSystems()
@@ -351,8 +351,7 @@ func knowledge(in Input, brand config.Brand) (Output, error) {
 	}
 
 	var b strings.Builder
-	b.WriteString("# demarkus knowledge system(s) joined\n\n")
-	b.WriteString("You are connected to the following organizational demarkus knowledge system(s), available as MCP servers (use `mark://<world>/<path>` URLs against them):\n")
+	b.WriteString("# demarkus knowledge systems joined\n\nThe organization's shared, versioned knowledge base, one MCP server each:\n")
 	words := make([]string, 0, len(states))
 	for i := range states {
 		b.WriteString("\n" + states[i].agentLine())

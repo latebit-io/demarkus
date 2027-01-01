@@ -1,5 +1,5 @@
 ---
-description: "Audit the soul (or a single project) for catalog hygiene: orphans, broken links, untagged docs, stale index entries, hub and document shape, ADR gaps. Read-only."
+description: "Audit the soul or one project: orphans, broken links, untagged docs, stale indexes, document shape. Read-only."
 argument-hint: "[project-slug | blank = whole soul] [--deep]"
 ---
 <!-- markdownlint-disable MD041 -->

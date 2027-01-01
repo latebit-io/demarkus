@@ -1,5 +1,5 @@
 ---
-description: "Promote a {{.Store}} document up to a shared knowledge system: stage, distill, gate, publish, and back-stamp the source"
+description: "Promote a {{.Store}} document to a shared knowledge system; human gate before it publishes"
 ---
 
 {{if .ServesPrompts}}Promote one {{.Store}} document (staging tier) to a shared knowledge system (curated, authoritative tier) connected to this host as its own MCP server. `mark_promote` on this server stages the source and writes the back-stamp; `mark_promote` on the destination checks and publishes in the cascade below. This prompt owns intent, destination, cascade and back-stamp.{{else}}Promote one {{.Store}} document (staging tier) to a shared destination (curated, authoritative tier): a **brokered knowledge system** (joined via {{.Cmd "knowledge-join" ""}}) or a **plain remote demarkus server** registered as a promote target. `mark_promote` on the {{.Store}} server stages the source and writes the back-stamp; the {{.KnowledgePluginName}} plugin's `{{.Skill "knowledge-promote"}}` skill distills, checks and publishes on the destination. This command owns intent, destination and the back-stamp.{{end}}

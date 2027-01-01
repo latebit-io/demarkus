@@ -1,5 +1,5 @@
 ---
-description: "Audit an organizational demarkus knowledge system (broker-fronted, multi-world) for catalog hygiene: orphans, broken links, dangling/unlinked references, untagged or policy-noncompliant docs, secrets and personal data, hub and document shape, a stale style guide, ADR gaps. Read-only."
+description: "Audit a joined demarkus knowledge system: orphans, broken links, untagged or noncompliant docs, secrets, personal data, document shape. Read-only."
 argument-hint: "[slug | mark://<world>/ | blank = every joined system, all worlds] [--deep]"
 ---
 <!-- markdownlint-disable MD041 -->

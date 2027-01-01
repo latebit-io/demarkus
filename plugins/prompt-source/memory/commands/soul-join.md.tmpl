@@ -1,5 +1,5 @@
 ---
-description: Join a remote demarkus {{.Store}}, register its MCP server, and bind it to this project; a tokened QUIC join also stores the token in a 0600 file (broker joins use OAuth, no token file).
+description: Join a remote demarkus {{.Store}} and bind it to this project
 ---
 
 Connect to a remote demarkus {{.Store}}: a direct-QUIC {{.Store}} server, or an HTTPS demarkus-memory-broker (hosted personal {{.Store}} behind OAuth). {{.Cmd "soul-init" ""}} manages a local {{.Store}}; {{.Cmd "knowledge-join" ""}} joins an organizational knowledge system.

@@ -1,5 +1,8 @@
 [
   {
+    "_meta": {
+      "anthropic/alwaysLoad": true
+    },
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
@@ -187,6 +190,9 @@
     "name": "mark_explore"
   },
   {
+    "_meta": {
+      "anthropic/alwaysLoad": true
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
@@ -250,6 +256,9 @@
     "name": "mark_list"
   },
   {
+    "_meta": {
+      "anthropic/alwaysLoad": true
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
@@ -359,6 +368,9 @@
     "name": "mark_promote"
   },
   {
+    "_meta": {
+      "anthropic/alwaysLoad": true
+    },
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,

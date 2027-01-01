@@ -109,6 +109,15 @@ func NewTool(name string, opts ...mcp.ToolOption) mcp.Tool {
 	return mcp.NewTool(name, opts...)
 }
 
+var coreTools = []string{"mark_lookup", "mark_fetch", "mark_append", "mark_publish"}
+
+// AlwaysLoad exempts core tools from Claude Code's tool search.
+func AlwaysLoad(tool *mcp.Tool) {
+	if slices.Contains(coreTools, tool.Name) {
+		tool.Meta = mcp.NewMetaFromMap(map[string]any{"anthropic/alwaysLoad": true})
+	}
+}
+
 // FetchTool builds mark_fetch; urlDesc describes the surface's URL argument.
 func FetchTool(urlDesc, suffix string) mcp.Tool {
 	return NewTool("mark_fetch",

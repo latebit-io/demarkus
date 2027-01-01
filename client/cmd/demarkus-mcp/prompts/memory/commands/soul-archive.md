@@ -1,5 +1,5 @@
 ---
-description: "Archive a soul document, or every live document under a directory: history kept, hidden from lists and lookup, hub bullets pointing at it dropped. Human gate before any write."
+description: "Archive a soul document or directory: hidden from lists and lookup, history kept"
 argument-hint: "<soul path or directory/>"
 ---
 <!-- markdownlint-disable MD041 -->

@@ -106,6 +106,7 @@ type Gateway struct {
 	fetchSeen *sessionSeen
 	// hubBrands bounds unauthenticated hub reads (hub_branding.go).
 	hubBrands hubBrandingCache
+	rules     rulePages
 	// memorySeed tracks per-world memory-template seeding (memory profile).
 	memorySeed memorySeeder
 	// tools are the shared mark_* bodies bound to this gateway; nil only if
@@ -243,6 +244,7 @@ func New(deps *Deps, version string, dispatcher dispatch.WorldDispatcher, profil
 	}
 	g.forgetDrops = deps.Worlds.OnDrop(g.dropWorld)
 	if !profile.TenantScoped {
+		g.nameRulePagesOn(hooks)
 		g.present = presence.New(deps.PresenceWindow, deps.Clock)
 		hooks.AddBeforeAny(g.markPresent)
 		if deps.Peers != nil {

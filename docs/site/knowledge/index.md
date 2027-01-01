@@ -53,7 +53,7 @@ Try it against the live system: `/knowledge-join https://knowledge.demarkus.io`
 
 ## Policy
 
-The root world publishes the rules at `mark://root/.well-known/demarkus/`: `policy.md` (required tags and their allowed values), `template.md` (layout), and `style.md`. Joining agents read them; the server enforces them inside every commit. Each world can tighten the floor, never loosen it.
+The root world publishes the rules at `mark://root/.well-known/demarkus/`: `policy.md` (required tags and their allowed values), `template.md` (layout), and `style.md`. Each session is told which of these pages someone wrote and reads those, never an untouched default; the server enforces the policy inside every commit. Each world can tighten the floor, never loosen it.
 
 | Check | On a bad write |
 |---|---|

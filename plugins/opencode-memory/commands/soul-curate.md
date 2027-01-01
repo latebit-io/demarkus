@@ -1,5 +1,5 @@
 ---
-description: "Bring one soul document into shape (summary, stable headings, hub rules, a split into a hub plus topic files when it outgrows one fetch), or apply the doctor's fixable findings across a directory. Human gate before any write the report header does not mark `approval: none`."
+description: "Reshape one soul document (summary, headings, split into hub and topics) or apply the doctor's fixes across a directory"
 argument-hint: "<soul path | directory/>"
 ---
 <!-- markdownlint-disable MD041 -->

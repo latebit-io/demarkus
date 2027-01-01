@@ -1,5 +1,5 @@
 ---
-description: "Refresh promoted {{.Store}} documents from the knowledge system: the downward leg of the coherence edge (knowledge is authoritative; the {{.Store}} refreshes from it)"
+description: "Refresh promoted {{.Store}} documents from the knowledge system, which is authoritative"
 ---
 
 Keep promoted {{.Store}} documents fresh as their published copies evolve. **Downward** counterpart to {{.Cmd "promote" ""}}: once promoted, the authoritative copy lives in the knowledge system and may move on. Always **directional**: knowledge is the base of truth, the {{.Store}} refreshes *from* it, local edits re-enter *upward* through {{.Cmd "promote" ""}}'s gate, never a silent two-way merge.

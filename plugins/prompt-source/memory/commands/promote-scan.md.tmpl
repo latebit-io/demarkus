@@ -1,5 +1,5 @@
 ---
-description: Sweep the {{.Store}} for promotion candidates (high-signal, durable, not-yet-promoted docs worth lifting to the knowledge system) and present them for {{if .ServesPrompts}}the promote prompt{{else}}{{.Invoke "promote"}}{{end}}
+description: Find {{.Store}} documents worth promoting to the knowledge system and present them for {{if .ServesPrompts}}the promote prompt{{else}}{{.Invoke "promote"}}{{end}}
 ---
 
 Ranked shortlist of {{.Store}} docs worth {{.Cmd "promote" ""}}; never promotes here.

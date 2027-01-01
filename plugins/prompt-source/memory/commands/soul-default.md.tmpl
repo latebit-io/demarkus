@@ -1,5 +1,5 @@
 ---
-description: Set this project's default {{.Store}} write target (the binding the destination gate enforces).
+description: Set this project's default {{.Store}} write target
 ---
 
 Choose which joined {{.Store}} **this project writes to by default**. The choice is the per-project binding in `~/.demarkus/project-souls`; the destination gate enforces it on every `mark_publish` / `mark_append`. In a git repository the binding is its main checkout's, set from any worktree; it replaces the rows its worktrees held, so every worktree follows it. Does NOT join a {{.Store}} or change MCP config; only re-points an already-joined repo. To add a {{.Store}}, run {{.Cmd "soul-join" ""}} first.

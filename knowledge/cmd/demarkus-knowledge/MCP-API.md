@@ -191,6 +191,11 @@ digits, spaces and `._/-` for display. `unknown` means the name was
 unavailable. Replicas share recent activity over the peer port on a
 best-effort basis, usually within a second.
 
+The instructions in the `initialize` and `server/discover` results name
+the policy and template pages someone wrote in the worlds this server
+hosts. Seeded defaults and missing pages are left out; a page that could
+not be read is named. The answer is kept for one minute.
+
 For clients that initialize a session, the gateway includes the
 client name in the opaque `Mcp-Session-Id` so any replica can label
 a write. Return the entire header unchanged. Names over 128 bytes
