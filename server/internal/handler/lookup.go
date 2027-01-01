@@ -38,7 +38,7 @@ func lookupRows(results []catalog.Result, spec *lookupSpec) []render.LookupRow {
 		}
 		row := render.LookupRow{
 			Path:       r.Path,
-			Anchor:     r.Anchor,
+			Anchor:     r.LinkAnchor(),
 			Importance: r.Importance,
 			Title:      r.DisplayTitle(),
 			Tags:       r.Tags,

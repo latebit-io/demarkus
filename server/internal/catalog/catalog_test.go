@@ -3,6 +3,7 @@ package catalog
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -313,5 +314,30 @@ func TestSkipAppliesBeforeMax(t *testing.T) {
 	rows := mustLookup(t, c, "*", Options{Max: 1, Skip: func(p string) bool { return p == "/hidden.md" }})
 	if len(rows) != 1 || rows[0].Path != "/shown.md" {
 		t.Errorf("rows = %+v, want /shown.md alone", rows)
+	}
+}
+
+func TestSectionCells(t *testing.T) {
+	short := strings.Repeat("a", namedAnchorBytes)
+	tests := []struct {
+		name                         string
+		anchor, heading              string
+		wantAnchor, wantDisplayTitle string
+	}{
+		{"bare path", "", "", "", "Doc"},
+		{"at both caps", short, strings.Repeat("h", headingBytes), short, "Doc › " + strings.Repeat("h", headingBytes)},
+		{"over both caps", short + "a", strings.Repeat("h", headingBytes+1), "", "Doc › " + strings.Repeat("h", headingBytes)},
+		{"cut on a rune boundary", "a", strings.Repeat("h", headingBytes-1) + "é", "a", "Doc › " + strings.Repeat("h", headingBytes-1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := Result{Title: "Doc", Anchor: tt.anchor, Heading: tt.heading}
+			if got := r.LinkAnchor(); got != tt.wantAnchor {
+				t.Errorf("LinkAnchor() = %q, want %q", got, tt.wantAnchor)
+			}
+			if got := r.DisplayTitle(); got != tt.wantDisplayTitle {
+				t.Errorf("DisplayTitle() = %q, want %q", got, tt.wantDisplayTitle)
+			}
+		})
 	}
 }
