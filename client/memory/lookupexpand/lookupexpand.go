@@ -72,7 +72,6 @@ type Input struct {
 	Fetch   Fetch
 }
 
-// pinned is path/vN#anchor, without an unknown version or long anchor.
 func pinned(path, anchor string, version int) string {
 	loc := path
 	if version > 0 {
@@ -120,7 +119,7 @@ type expansion struct {
 	spans      map[string][]span  // printed ranges per path
 	texts      map[string]string  // printed text to its first location
 	linked     map[string]bool    // paths whose relation line was printed
-	printed    map[row]bool       // rendered rows, true when any block fit
+	printed    map[row]bool
 	unfit      []string
 	unfitMore  int
 }
