@@ -151,7 +151,9 @@ func losingFirst(t *testing.T, target string) (addr string) {
 				backs[from.String()] = back
 			}
 			if back != nil {
-				_, _ = back.Write(buf[:n]) // a lost packet, as UDP allows
+				if _, err := back.Write(buf[:n]); err != nil {
+					t.Logf("relay lost a packet: %v", err)
+				}
 			}
 		}
 		for _, back := range backs {
@@ -178,7 +180,9 @@ func relayBack(front net.PacketConn, back *net.UDPConn, to net.Addr) {
 		if err != nil {
 			return
 		}
-		_, _ = front.WriteTo(buf[:n], to) // a lost packet, as UDP allows
+		if _, err := front.WriteTo(buf[:n], to); err != nil {
+			return
+		}
 	}
 }
 

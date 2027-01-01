@@ -165,7 +165,6 @@ type lookupAllJob struct {
 	world   string
 }
 
-// lookupAllWorlds sends each query to every world, answers by query.
 func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig, lookup fetch.LookupRequest, queries []string) [][]lookupAllWorldResult {
 	pending := make([]lookupAllJob, 0, len(worlds)*len(queries))
 	for i := range queries {

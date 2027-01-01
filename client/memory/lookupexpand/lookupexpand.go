@@ -493,7 +493,6 @@ func queryTerms(query string) []string {
 	return terms
 }
 
-// matchingSections returns outermost H2+ sections holding one query's every term.
 func matchingSections(body string, headings []mdoutline.Heading, queries [][]string) []mdoutline.Heading {
 	var out []mdoutline.Heading
 	taken := make(map[int]bool)

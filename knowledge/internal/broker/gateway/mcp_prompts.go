@@ -16,7 +16,7 @@ var workflow = mcpfmt.Workflow{
 	Store:         "knowledge system",
 	Lookup:        `Call mark_lookup with query %q and no url; it returns one globally limited table with qualified mark://<world>/<path> results across every readable world. If the tool call returns a top-level error envelope caused by aggregate, transport, authorization, or dispatch failure, disclose it and stop without claiming the catalog is empty. A status: partial response is not that error case: use successful matches but disclose failed worlds; a partial lookup with no matches is inconclusive. Only when status is ok and nothing fits, repeat it once with match=body and wordings (the query in other words the document may use).`,
 	Fetch:         `Call mark_fetch with the returned "mark://<world>/<path>#<anchor>" for sections that actually address the subject; avoid full bodies of large documents.`,
-	Report:        `Report what is known, citing every claim with its mark://<world>/<path> (and #anchor where applicable). Say no catalog has anything on the subject only after that repeat also returned status ok and nothing that fits; never invent organizational memory.`,
+	Report:        `Report what is known, citing every claim with its mark://<world>/<path> (and #anchor where applicable). When that repeat also returned status ok and nothing fits, say no fitting result was found; results are limited, so never claim no catalog has the subject; never invent organizational memory.`,
 
 	WhatsNewDesc: "Digest of what changed across the knowledge system recently: catalog lookup filtered by modified date and prioritized by relevance and importance.",
 	Where:        "in this knowledge system",

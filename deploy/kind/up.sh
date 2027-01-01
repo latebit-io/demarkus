@@ -820,7 +820,6 @@ until tool mark_fetch "{\"url\":\"mark://$HUB/graph.md\",\"force\":true}" && gre
 done
 echo "OK: the edit reached the hub /graph.md in $(($(date +%s) - START)) s (bound $EXPORT_BOUND s)"
 
-# 9. ONE SOURCE: write and checkpoint row read as one.
 WAIT=$((FIRST_GRAPH_READ + 305 - $(date +%s)))
 if [ "$WAIT" -gt 0 ]; then echo "--- waiting ${WAIT}s for the seed gate"; sleep "$WAIT"; fi
 tool mark_explore "{\"url\":\"$DOC\",\"direction\":\"incoming\"}"

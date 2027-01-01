@@ -55,7 +55,7 @@ func TestOrientPrompt(t *testing.T) {
 
 func TestRecallPrompt(t *testing.T) {
 	text := mcpfmttest.PromptText(t, recallPrompt, map[string]string{"subject": "broker auth"})
-	for _, want := range []string{"mark_lookup", `"broker auth"`, "mark_explore", "never invent memory"} {
+	for _, want := range []string{"mark_lookup", `"broker auth"`, "mark_explore", "say what failed and stop", "say no fitting result was found", "never claim the server has nothing on the subject", "never invent memory"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("recall prompt missing %q in:\n%s", want, text)
 		}
