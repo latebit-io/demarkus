@@ -56,6 +56,9 @@ touches follows them strictly.
     comment over one line or 10 words in Go, TypeScript, JavaScript, scripts,
     configs and Helm templates. It reads the working tree, not the index:
     restage before committing. CI checks the pull request merged into main.
+  - `tools/commentcheck` (pre-commit and CI) fails on a touched Go comment
+    that is not a linter-required doc comment, a directive, a deprecation,
+    example output, a cgo preamble or a note on an ignored error.
 - After each implementation, run tests and `bash pre-commit.sh`.
 - Builds go to `<module>/bin/`: `make`, or `go build -o bin/<name>`. Never a bare
   `go build` of a main package or `go test -c` in the tree; `scripts/check-no-binaries.sh`

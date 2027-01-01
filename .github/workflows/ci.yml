@@ -151,6 +151,14 @@ jobs:
         run: |
           git branch -f main origin/main 2>/dev/null || true
           bash scripts/check-comment-length.sh
+      - uses: actions/setup-go@v5
+        if: github.event_name == 'pull_request'
+        with:
+          go-version: "1.27"
+          cache: false
+      - name: Optional Go comments
+        if: github.event_name == 'pull_request'
+        run: cd tools && go run ./commentcheck
 
   lint-ratchet:
     needs: detect-changes

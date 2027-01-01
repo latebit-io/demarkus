@@ -110,6 +110,7 @@ tools/demarkus-plugin/internal/toolname         surface  # harness tool-name gra
 tools/demarkus-plugin/internal/update           surface
 
 tools                                           tool
+tools/commentcheck                              tool
 tools/demarkus-publish                          tool
 tools/demarkus-token                            tool
 tools/evalmocks                                 tool
