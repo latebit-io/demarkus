@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ func RunLookupHandlerConformance(t *testing.T, factory LookupFactory) {
 		{"LinksUnknown", testHandlerLinksUnknown},
 		{"TotalCountsReadableMatches", testHandlerTotal},
 		{"BodyPartialRows", testHandlerBodyPartial},
+		{"BodyLongestHeadings", testHandlerBodyLongestHeadings},
 	}
 	for _, st := range subtests {
 		t.Run(st.name, func(t *testing.T) {
@@ -313,5 +315,26 @@ func testHandlerBodyFallback(t *testing.T, b LookupBackend) {
 	resp := Send(t, h, request(protocol.VerbLookup, "/", map[string]string{"query": "papaya", "match": "body"}, ""))
 	if resp.Metadata["match"] != "catalog" || resp.Metadata["matches"] != "0" || strings.Contains(resp.Body, "Snippet") {
 		t.Errorf("body-only term: match %q matches %q, want catalog 0 and four columns:\n%s", resp.Metadata["match"], resp.Metadata["matches"], resp.Body)
+	}
+}
+
+func testHandlerBodyLongestHeadings(t *testing.T, b LookupBackend) {
+	h := NewHandler(b)
+	const docs = 10
+	for i := range docs {
+		start, end := fmt.Sprintf("# Doc %d\n\n## ", i), "\n\nzebra ledger line\n"
+		heading := strings.Repeat("x", protocol.MaxBodyLength-len(start)-len(end))
+		publishDoc(t, h, fmt.Sprintf("/anchor/%d.md", i), start+heading+end, nil)
+	}
+
+	resp := lookup(t, h, "/anchor/", map[string]string{"query": "zebra ledger", "match": "body", "limit": strconv.Itoa(docs)})
+	if resp.Status != protocol.StatusOK || resp.Metadata["matches"] != strconv.Itoa(docs) {
+		t.Fatalf("status %q matches %q, want ok %d", resp.Status, resp.Metadata["matches"], docs)
+	}
+	if most := docs * 1024; len(resp.Body) > most {
+		t.Errorf("body is %d bytes, want at most %d", len(resp.Body), most)
+	}
+	if !strings.Contains(resp.Body, "| /anchor/0.md | 0.50 | Doc 0 › xxx") {
+		t.Errorf("row lacks the bare path and cut heading:\n%.500s", resp.Body)
 	}
 }

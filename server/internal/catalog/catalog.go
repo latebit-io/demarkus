@@ -82,7 +82,15 @@ func (r *Result) DisplayTitle() string {
 	if r.Anchor == "" {
 		return r.Title
 	}
-	return r.Title + " › " + r.Heading
+	return r.Title + " › " + cutAtRune(r.Heading, headingBytes)
+}
+
+// LinkAnchor is Anchor, or empty when too long to return.
+func (r *Result) LinkAnchor() string {
+	if len(r.Anchor) > namedAnchorBytes {
+		return ""
+	}
+	return r.Anchor
 }
 
 // SnippetBytes caps a body-mode snippet, per the spec.
@@ -92,6 +100,7 @@ const (
 	partialFill      = 10
 	closestNamed     = 3
 	namedAnchorBytes = 256
+	headingBytes     = 240
 )
 
 // Mode selects what a Lookup matches against.
