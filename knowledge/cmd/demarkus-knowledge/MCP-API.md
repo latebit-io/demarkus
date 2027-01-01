@@ -194,7 +194,8 @@ best-effort basis, usually within a second.
 The instructions in the `initialize` and `server/discover` results name
 the policy and template pages someone wrote in the worlds this server
 hosts. Seeded defaults and missing pages are left out; a page that could
-not be read is named. The answer is kept for one minute.
+not be read is named. The answer is kept for one minute. With more than
+32 hosted worlds the instructions name the pages in general instead.
 
 For clients that initialize a session, the gateway includes the
 client name in the opaque `Mcp-Session-Id` so any replica can label
