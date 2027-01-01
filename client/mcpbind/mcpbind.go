@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/latebit-io/demarkus/client/marktools"
 	"github.com/latebit-io/demarkus/client/mcpfmt"
@@ -125,20 +126,56 @@ func Lookup(req *mcp.CallToolRequest) (marktools.LookupArgs, error) {
 	if err != nil {
 		return marktools.LookupArgs{}, err
 	}
+	wordings, err := wordings(req, query)
+	if err != nil {
+		return marktools.LookupArgs{}, err
+	}
 	limit := req.GetInt("limit", 0)
 	if limit < 0 {
 		return marktools.LookupArgs{}, errors.New("limit must be at least 1")
 	}
 	return marktools.LookupArgs{
-		URL:    url,
-		Query:  query,
-		Filter: req.GetString("filter", ""),
-		Limit:  limit,
-		Match:  req.GetString("match", ""),
-		Budget: mcpfmt.Budget(req),
-		Render: mcpfmt.Lookup.Options(req),
+		URL:      url,
+		Query:    query,
+		Wordings: wordings,
+		Filter:   req.GetString("filter", ""),
+		Limit:    limit,
+		Match:    req.GetString("match", ""),
+		Budget:   mcpfmt.Budget(req),
+		Render:   mcpfmt.Lookup.Options(req),
 	}, nil
 }
+
+func wordings(req *mcp.CallToolRequest, query string) ([]string, error) {
+	if req.GetArguments()["wordings"] == nil {
+		return nil, nil
+	}
+	values, err := req.RequireStringSlice("wordings")
+	if err != nil {
+		return nil, errors.New("wordings must be an array of strings")
+	}
+	if len(values) > mcpfmt.MaxWordings {
+		return nil, fmt.Errorf("wordings takes at most %d", mcpfmt.MaxWordings)
+	}
+	seen := map[string]bool{normalWording(query): true}
+	var out []string
+	for _, wording := range values {
+		wording = strings.TrimSpace(wording)
+		if utf8.RuneCountInString(wording) < 2 {
+			return nil, errors.New("each wording must be at least 2 characters")
+		}
+		if key := normalWording(wording); !seen[key] {
+			seen[key] = true
+			out = append(out, wording)
+		}
+	}
+	if len(out) > 0 && strings.TrimSpace(query) == "*" {
+		return nil, errors.New("wordings need a subject as query, not *")
+	}
+	return out, nil
+}
+
+func normalWording(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 
 var lookupParams = mcp.NewTool("mark_lookup", mcpfmt.LookupParams()...).InputSchema.Properties
 

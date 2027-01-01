@@ -10,6 +10,7 @@ import (
 
 	"github.com/latebit-io/demarkus/client/lookuptable"
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/render"
 	"github.com/quic-go/quic-go"
 )
 
@@ -339,6 +340,37 @@ func UnmatchedTerms(resp protocol.Response, query string) []string {
 		rest = rest[at:]
 	}
 	return terms
+}
+
+// LookupAnswer is a LOOKUP response read for merging.
+type LookupAnswer struct {
+	lookuptable.Answer[lookuptable.Row]
+	render.Columns
+	AllTerms int
+}
+
+// ReadLookup parses an ok response's table and counts.
+func ReadLookup(resp protocol.Response, query string) (LookupAnswer, error) {
+	table, err := lookuptable.ParseTable(resp.Body)
+	if err != nil {
+		return LookupAnswer{}, err
+	}
+	answer := LookupAnswer{Columns: table.Columns}
+	if answer.AllTerms, err = AllTerms(resp, len(table.Rows)); err != nil {
+		return LookupAnswer{}, err
+	}
+	if answer.LeftOut, err = LeftOut(resp); err != nil {
+		return LookupAnswer{}, err
+	}
+	if answer.Closest, err = Closest(resp); err != nil {
+		return LookupAnswer{}, err
+	}
+	answer.Unmatched = UnmatchedTerms(resp, query)
+	answer.Rows = make([]lookuptable.Ranked[lookuptable.Row], len(table.Rows))
+	for i := range table.Rows {
+		answer.Rows[i] = lookuptable.Ranked[lookuptable.Row]{Row: table.Rows[i], Full: i < answer.AllTerms}
+	}
+	return answer, nil
 }
 
 // TokenResolver answers the capability token to send to host (host:port), or

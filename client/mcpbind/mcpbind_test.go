@@ -3,6 +3,7 @@ package mcpbind
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,10 +41,15 @@ func TestRequiredArgumentsAreNamed(t *testing.T) {
 		{"fetch", func(r *mcp.CallToolRequest) error { _, err := Fetch(r); return err }, nil, "url is required"},
 		{"explore", func(r *mcp.CallToolRequest) error { _, err := Explore(r); return err }, nil, "url is required"},
 		{"list", func(r *mcp.CallToolRequest) error { _, err := List(r); return err }, nil, "url is required"},
-		{"lookup url", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"url": 3, "query": "q"}, "url must be a string"},
-		{"lookup scope", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"url": " ", "scope": "/docs/", "query": "q"}, `unknown argument "scope": name where to look in url`},
-		{"lookup limit", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"limit": -1, "query": "q"}, "limit must be at least 1"},
-		{"lookup query", func(r *mcp.CallToolRequest) error { _, err := Lookup(r); return err }, map[string]any{"url": "/"}, "query is required"},
+		{"lookup url", bindLookup, map[string]any{"url": 3, "query": "q"}, "url must be a string"},
+		{"lookup scope", bindLookup, map[string]any{"url": " ", "scope": "/docs/", "query": "q"}, `unknown argument "scope": name where to look in url`},
+		{"lookup limit", bindLookup, map[string]any{"limit": -1, "query": "q"}, "limit must be at least 1"},
+		{"lookup query", bindLookup, map[string]any{"url": "/"}, "query is required"},
+		{"wordings string", bindLookup, map[string]any{"query": "gate", "wordings": "door"}, "wordings must be an array of strings"},
+		{"wordings number", bindLookup, map[string]any{"query": "gate", "wordings": []any{"door", 3.0}}, "wordings must be an array of strings"},
+		{"wordings many", bindLookup, map[string]any{"query": "gate", "wordings": []any{"door", "portal", "hatch", "entry"}}, "wordings takes at most 3"},
+		{"wordings short", bindLookup, map[string]any{"query": "gate", "wordings": []any{"*"}}, "each wording must be at least 2 characters"},
+		{"wordings of everything", bindLookup, map[string]any{"query": "*", "wordings": []any{"door"}}, "wordings need a subject as query, not *"},
 		{"publish url", func(r *mcp.CallToolRequest) error { _, err := Publish(r); return err }, map[string]any{"body": "b"}, "url is required"},
 		{"publish body", func(r *mcp.CallToolRequest) error { _, err := Publish(r); return err }, map[string]any{"url": "/x"}, "body is required"},
 		{"append body", func(r *mcp.CallToolRequest) error { _, err := Append(r); return err }, map[string]any{"url": "/x"}, "body is required"},
@@ -58,6 +64,31 @@ func TestRequiredArgumentsAreNamed(t *testing.T) {
 				t.Errorf("Refused = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func bindLookup(r *mcp.CallToolRequest) error {
+	_, err := Lookup(r)
+	return err
+}
+
+func TestLookupWordings(t *testing.T) {
+	for name, tt := range map[string]struct {
+		raw  any
+		want []string
+	}{
+		"absent":              {nil, nil},
+		"empty":               {[]any{}, nil},
+		"kept in order":       {[]any{" shut gate ", "close"}, []string{"shut gate", "close"}},
+		"repeats are dropped": {[]any{"Opening  Hours", "close", "CLOSE"}, []string{"close"}},
+	} {
+		args := map[string]any{"query": "opening hours"}
+		if tt.raw != nil {
+			args["wordings"] = tt.raw
+		}
+		if got, err := Lookup(call(args)); err != nil || !slices.Equal(got.Wordings, tt.want) {
+			t.Errorf("%s: wordings = %q, %v; want %q", name, got.Wordings, err, tt.want)
+		}
 	}
 }
 

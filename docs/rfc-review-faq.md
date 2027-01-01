@@ -42,17 +42,20 @@ Through the promote bridge: `/promote <memory-path>` runs the `knowledge-promote
 Primary: `mark_lookup` catalog queries. Secondary: graph traversal and hub pages.
 
 - Lookup matches a query against declared tags and titles; returns an importance-ranked table (path, importance, title, tags).
-- Filters: `tag=`, `modified-after=`, `modified-before=`, plus any `key=value` matching a declared metadata value exactly. Not full-text search; untagged documents are invisible to it.
+- `match=body` searches section text instead; each row is a section, with its `#anchor` and a snippet.
+- `wordings` adds up to three other ways to put the query. Each is searched and the answers come back as one table, merged by rank.
+- Filters: `tag=`, `modified-after=`, `modified-before=`, plus any `key=value` matching a declared metadata value exactly.
 - From a hit: `mark_explore` to orient, `mark_fetch url#anchor` for the sections needed.
 - Backstops: `index.md` hubs, `mark_explore` for link traversal (`direction`, `depth`), `/.well-known/agent-manifest.md` for a server's manifest.
 
 ## How is relevance decided?
 
-Deterministic scoring, no embeddings (`server/internal/catalog/catalog.go`).
+Deterministic scoring, no embeddings (`server/internal/catalog`).
 
-- Score = count of distinct query terms matching tags (a whole tag or one part of a hyphenated tag, case-insensitive) or title (substring, case-insensitive).
+- Catalog score = count of distinct query terms matching tags (a whole tag or one part of a hyphenated tag, case-insensitive) or title (substring, case-insensitive).
 - Sort: score desc, then declared `importance`, then modification time, then path.
 - Filters apply before ranking.
+- `match=body` ranks sections by BM25 instead. Sections holding every query word come first; some holding only part of them may follow, with a note.
 
 ## How is importance stamped on a document?
 
@@ -237,19 +240,20 @@ Capability tokens on the server; SSO at the broker.
 - Nothing is deleted by default. `mark_archive` keeps full history, but it does more than hide: the document stops returning a body at its path, drops out of the lookup catalog, and rejects further writes until it is unarchived by publishing an empty body.
 - The one destructive path is `metadata.retention`, which permanently deletes old versions. It exists for generated documents. The server refuses it unless the writer has the `prune` permission, and the CLI and the plugins with write gates ask before sending it. Updates without `retention` delete nothing.
 
-## Why no full-text or semantic search?
+## Why no semantic search?
 
-Deliberate. The LOOKUP verb is defined in SPEC §6.7; the argument for keeping search out
-of core is in DESIGN.md under "Why not search?".
+Deliberate. The LOOKUP verb is defined in SPEC §6.7; the argument against a central search
+index is in DESIGN.md under "Why not search?".
 
-- LOOKUP is a per-world catalog over author-declared tags and titles. Servers must not read document bodies at query time, and there is no centralized index.
-- Full-text and semantic search stay out of core as an opt-in sidecar reading demarkus over LIST/FETCH.
-- Keeps the server simple and deterministic; ranking judgment stays in the agent.
+- LOOKUP searches author-declared tags and titles, and section text with `match=body`. Each server indexes its own worlds; there is no centralized index.
+- No embeddings: LOOKUP uses no model and its ranking is deterministic.
+- For a question in other words than the document's, the agent supplies them: `wordings` searches several ways to put the query in one call.
+- Semantic search stays out of core; an opt-in sidecar can build it over LIST/FETCH.
 
 ## What are the known limitations?
 
 - The graph is not yet optimal: the broker's store is in-memory and pod-scoped, crawls are capped and rebuilt from scratch each run, and edge semantics are recent (ADR 0004).
-- Full-text or semantic search requires an added component; until then recall depends on tagging discipline.
+- Search matches words, not meaning. A question in other words than the document's depends on `wordings` and on tagging discipline.
 - Availability is partly distributed: the broker defaults to 2 replicas with a PodDisruptionBudget, and the knowledge server requires 2 or more stateless replicas over shared GCS; the hub remains a single point for cross-world discovery, and the broker's graph store is still pod-scoped.
 - Writes inside a world share one token, so per-user attribution rests on the provenance recorded in documents, not on the credential.
 - Legacy servers replaced a document's metadata on append rather than merging it, so documents appended before the merge landed may still be missing tags.

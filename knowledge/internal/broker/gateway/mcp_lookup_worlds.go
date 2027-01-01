@@ -25,12 +25,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-const (
-	defaultLookupAllLimit = 10
-	maxLookupAllResults   = 1000
-	lookupAllWorkers      = 8
-	lookupAllClosest      = 3
-)
+const lookupAllWorkers = 8
 
 type lookupAllMatch struct {
 	world      string
@@ -60,6 +55,7 @@ type lookupAllFailure struct {
 }
 
 type lookupAllWorldResult struct {
+	wording   int
 	world     string
 	matches   []lookupAllMatch
 	full      int
@@ -83,23 +79,69 @@ func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktool
 	if refusal := mcpfmt.DocumentScope(scope, scope); refusal != "" {
 		return mcp.NewToolResultError("invalid scope: " + refusal), nil
 	}
-	limit := min(cmp.Or(args.Limit, defaultLookupAllLimit), maxLookupAllResults)
-
 	worlds := g.scopedWorlds(ctx)
-	lookup := fetch.LookupRequest{Scope: scope, Query: args.Query, Filter: args.Filter, Limit: limit, Match: args.Match}
+	queries := args.Queries()
+	lookup := fetch.LookupRequest{Scope: scope, Query: args.Query, Filter: args.Filter, Limit: args.Depth(), Match: args.Match}
 	lookup.Pins = fetch.BasedOn(lookup.Filter)
 	// The client validates per request, which never runs with no readable
 	// worlds and would otherwise surface as an all-worlds failure.
 	if _, err := protocol.ParseMatch(lookup.Match); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	report := lookupAllReport{query: args.Query, scope: scope, worlds: len(worlds), columns: render.Columns{Snippet: lookup.Match == fetch.MatchBody, Pins: lookup.Pins, Links: fetch.LinksTo(lookup.Filter)}}
-	report.collect(g.lookupAllWorlds(ctx, worlds, lookup))
-	if len(worlds) > 0 && len(report.failures)+len(report.lackingWorlds) == len(worlds) {
+	columns := render.Columns{Snippet: lookup.Match == fetch.MatchBody, Pins: lookup.Pins, Links: fetch.LinksTo(lookup.Filter)}
+	reports := make([]lookupAllReport, len(queries))
+	for i, results := range g.lookupAllWorlds(ctx, worlds, lookup, queries) {
+		reports[i] = lookupAllReport{query: queries[i], scope: scope, worlds: len(worlds), columns: columns}
+		reports[i].collect(results)
+		reports[i].rankMatches(lookup.Limit)
+	}
+	report := mergeLookupReports(reports, args.Rows())
+	if len(worlds) > 0 && report.answered == 0 {
 		return mcp.NewToolResultError(report.unanswered()), nil
 	}
+	g.logLookupWorlds(&report, &lookup)
+	merged := report.result()
+	text := mcpfmt.Format(merged, mcpfmt.Options{Envelope: &mcpfmt.LookupAll, Verbose: args.Render.Verbose})
+	if args.Budget > 0 {
+		reads := g.tools.Expander()
+		text += lookupexpand.Expand(ctx, lookupexpand.Input{
+			Table: merged.Response.Body, Queries: queries, Full: report.shownFull(), Budget: args.Budget, Spent: len(text),
+			Fetch: func(ctx context.Context, loc string) (lookupexpand.Document, error) {
+				target, err := resolveToolTarget(ctx, loc)
+				if err != nil {
+					return lookupexpand.Document{}, err
+				}
+				return reads.Document(ctx, target, loc)
+			},
+		})
+	}
+	return mcpbind.Text(text), nil
+}
 
-	matches := report.matches
+// lookupAllReport is everything the merged table renders.
+type lookupAllReport struct {
+	query           string
+	wordings        int
+	answered        int
+	wordingFailures []mcpfmt.WordingFailure
+	scope           string
+	worlds          int
+	matches         []lookupAllMatch
+	partialRows     []int
+	allTerms        int
+	unmatched       []string
+	leftOut         int
+	closest         []protocol.NearMiss
+	failures        []lookupAllFailure
+	columns         render.Columns
+	catalogWorlds   []string
+	pinlessWorlds   []string
+	unlinkedWorlds  []string
+	lackingWorlds   []string
+}
+
+func (r *lookupAllReport) rankMatches(limit int) {
+	matches := r.matches
 	sort.Slice(matches, func(i, j int) bool {
 		if matches[i].partial != matches[j].partial {
 			return matches[j].partial
@@ -115,62 +157,38 @@ func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktool
 		}
 		return matches[i].path < matches[j].path
 	})
-	g.logLookupWorlds(&report, &lookup)
-	report.matches = matches[:min(limit, len(matches))]
-	merged := report.result()
-	text := mcpfmt.Format(merged, mcpfmt.Options{Envelope: &mcpfmt.LookupAll, Verbose: args.Render.Verbose})
-	if args.Budget > 0 {
-		reads := g.tools.Expander()
-		text += lookupexpand.Expand(ctx, lookupexpand.Input{
-			Table: merged.Response.Body, Query: args.Query, Full: report.shownFull(), Budget: args.Budget, Spent: len(text),
-			Fetch: func(ctx context.Context, loc string) (lookupexpand.Document, error) {
-				target, err := resolveToolTarget(ctx, loc)
-				if err != nil {
-					return lookupexpand.Document{}, err
-				}
-				return reads.Document(ctx, target, loc)
-			},
-		})
+	r.matches = matches[:min(limit, len(matches))]
+}
+
+type lookupAllJob struct {
+	wording int
+	world   string
+}
+
+// lookupAllWorlds sends each query to every world, answers by query.
+func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig, lookup fetch.LookupRequest, queries []string) [][]lookupAllWorldResult {
+	pending := make([]lookupAllJob, 0, len(worlds)*len(queries))
+	for i := range queries {
+		for j := range worlds {
+			pending = append(pending, lookupAllJob{wording: i, world: worlds[j].Name})
+		}
 	}
-	return mcpbind.Text(text), nil
-}
-
-// lookupAllReport is everything the merged table renders.
-type lookupAllReport struct {
-	query          string
-	scope          string
-	worlds         int
-	matches        []lookupAllMatch
-	allTerms       int
-	unmatched      []string
-	leftOut        int
-	closest        []string
-	failures       []lookupAllFailure
-	columns        render.Columns
-	catalogWorlds  []string
-	pinlessWorlds  []string
-	unlinkedWorlds []string
-	lackingWorlds  []string
-}
-
-// lookupAllWorlds sends lookup to every world; Host is filled in per world.
-func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig, lookup fetch.LookupRequest) []lookupAllWorldResult {
-	jobs := make(chan core.WorldConfig)
-	results := make(chan lookupAllWorldResult, len(worlds))
-	workers := min(lookupAllWorkers, len(worlds))
+	jobs := make(chan lookupAllJob)
+	results := make(chan lookupAllWorldResult, len(pending))
+	workers := min(lookupAllWorkers, len(pending))
 
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Go(func() {
-			for world := range jobs {
+			for job := range jobs {
 				select {
 				case <-ctx.Done():
-					results <- lookupAllWorldResult{world: world.Name, err: ctx.Err()}
+					results <- lookupAllWorldResult{wording: job.wording, world: job.world, err: ctx.Err()}
 					continue
 				default:
 				}
 				perWorld := lookup
-				perWorld.Host = world.Name
+				perWorld.Host, perWorld.Query = job.world, queries[job.wording]
 				result, err := g.dispatcher.Lookup(ctx, perWorld)
 				var answer lookupAllWorldResult
 				switch {
@@ -180,16 +198,16 @@ func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig
 				case result.Response.Status != protocol.StatusOK:
 					err = fmt.Errorf("status %s%s", result.Response.Status, lookupFailureDetail(result.Response.Body))
 				default:
-					answer, err = parseLookupAllMatches(world.Name, lookup.Query, result)
+					answer, err = parseLookupAllMatches(job.world, perWorld.Query, result)
 				}
-				answer.world, answer.err = world.Name, err
+				answer.wording, answer.world, answer.err = job.wording, job.world, err
 				answer.catalog = fetch.AnsweredFromCatalog(lookup, result)
 				results <- answer
 			}
 		})
 	}
 	go func() {
-		for j := range worlds {
+		for _, job := range pending {
 			if ctx.Err() != nil {
 				close(jobs)
 				wg.Wait()
@@ -197,7 +215,7 @@ func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig
 				return
 			}
 			select {
-			case jobs <- worlds[j]:
+			case jobs <- job:
 			case <-ctx.Done():
 				close(jobs)
 				wg.Wait()
@@ -210,14 +228,14 @@ func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig
 		close(results)
 	}()
 
-	out := make([]lookupAllWorldResult, 0, len(worlds))
-	for len(out) < len(worlds) {
+	out := make([][]lookupAllWorldResult, len(queries))
+	for range pending {
 		select {
 		case result, ok := <-results:
 			if !ok {
 				return completeCanceledLookupResults(out, worlds, ctx.Err())
 			}
-			out = append(out, result)
+			out[result.wording] = append(out[result.wording], result)
 		case <-ctx.Done():
 			return completeCanceledLookupResults(out, worlds, ctx.Err())
 		}
@@ -225,17 +243,19 @@ func (g *Gateway) lookupAllWorlds(ctx context.Context, worlds []core.WorldConfig
 	return out
 }
 
-func completeCanceledLookupResults(out []lookupAllWorldResult, worlds []core.WorldConfig, err error) []lookupAllWorldResult {
+func completeCanceledLookupResults(out [][]lookupAllWorldResult, worlds []core.WorldConfig, err error) [][]lookupAllWorldResult {
 	if err == nil {
 		err = errors.New("lookup workers stopped before all worlds returned")
 	}
-	seen := make(map[string]bool, len(out))
-	for i := range out {
-		seen[out[i].world] = true
-	}
-	for j := range worlds {
-		if !seen[worlds[j].Name] {
-			out = append(out, lookupAllWorldResult{world: worlds[j].Name, err: err})
+	for wording := range out {
+		seen := make(map[string]bool, len(worlds))
+		for i := range out[wording] {
+			seen[out[wording][i].world] = true
+		}
+		for j := range worlds {
+			if !seen[worlds[j].Name] {
+				out[wording] = append(out[wording], lookupAllWorldResult{wording: wording, world: worlds[j].Name, err: err})
+			}
 		}
 	}
 	return out
@@ -281,8 +301,9 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 		}
 	}
 	slices.SortFunc(closest, compareNearMisses)
-	for _, miss := range closest[:min(len(closest), lookupAllClosest)] {
-		r.closest = append(r.closest, render.Location(qualifiedLookupURL(miss.world, miss.Path), miss.Anchor))
+	for _, miss := range closest[:min(len(closest), lookuptable.MaxClosest)] {
+		miss.Path = qualifiedLookupURL(miss.world, miss.Path)
+		r.closest = append(r.closest, miss.NearMiss)
 	}
 	r.unmatched = unmatchedEverywhere(unmatched)
 	sort.Slice(r.failures, func(i, j int) bool { return r.failures[i].world < r.failures[j].world })
@@ -310,25 +331,13 @@ func unmatchedEverywhere(answers [][]string) []string {
 }
 
 func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllWorldResult, error) {
-	table, err := lookuptable.ParseTable(result.Response.Body)
+	answer, err := fetch.ReadLookup(result.Response, query)
 	if err != nil {
 		return lookupAllWorldResult{}, err
 	}
-	full, err := fetch.AllTerms(result.Response, len(table.Rows))
-	if err != nil {
-		return lookupAllWorldResult{}, err
-	}
-	leftOut, err := fetch.LeftOut(result.Response)
-	if err != nil {
-		return lookupAllWorldResult{}, err
-	}
-	closest, err := fetch.Closest(result.Response)
-	if err != nil {
-		return lookupAllWorldResult{}, err
-	}
-	matches := make([]lookupAllMatch, 0, len(table.Rows))
-	for i := range table.Rows {
-		row := &table.Rows[i]
+	matches := make([]lookupAllMatch, 0, len(answer.Rows))
+	for i := range answer.Rows {
+		row := &answer.Rows[i].Row
 		matches = append(matches, lookupAllMatch{
 			world:      world,
 			path:       row.Path,
@@ -341,7 +350,7 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 			pins:       row.Pins,
 			links:      row.Links,
 			rank:       i,
-			partial:    i >= full,
+			partial:    !answer.Rows[i].Full,
 		})
 	}
 
@@ -349,7 +358,7 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 	if err != nil || want != len(matches) {
 		return lookupAllWorldResult{}, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
 	}
-	return lookupAllWorldResult{matches: matches, full: full, unmatched: fetch.UnmatchedTerms(result.Response, query), leftOut: leftOut, closest: closest, pins: table.Pins, links: table.Links}, nil
+	return lookupAllWorldResult{matches: matches, full: answer.AllTerms, unmatched: answer.Unmatched, leftOut: answer.LeftOut, closest: answer.Closest, pins: answer.Pins, links: answer.Links}, nil
 }
 
 func (m *lookupAllMatch) holdsEvery(query string) bool {
@@ -367,7 +376,7 @@ func (m *lookupAllMatch) holdsEvery(query string) bool {
 // envelope renders it like a single-world lookup.
 func (r *lookupAllReport) result() fetch.Result {
 	status := "ok"
-	if len(r.failures) > 0 {
+	if len(r.failures)+len(r.wordingFailures) > 0 {
 		status = "partial"
 	}
 	meta := map[string]string{
@@ -375,6 +384,12 @@ func (r *lookupAllReport) result() fetch.Result {
 		"succeeded": strconv.Itoa(r.worlds - len(r.failures)),
 		"failed":    strconv.Itoa(len(r.failures)),
 		"matches":   strconv.Itoa(len(r.matches)),
+	}
+	if r.wordings > 1 {
+		meta[mcpfmt.WordingsKey] = strconv.Itoa(r.wordings)
+	}
+	if len(r.wordingFailures) > 0 {
+		meta[mcpfmt.WordingsFailedKey] = strconv.Itoa(mcpfmt.FailedWordings(r.wordingFailures))
 	}
 	if r.columns.Snippet {
 		meta["match"] = fetch.MatchBody
@@ -407,10 +422,14 @@ func (r *lookupAllReport) table() string {
 			Title: match.title, Tags: []string{match.tags}, Snippet: match.snippet, Pins: []string{match.pins}, Links: match.links,
 		}, r.columns))
 	}
-	if r.columns.Snippet {
+	if r.wordings > 1 {
+		b.WriteString(mcpfmt.WordingsNote(r.answered, r.wordings, r.partialRows))
+	} else if r.columns.Snippet {
 		b.WriteString(render.PartialNote(r.shownFull(), len(r.matches)))
+	}
+	if r.columns.Snippet {
 		b.WriteString(render.UnmatchedNote(r.unmatched))
-		b.WriteString(render.LeftOutNote(r.leftOut, r.closest))
+		b.WriteString(render.LeftOutNote(r.leftOut, render.Locations(r.closest)))
 	}
 	if len(r.catalogWorlds) > 0 {
 		b.WriteString(mcpfmt.Note("answered from the catalog (no body match): " + strings.Join(r.catalogWorlds, ", ") + "; " + mcpfmt.NotAbsence))
@@ -424,6 +443,7 @@ func (r *lookupAllReport) table() string {
 	if len(r.lackingWorlds) > 0 {
 		b.WriteString(mcpfmt.Note(r.lacking()))
 	}
+	b.WriteString(mcpfmt.WordingFailuresNote(r.wordingFailures))
 	if len(r.failures) > 0 {
 		b.WriteString("\n## World failures\n\n| World | Error |\n|-------|-------|\n")
 		for _, failure := range r.failures {
@@ -465,14 +485,9 @@ func formatLookupAllFailureList(failures []lookupAllFailure) string {
 }
 
 func lookupFailureDetail(body string) string {
-	detail := strings.Join(strings.Fields(body), " ")
+	detail := mcpfmt.OneLine(body)
 	if detail == "" {
 		return ""
-	}
-	const maxRunes = 256
-	runes := []rune(detail)
-	if len(runes) > maxRunes {
-		detail = string(runes[:maxRunes]) + "..."
 	}
 	return ": " + detail
 }

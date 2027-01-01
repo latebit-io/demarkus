@@ -29,6 +29,7 @@ const (
 	FilterDesc          = "comma-separated key=value: tag=, modified-after=, modified-before=, based-on=REPO_URL"
 	LimitDesc           = "max results (default 10, cap 1000)"
 	MatchDesc           = "catalog (default) or body"
+	WordingsDesc        = "up to 3 other ways to put query, in words the document may use: searched too, one table merged by rank"
 	ExpectedVersionDesc = "version from prior fetch; 0 to create"
 )
 
@@ -284,10 +285,14 @@ func Budget(req *mcp.CallToolRequest) int {
 	return 0
 }
 
+// MaxWordings bounds the lookups one call sends besides its query.
+const MaxWordings = 3
+
 // LookupParams are the lookup arguments both surfaces share after url.
 func LookupParams() []mcp.ToolOption {
 	return []mcp.ToolOption{
 		mcp.WithString("query", mcp.Required(), mcp.Description(QueryDesc)),
+		mcp.WithArray("wordings", mcp.Description(WordingsDesc), mcp.WithStringItems()),
 		mcp.WithString("filter", mcp.Description(FilterDesc)),
 		mcp.WithNumber("limit", mcp.Description(LimitDesc)),
 		mcp.WithString("match", mcp.Description(MatchDesc)),

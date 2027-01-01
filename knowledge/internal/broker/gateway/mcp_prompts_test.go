@@ -50,7 +50,7 @@ func TestGatewayRecallPromptLooksUpAllWorlds(t *testing.T) {
 	if strings.Contains(text, "mark_worlds") {
 		t.Error("recall prompt should use broker-side aggregation")
 	}
-	for _, want := range []string{"partial lookup with no matches is inconclusive", "successful non-partial empty broader retry"} {
+	for _, want := range []string{"partial lookup with no matches is inconclusive", "only after that repeat also returned status ok and nothing that fits"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("recall prompt missing empty-result guard %q in:\n%s", want, text)
 		}

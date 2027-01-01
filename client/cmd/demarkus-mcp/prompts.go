@@ -26,7 +26,7 @@ func workflow(defaultHost string) *mcpfmt.Workflow {
 		RecallDesc:    "Recall what is known about a subject: catalog lookup first, then orient on the best match and read the relevant sections.",
 		RecallExample: `"broker auth" or "release process"`,
 		Store:         "demarkus server",
-		Lookup:        `Call mark_lookup with url "/" and query %q; the catalog returns an importance-ranked table of matching documents. If nothing matches, retry once with a broader or synonymous query before concluding.`,
+		Lookup:        `Call mark_lookup with url "/" and query %q; the catalog returns an importance-ranked table of matching documents. If nothing fits, repeat it once with match=body and wordings (the query in other words the document may use) before concluding.`,
 		Fetch:         `Call mark_fetch with url "<path>#<anchor>" for the sections that actually address the subject; avoid full bodies of large documents.`,
 		Report:        `Report what is known, citing every claim with its mark:// path (and #anchor where applicable). If the catalog has nothing on the subject, say so plainly; never invent memory.`,
 

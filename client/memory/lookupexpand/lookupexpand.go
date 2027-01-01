@@ -62,12 +62,12 @@ type Fetch func(ctx context.Context, location string) (Document, error)
 // Spent is what the surface printed before the expansion (envelope, table,
 // notes), so the expansion gets the remainder.
 type Input struct {
-	Table  string
-	Query  string
-	Full   int
-	Budget int
-	Spent  int
-	Fetch  Fetch
+	Table   string
+	Queries []string
+	Full    int
+	Budget  int
+	Spent   int
+	Fetch   Fetch
 }
 
 // pinned is the location with its version, when known, ahead of the anchor.
@@ -112,7 +112,7 @@ type expansion struct {
 	related    int
 	fetches    int
 	limitNoted bool
-	terms      []string
+	queries    [][]string
 	fetch      Fetch
 	docs       map[string]*cached // fetched by path
 	spans      map[string][]span  // printed ranges per path
@@ -160,7 +160,7 @@ func Expand(ctx context.Context, in Input) string {
 		return ""
 	}
 	e := &expansion{
-		remaining: in.Budget - in.Spent, terms: queryTerms(in.Query), fetch: in.Fetch,
+		remaining: in.Budget - in.Spent, queries: queriesTerms(in.Queries), fetch: in.Fetch,
 		docs: make(map[string]*cached), spans: make(map[string][]span),
 		texts: make(map[string]string), linked: make(map[string]bool),
 	}
@@ -169,6 +169,9 @@ func Expand(ctx context.Context, in Input) string {
 		return "\n" + e.b.String()
 	}
 	split := min(in.Full, len(rows))
+	if len(in.Queries) > 1 {
+		split = len(rows)
+	}
 	full, partial := rows[:split], rows[split:]
 	inTable := make(map[string]bool, len(full))
 	for _, r := range full {
@@ -259,7 +262,7 @@ func (e *expansion) renderBlocks(path, anchor string, doc *cached) int {
 	p := piece{path: path, anchor: anchor, version: doc.Version}
 	if anchor == "" && len(body) >= outline.Threshold {
 		n := 0
-		for _, h := range matchingSections(body, doc.headings, e.terms) {
+		for _, h := range matchingSections(body, doc.headings, e.queries) {
 			p.anchor, p.start, p.end, p.text = h.Anchor, h.Start, h.End, body[h.Start:h.End]
 			if e.emit(&p) {
 				n++
@@ -469,6 +472,16 @@ func escapeFrame(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+func queriesTerms(queries []string) [][]string {
+	var all [][]string
+	for _, query := range queries {
+		if terms := queryTerms(query); len(terms) > 0 {
+			all = append(all, terms)
+		}
+	}
+	return all
+}
+
 // queryTerms are the lowercase query words of two or more characters.
 func queryTerms(query string) []string {
 	var terms []string
@@ -480,29 +493,25 @@ func queryTerms(query string) []string {
 	return terms
 }
 
-// matchingSections returns the H2-or-deeper sections whose text holds every
-// term (case-insensitive substrings), outermost only, in order.
-func matchingSections(body string, headings []mdoutline.Heading, terms []string) []mdoutline.Heading {
-	if len(terms) == 0 {
-		return nil
-	}
+// matchingSections returns outermost H2+ sections holding one query's every term.
+func matchingSections(body string, headings []mdoutline.Heading, queries [][]string) []mdoutline.Heading {
 	var out []mdoutline.Heading
-	lastEnd := 0
-	for _, h := range headings {
-		if h.Level < 2 || h.Start < lastEnd {
-			continue
-		}
-		text := strings.ToLower(body[h.Start:h.End])
-		hit := true
-		for _, t := range terms {
-			if !strings.Contains(text, t) {
-				hit = false
-				break
+	taken := make(map[int]bool)
+	for _, terms := range queries {
+		lastEnd := 0
+		for _, h := range headings {
+			if h.Level < 2 || h.Start < lastEnd {
+				continue
 			}
-		}
-		if hit {
-			out = append(out, h)
+			text := strings.ToLower(body[h.Start:h.End])
+			if slices.ContainsFunc(terms, func(term string) bool { return !strings.Contains(text, term) }) {
+				continue
+			}
 			lastEnd = h.End
+			if !taken[h.Start] {
+				taken[h.Start] = true
+				out = append(out, h)
+			}
 		}
 	}
 	return out

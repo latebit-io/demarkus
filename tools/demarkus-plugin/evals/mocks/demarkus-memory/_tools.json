@@ -296,6 +296,13 @@
           "verbose": {
             "description": "full tag lists per row (default false)",
             "type": "boolean"
+          },
+          "wordings": {
+            "description": "up to 3 other ways to put query, in words the document may use: searched too, one table merged by rank",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [

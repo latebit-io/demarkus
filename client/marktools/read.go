@@ -91,6 +91,7 @@ func listPageSize(raw any) (int, error) {
 // result has spent that many tokens.
 type LookupArgs struct {
 	URL, Query    string
+	Wordings      []string
 	Filter, Match string
 	Limit, Budget int
 	Render        mcpfmt.Options
@@ -113,7 +114,7 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 		Query: args.Query, Filter: args.Filter, Limit: args.Limit, Match: args.Match,
 		Pins: fetch.BasedOn(args.Filter),
 	}
-	result, err := t.backend.Lookup(ctx, lookup)
+	result, err := t.lookup(ctx, lookup, &args)
 	if err != nil {
 		return t.failed(SiteLookup, target.Host, err)
 	}
@@ -128,7 +129,7 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 		}
 		reads := t.Expander()
 		out += lookupexpand.Expand(ctx, lookupexpand.Input{
-			Table: result.Response.Body, Query: args.Query, Full: full, Budget: args.Budget, Spent: len(out),
+			Table: result.Response.Body, Queries: args.Queries(), Full: full, Budget: args.Budget, Spent: len(out),
 			Fetch: func(ctx context.Context, path string) (lookupexpand.Document, error) {
 				return reads.Document(ctx, target.at(path), path)
 			},
