@@ -4,5 +4,5 @@ package devpins
 const (
 	Server = "0.110.0"
 	Client = "0.99.0"
-	Tools  = "0.115.0"
+	Tools  = "0.115.1"
 )
