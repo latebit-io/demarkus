@@ -94,7 +94,7 @@ func (f *Fanout) Serve(ctx context.Context, req Request, out io.Writer) error {
 		if e.lapsed {
 			level = slog.LevelDebug
 		}
-		f.logger.Log(ctx, level, "watch ended", "scope", req.Scope, "status", e.status)
+		f.logger.Log(ctx, level, "watch ended", "scope", req.Scope, "watch_status", e.status)
 		if _, err := protocol.WatchControl(e.status, e.cursor).WriteTo(out); err != nil {
 			f.logger.Debug("watch terminal write failed", "error", err)
 		}

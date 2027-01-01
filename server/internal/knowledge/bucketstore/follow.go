@@ -2,6 +2,7 @@ package bucketstore
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -39,7 +40,11 @@ func (store *Store) follow(ctx context.Context, f *follower, interval time.Durat
 			}
 		}
 		if err := store.poll(ctx); err != nil && ctx.Err() == nil {
-			store.logger.Warn("change poll failed", "error", err)
+			if errors.Is(err, context.Canceled) {
+				store.logger.Debug("request canceled", "error", err)
+			} else {
+				store.logger.Warn("change poll failed", "error", err)
+			}
 		}
 	}
 }

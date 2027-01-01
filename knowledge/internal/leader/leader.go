@@ -13,6 +13,7 @@ import (
 	coordinationv1 "k8s.io/client-go/kubernetes/typed/coordination/v1"
 	"k8s.io/client-go/tools/leaderelection"
 	"k8s.io/client-go/tools/leaderelection/resourcelock"
+	"k8s.io/klog/v2"
 )
 
 // Election is one Lease that every replica of a role contends for.
@@ -40,6 +41,7 @@ func Run(ctx context.Context, e Election, lead func(context.Context)) error { //
 	if e.timing == (timing{}) {
 		e.timing = defaultTiming
 	}
+	klog.SetSlogLogger(e.Log)
 	e.Log.Info("leader: contending")
 	for {
 		if err := e.term(ctx, lead); err != nil {

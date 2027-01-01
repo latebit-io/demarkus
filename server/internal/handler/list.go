@@ -161,7 +161,7 @@ func (h *Handler) handleList(ctx context.Context, call *readCall) {
 			h.writeError(w, protocol.StatusNotFound, reqPath+" not found")
 			return
 		}
-		h.logger.Error("list failed", "path", sanitize(reqPath), "error", err)
+		h.logReadError("list failed", reqPath, err)
 		h.writeError(w, protocol.StatusServerError, "internal error")
 		return
 	}

@@ -372,6 +372,6 @@ func (s *Server) writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		s.log.Debug("write JSON response", "status", status, "error", err)
+		s.log.Debug("write JSON response", "response_status", status, "error", err)
 	}
 }
