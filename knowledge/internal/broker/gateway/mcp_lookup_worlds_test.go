@@ -233,8 +233,8 @@ func TestLookupWorldsAppliesGlobalLimitBounds(t *testing.T) {
 		args  map[string]any
 		limit int
 	}{
-		{name: "default", args: map[string]any{"query": "auth"}, limit: defaultLookupAllLimit},
-		{name: "cap", args: map[string]any{"query": "auth", "limit": float64(2000)}, limit: maxLookupAllResults},
+		{name: "default", args: map[string]any{"query": "auth"}, limit: 10},
+		{name: "cap", args: map[string]any{"query": "auth", "limit": float64(2000)}, limit: 1000},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var got int

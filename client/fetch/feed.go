@@ -248,9 +248,11 @@ func after(cursor, last protocol.Cursor) bool {
 	return last.IsZero() || cursor.Epoch != last.Epoch || cursor.Seq > last.Seq
 }
 
-// RetryLater reports a failed open worth another try: a refusal is final
-// unless it is a retry-later status (SPEC §7); anything else is transport.
+// RetryLater reports whether a failed open is worth another try.
 func RetryLater(err error) bool {
+	if errors.Is(err, errClientClosed) {
+		return false
+	}
 	refused, ok := errors.AsType[*StatusError](err)
 	if !ok {
 		return true

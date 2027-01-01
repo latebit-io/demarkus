@@ -55,6 +55,15 @@ func LeftOutNote(sections int, closest []string) string {
 	return "\nnote: sections left out for holding too few of the query words: " + strconv.Itoa(sections) + advice + "search fewer words, or the catalog\n"
 }
 
+// Locations renders misses as LeftOutNote names them.
+func Locations(misses []protocol.NearMiss) []string {
+	locations := make([]string, len(misses))
+	for i, miss := range misses {
+		locations[i] = Location(miss.Path, miss.Anchor)
+	}
+	return locations
+}
+
 // LookupResponse is the LOOKUP response for rows, without the Pins column.
 func LookupResponse(query, scope string, rows []LookupRow, match string) protocol.Response {
 	return Lookup{Query: query, Scope: scope, Match: match, Total: len(rows), AllTerms: len(rows)}.Response(rows)
@@ -82,14 +91,10 @@ func (l Lookup) Response(rows []LookupRow) protocol.Response {
 		}
 		if l.LeftOut > 0 {
 			meta["left-out"] = strconv.Itoa(l.LeftOut)
-			closest := make([]string, len(l.Closest))
-			for i, miss := range l.Closest {
-				closest[i] = Location(miss.Path, miss.Anchor)
-			}
-			if len(closest) > 0 {
+			if len(l.Closest) > 0 {
 				meta["left-out-closest"] = protocol.FormatNearMisses(l.Closest)
 			}
-			sb.WriteString(LeftOutNote(l.LeftOut, closest))
+			sb.WriteString(LeftOutNote(l.LeftOut, Locations(l.Closest)))
 		}
 	}
 	if l.LinksUnknown {

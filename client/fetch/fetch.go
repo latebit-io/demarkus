@@ -107,6 +107,8 @@ type Client struct {
 	quicConf *quic.Config
 	mu       sync.Mutex
 	conns    map[string]*quic.Conn
+	dials    map[string][]*sharedDial
+	closed   bool
 	// inflight counts requests per connection; draining holds evicted
 	// connections until their last request releases them.
 	inflight map[*quic.Conn]int
@@ -141,16 +143,24 @@ func NewClient(opts Options) *Client {
 		},
 		quicConf: qc,
 		conns:    make(map[string]*quic.Conn),
+		dials:    make(map[string][]*sharedDial),
 		inflight: make(map[*quic.Conn]int),
 		draining: make(map[*quic.Conn]bool),
 		parked:   make(map[*quic.Conn]parkedConn),
 	}
 }
 
-// Close closes all pooled connections.
+// Close closes every connection and fails pending and later calls.
 func (c *Client) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.closed = true
+	for host, running := range c.dials {
+		delete(c.dials, host)
+		for _, d := range running {
+			d.settle(nil, errClientClosed)
+		}
+	}
 	for conn := range c.parked {
 		c.unparkLocked(conn)
 	}
@@ -484,58 +494,6 @@ func waitForRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-func (c *Client) getConnContext(ctx context.Context, host string) (*quic.Conn, error) {
-	c.mu.Lock()
-	conn, ok := c.conns[host]
-	c.mu.Unlock()
-
-	if ok {
-		if conn.Context().Err() == nil {
-			return conn, nil
-		}
-		c.evict(host, conn)
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, c.opts.DialTimeout)
-	defer cancel()
-
-	endpoint := Endpoint{DialAddress: host}
-	if configured, ok := c.opts.Endpoints[host]; ok {
-		endpoint = configured
-		if endpoint.DialAddress == "" {
-			endpoint.DialAddress = host
-		}
-	}
-
-	// Clone TLS config and set ServerName for routing and certificate validation.
-	tlsConf := c.tlsConf.Clone()
-	tlsConf.InsecureSkipVerify = tlsConf.InsecureSkipVerify || endpoint.Insecure
-	tlsConf.ServerName = endpoint.ServerName
-	if tlsConf.ServerName == "" {
-		tlsConf.ServerName = AuthorityHostname(host)
-	}
-	conn, err := quic.DialAddr(ctx, endpoint.DialAddress, tlsConf, c.quicConf)
-	if err != nil {
-		if endpoint.DialAddress != host {
-			return nil, fmt.Errorf("dial %s via %s: %w", host, endpoint.DialAddress, err)
-		}
-		return nil, fmt.Errorf("dial %s: %w", host, err)
-	}
-
-	c.mu.Lock()
-	if existing, ok := c.conns[host]; ok && existing.Context().Err() == nil {
-		// Another goroutine dialed and stored a connection while we were dialing.
-		// Use theirs; close ours.
-		c.mu.Unlock()
-		c.closeConn(conn)
-		return existing, nil
-	}
-	c.conns[host] = conn
-	c.mu.Unlock()
-
-	return conn, nil
-}
-
 // AuthorityHostname is the TLS server name for a mark authority: its host,
 // the whole string when it carries no port. Anything that must agree with
 // the SNI this client presents derives it here.
@@ -544,30 +502,6 @@ func AuthorityHostname(authority string) string {
 		return host
 	}
 	return authority
-}
-
-// acquire returns the pooled connection for host, dialing if needed, and counts
-// the caller as a user until release.
-func (c *Client) acquire(ctx context.Context, host string) (*quic.Conn, error) {
-	for {
-		conn, err := c.getConnContext(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		c.mu.Lock()
-		// Still pooled and not retiring: an idle evict closes without marking draining.
-		if c.conns[host] == conn && !c.draining[conn] {
-			c.inflight[conn]++
-			c.unparkLocked(conn)
-			c.mu.Unlock()
-			return conn, nil
-		}
-		// Evicted between lookup and here; look again.
-		c.mu.Unlock()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-	}
 }
 
 // release ends one use of conn: evicted and now idle it is closed, still

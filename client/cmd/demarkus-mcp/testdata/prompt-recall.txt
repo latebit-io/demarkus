@@ -1,0 +1,6 @@
+Recall what this demarkus server knows about: fuzz testing.
+
+1. Call mark_lookup with url "/" and query "fuzz testing"; the catalog returns an importance-ranked table of matching documents. If a call fails, say what failed and stop. If nothing fits, repeat it once with match=body and wordings (the query in other words the document may use).
+2. Call mark_explore on the best match to see its outline and neighborhood; explore a second candidate only if the first does not cover the subject.
+3. Call mark_fetch with url "<path>#<anchor>" for the sections that actually address the subject; avoid full bodies of large documents.
+4. Report what is known, citing every claim with its mark:// path (and #anchor where applicable). If nothing fits after that repeat, say no fitting result was found; results are limited, so never claim the server has nothing on the subject; never invent memory.

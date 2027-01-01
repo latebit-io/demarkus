@@ -63,6 +63,7 @@ jobs:
               - 'server/go.mod'
               - 'server/go.sum'
               - 'client/**'
+              - 'knowledge/internal/broker/gateway/testdata/**'
             charts:
               - 'deploy/helm/**'
               - 'scripts/check-chart-fixtures.sh'

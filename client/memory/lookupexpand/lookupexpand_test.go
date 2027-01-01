@@ -43,7 +43,7 @@ func fakeFetch(calls *[]string) Fetch {
 
 // expand runs Expand with nothing spent ahead of it.
 func expand(ctx context.Context, table, query string, budget int, fetch Fetch) string {
-	return Expand(ctx, Input{Table: table, Query: query, Full: math.MaxInt, Budget: budget, Fetch: fetch})
+	return Expand(ctx, Input{Table: table, Queries: []string{query}, Full: math.MaxInt, Budget: budget, Fetch: fetch})
 }
 
 // rowTable is the server's catalog table for the given locations.
@@ -95,12 +95,12 @@ func TestExpandSkipsSectionsThatDoNotFitAndNamesThem(t *testing.T) {
 func TestExpandCountsTheTableAgainstTheBudget(t *testing.T) {
 	var calls []string
 	two := ">>> /a.md#two\n\n## Two\n\ntwo text\n\n"
-	out := Expand(context.Background(), Input{Table: table, Query: "text", Full: math.MaxInt, Budget: 400 + len(two) + 20, Spent: 400, Fetch: fakeFetch(&calls)})
+	out := Expand(context.Background(), Input{Table: table, Queries: []string{"text"}, Full: math.MaxInt, Budget: 400 + len(two) + 20, Spent: 400, Fetch: fakeFetch(&calls)})
 	if !strings.Contains(out, two) || strings.Contains(out, ">>> /b.md#b\n") {
 		t.Errorf("want only what the remainder holds:\n%s", out)
 	}
 	calls = nil
-	out = Expand(context.Background(), Input{Table: table, Query: "text", Full: math.MaxInt, Budget: 4000, Spent: 4000, Fetch: fakeFetch(&calls)})
+	out = Expand(context.Background(), Input{Table: table, Queries: []string{"text"}, Full: math.MaxInt, Budget: 4000, Spent: 4000, Fetch: fakeFetch(&calls)})
 	if len(calls) != 0 || !strings.Contains(out, ">>> note: the table alone used 1000 of 1000 result tokens; raise budget or fetch a row") {
 		t.Errorf("want no fetches and the overspend note, got %d fetches:\n%s", len(calls), out)
 	}
@@ -448,7 +448,7 @@ func TestExpandFollowsAFullMatchBeforePartialRows(t *testing.T) {
 	for i := range 9 {
 		rows = append(rows, fmt.Sprintf("/p%d.md#lead", i))
 	}
-	out := Expand(t.Context(), Input{Table: rowTable(rows...), Query: "text", Full: 1, Budget: 64 * 1024, Fetch: fetch})
+	out := Expand(t.Context(), Input{Table: rowTable(rows...), Queries: []string{"text"}, Full: 1, Budget: 64 * 1024, Fetch: fetch})
 	last := -1
 	for _, want := range []string{">>> /full.md#lead", ">>> /other.md#t", ">>> /p1.md#cited", ">>> /p0.md#lead", ">>> /p1.md#lead"} {
 		at := strings.Index(out, want)
@@ -474,7 +474,7 @@ func TestExpandSeedsRelationsFromPartialRowsWithoutAFullMatch(t *testing.T) {
 		"no full row":         {Table: rowTable("/p0.md#lead", "/p1.md#lead")},
 		"full row unreadable": {Table: rowTable("/gone.md#lead", "/p0.md#lead", "/p1.md#lead"), Full: 1},
 	} {
-		in.Query, in.Budget, in.Fetch = "text", 64*1024, fetch
+		in.Queries, in.Budget, in.Fetch = []string{"text"}, 64*1024, fetch
 		out := Expand(t.Context(), in)
 		for _, want := range []string{">>> /p0.md#lead", ">>> /p1.md#lead", ">>> /p1.md#cited"} {
 			if strings.Count(out, want+"\n") != 1 {
@@ -511,5 +511,17 @@ func TestExpandPrintsLinkedFromPastTheBudget(t *testing.T) {
 	out := expand(t.Context(), rowTable("/old.md"), "old", len(body)+30, fetch)
 	if !strings.Contains(out, "Two hours.\n\n>>> linked-from: /new.md (supersedes)\n") {
 		t.Errorf("a tight budget hid what replaced the document:\n%s", out)
+	}
+}
+
+func TestExpandPrintsTheQuerysSectionsBeforeTheWordings(t *testing.T) {
+	doors := strings.Repeat("## Door\n\nthe door "+strings.Repeat("creaks ", 60)+"\n\n", 30)
+	docs["/doors.md"] = "# Doors\n\n" + doors + "## Hours\n\nopening hours and a door\n"
+	defer delete(docs, "/doors.md")
+	var calls []string
+	out := Expand(context.Background(), Input{Table: rowTable("/doors.md"), Queries: []string{"opening hours", "door"}, Full: 1, Budget: 6000, Fetch: fakeFetch(&calls)})
+	query, wording := strings.Index(out, "opening hours and a door"), strings.Index(out, "creaks")
+	if query < 0 || wording < query || strings.Count(out, "opening hours and a door") != 1 || strings.Contains(out, "is within") {
+		t.Errorf("query's section at %d, a wording's at %d:\n%s", query, wording, out[:min(len(out), 400)])
 	}
 }

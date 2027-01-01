@@ -312,15 +312,32 @@ unauthenticated like the other reads.
 | --- | --- | --- | --- |
 | `url` | string | no | Scope: `mark://{worldName}/` for the whole world, or a directory like `mark://{worldName}/adr/`. A bare path like `/adr/` is that directory in every readable world; omitted, everything in every readable world. A document URL is refused with a pointer to `mark_fetch` and its directory. |
 | `query` | string | yes | Subject; matched against tags and titles (min 2 chars). |
+| `wordings` | string[] | no | Up to 3 other ways to put `query`, each at least 2 characters; see [Several wordings](#several-wordings). Refused with the query `*`. |
 | `filter` | string | no | Comma-separated `key=value`; built-ins `tag=`, `modified-after=`, `modified-before=`, `based-on=` (documents whose `rel-based-on` pins a document, directory, repository URL or GitHub tree/blob path, any version). With `based-on=` the rows gain a `Pins` column: the pins it matched. A server that predates it sends none, and a note says so. `links-to=` keeps documents that link to a document, a comma written `%2C`, and adds a `Links` column; a path matches links within a world, a `mark://` URL only links written in full, and repeating it matches either. A world that cannot answer gets a note. |
 | `limit` | number | no | Max results (server default 10, cap 1000). |
 | `match` | string | no | `catalog` (default) or `body`. |
+
+##### Several wordings
+
+With `wordings` the query and each wording are looked up separately, at
+least 10 rows deep, and merged into one table of `limit` rows. Documents
+are ordered by the sum of their reciprocal ranks over the answers, each
+with its best section first; the documents' other sections follow. With
+`match: body`, the query's first row leads when it holds every term. A
+note gives the number of wordings and the rows that hold only some terms
+of every wording that found them. Query words that matched nothing are
+named for all wordings; the left-out note is dropped when a wording
+filled 10 rows. With a `budget`, large documents print the sections
+holding every word of the query, then those of each wording. A wording
+whose lookup failed is named in a note and the other answers stay. Across
+worlds the note names the worlds and the answer is `status: partial`; a
+world counts as failed only when every wording failed there.
 
 ##### Lookup across worlds
 
 With no world in `url` the broker performs bounded concurrent LOOKUP
 calls, qualifies each path as `mark://{worldName}/{path}`, and applies
-one global result limit. Results are ordered by per-world rank, then
+one global result limit. Without `wordings`, results are ordered by per-world rank, then
 importance, world, and path; with `match: body`, rows holding every term
 come first, then partial rows, and a note marks the partial ones.
 Worlds that answered from their catalog, sent no `Pins` column, or lack
@@ -329,7 +346,7 @@ only when every world reports them; sections left out are counted over
 all worlds, and the 3 closest overall are named: most query words first,
 then worlds that returned rows. Successful matches remain available
 when some worlds fail; those failures are listed in a `status: partial`
-response. If every world fails, or none has the directory, the tool
+response, in a table or, for a wording that failed in some worlds, a note. If every world fails, or none has the directory, the tool
 returns an error.
 
 #### Template layout

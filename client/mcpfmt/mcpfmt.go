@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/latebit-io/demarkus/client/fetch"
@@ -187,6 +188,87 @@ func CapTableTags(table string) string {
 // Note renders the trailer surfaces append to a tool result.
 func Note(text string) string {
 	return "\nnote: " + text + "\n"
+}
+
+const (
+	// WordingsKey counts the queries a merged lookup answer asked for.
+	WordingsKey = "wordings"
+	// WordingsFailedKey counts those with a failed lookup; absent without one.
+	WordingsFailedKey = "wordings-failed"
+
+	maxWordingShown = 60
+	maxReasonShown  = 256
+)
+
+// WordingFailure is a wording's failed lookup; Worlds may be empty.
+type WordingFailure struct {
+	Wording, Reason string
+	Worlds          []string
+}
+
+// WordingFailuresNote names failed wordings; empty without one.
+func WordingFailuresNote(failures []WordingFailure) string {
+	if len(failures) == 0 {
+		return ""
+	}
+	parts := make([]string, len(failures))
+	for i := range failures {
+		failure := &failures[i]
+		parts[i] = strconv.Quote(clip(failure.Wording, maxWordingShown))
+		if len(failure.Worlds) > 0 {
+			parts[i] += " in " + strings.Join(failure.Worlds, ", ")
+		}
+		parts[i] += ": " + OneLine(failure.Reason)
+	}
+	return Note("no answer for " + strings.Join(parts, "; ") + "; " + NotAbsence)
+}
+
+// FailedWordings counts the distinct wordings among failures.
+func FailedWordings(failures []WordingFailure) int {
+	wordings := make(map[string]bool, len(failures))
+	for i := range failures {
+		wordings[failures[i].Wording] = true
+	}
+	return len(wordings)
+}
+
+// OneLine collapses whitespace and cuts s to 256 characters.
+func OneLine(s string) string { return clip(strings.Join(strings.Fields(s), " "), maxReasonShown) }
+
+func clip(s string, limit int) string {
+	if runes := []rune(s); len(runes) > limit {
+		return string(runes[:limit]) + "..."
+	}
+	return s
+}
+
+// WordingsNote trails a merged table; partial holds one-based row positions.
+func WordingsNote(answered, asked int, partial []int) string {
+	note := "merged from " + strconv.Itoa(asked) + " wordings"
+	if answered < asked {
+		note = "merged from " + strconv.Itoa(answered) + " of " + strconv.Itoa(asked) + " wordings"
+	}
+	if len(partial) > 0 {
+		note += "; rows matching only some terms: " + ranges(partial)
+	}
+	return Note(note)
+}
+
+func ranges(ascending []int) string {
+	var parts []string
+	for start := 0; start < len(ascending); {
+		end := start
+		for end+1 < len(ascending) && ascending[end+1] == ascending[end]+1 {
+			end++
+		}
+		part := strconv.Itoa(ascending[start])
+		if end > start {
+			part += "-" + strconv.Itoa(ascending[end])
+		}
+		parts = append(parts, part)
+		start = end + 1
+	}
+	return strings.Join(parts, ", ")
 }
 
 // PinsMissingNote is what a tool reports when it asked for pins and the

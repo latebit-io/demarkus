@@ -704,6 +704,9 @@ for form in "mark_lookup \"url\":\"mark://$WORLD/\"," "mark_lookup \"url\":\"/sm
   answers "$form counts and names the section it leaves out" \
     "matches: 0.*left-out: 1.*too few of the query words: 1; closest: [^ ]*$SEARCH" \
     "$name" "{$SCOPE\"query\":\"$CLIENT_STATE nosuchword otherword\",\"match\":\"body\",\"verbose\":true}"
+  answers "$form finds by a wording what its query misses" \
+    "wordings: 3.*$SEARCH#refunds.*merged from 3 wordings" \
+    "$name" "{$SCOPE\"query\":\"nosuchword otherword\",\"wordings\":[\"invoice $CLIENT_STATE\",\"returns promise\"],\"match\":\"body\",\"verbose\":true}"
 done
 tool mark_archive "{\"url\":\"mark://$WORLD$SEARCH\"}"
 want "mark_archive retires the body search document" "archived: true"
@@ -777,6 +780,9 @@ MANIFEST="mark://$HUB/graph/worlds/$WORLD/manifest.md"
 # The first checkpoint follows the startup rebuild of every world.
 answers "the hub holds a checkpoint of $WORLD" "Format: demarkus-graph-world/v1" \
   mark_fetch "{\"url\":\"$MANIFEST\",\"force\":true}" 120
+HUB_LINK="mark://$HUB/smoke/backlink-$CLIENT_STATE.md"
+tool mark_publish "{\"url\":\"$HUB_LINK\",\"body\":\"# Hub smoke\\n\\nSee [tools]($DOC).\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke\"}}"
+want "mark_publish creates a hub document linking the smoke document" "version: 1"
 FED_PATH="/smoke/federation-$CLIENT_STATE.md"
 tool mark_publish "{\"url\":\"mark://$WORLD$FED_PATH\",\"body\":\"# Federation smoke\\n\\nSee [tools]($DOC).\\n\",\"expected_version\":0,\"metadata\":{\"tags\":\"smoke\"}}"
 want "mark_publish creates the federation smoke document" "version: 1"
@@ -814,11 +820,6 @@ until tool mark_fetch "{\"url\":\"mark://$HUB/graph.md\",\"force\":true}" && gre
 done
 echo "OK: the edit reached the hub /graph.md in $(($(date +%s) - START)) s (bound $EXPORT_BOUND s)"
 
-# 9. ONE SOURCE: the gateway observed its own write of the federation
-#    document; the checkpoint row it now seeds for the same version must
-#    read as that observation, fresh, never as a revision conflict. The
-#    seed gate re-checks five minutes after the first graph read, so this
-#    waits for it: the shape of a graph read minutes after a write.
 WAIT=$((FIRST_GRAPH_READ + 305 - $(date +%s)))
 if [ "$WAIT" -gt 0 ]; then echo "--- waiting ${WAIT}s for the seed gate"; sleep "$WAIT"; fi
 tool mark_explore "{\"url\":\"$DOC\",\"direction\":\"incoming\"}"
@@ -826,9 +827,11 @@ want "the federation document backlinks the smoke document" "$FED_PATH"
 if grep -q "revision-conflict" /tmp/rpc.out; then
   echo "FAIL: the write observation and its checkpoint row read as a revision conflict"; cat /tmp/rpc.out; exit 1
 fi
-want "the write and its checkpoint row are one fresh source" "$FED_PATH/v1[^[]*.freshness: fresh"
-tool mark_archive "{\"url\":\"mark://$WORLD$FED_PATH\"}"
-want "mark_archive retires the federation smoke document" "archived: true"
+want "a hub write and its checkpoint row are one fresh source" "$HUB_LINK/v1[^[]*.freshness: fresh"
+for url in "mark://$WORLD$FED_PATH" "$HUB_LINK"; do
+  tool mark_archive "{\"url\":\"$url\"}"
+  want "mark_archive retires $url" "archived: true"
+done
 '
     echo "--- auth-code + PKCE flow and MCP tool calls passed"
 

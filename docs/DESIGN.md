@@ -1273,7 +1273,7 @@ Hubs are the entry points into the information graph:
 - Search gives you matches; the graph gives you understanding of how information relates
 - The protocol already has all the primitives: FETCH reads content, LIST enumerates, links connect; no new verbs needed
 
-> **Note:** LOOKUP (the 7th verb, 2026-05-30, issue #113) does not contradict the above: it is a per-world catalog over author-declared `tags`/`importance`, never reads document bodies, and complements graph traversal. Full-text and semantic search remain out of core (an opt-in sidecar over LIST/FETCH). See SPEC.md §6.7.
+> **Note:** LOOKUP (the 7th verb, 2026-05-30, issue #113) does not contradict the above: it is a per-world catalog over author-declared `tags`/`importance`, with optional body match over the sections of the same documents, needs no centralized index, and complements graph traversal. Semantic search remains out of core (an opt-in sidecar over LIST/FETCH); agents reach documents in other words by sending several wordings of a query. See SPEC.md §6.7.
 
 **Graph as content (export, publish, share)**:
 - The crawled graph is itself a markdown document: nodes as list items, edges as `mark://` links
