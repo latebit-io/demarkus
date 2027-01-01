@@ -98,6 +98,58 @@ func TestCheckReportsDriftAndUnlistedMocks(t *testing.T) {
 	}
 }
 
+func TestBodyMatchMockOffersBothAnswers(t *testing.T) {
+	_, artifacts := rendered()
+	for rel, row := range map[string]string{
+		inCase("recall-no-fit", "mark_lookup"):            fixturesPath + "#decision",
+		worldsCase + "/" + worldsLeaf + "/mark_lookup.md": "mark://team-b/adr/0002-fixtures-in-testdata.md#decision",
+	} {
+		i := slices.IndexFunc(artifacts, func(a artifact) bool { return a.Rel == rel })
+		if i < 0 {
+			t.Errorf("no mock %s", rel)
+			continue
+		}
+		text := string(artifacts[i].Content)
+		body, other, found := strings.Cut(text, "Any other call:")
+		if !strings.HasPrefix(text, "---\ntype: agent\n---\n") || !found {
+			t.Errorf("%s: not an agent mock with two answers:\n%s", rel, text)
+			continue
+		}
+		if !strings.Contains(body, row) || !strings.Contains(body, "matching only some terms") {
+			t.Errorf("%s: the body answer lost its partial row:\n%s", rel, body)
+		}
+		if !strings.Contains(other, "matches: 0") || strings.Contains(other, row) {
+			t.Errorf("%s: the catalog answer is not empty:\n%s", rel, other)
+		}
+	}
+}
+
+func TestRecallPromptMustAskTheMockedSubject(t *testing.T) {
+	root, artifacts := rendered()
+	for name, rel := range map[string]string{"recall-no-fit": recallGold, worldsCase: worldsGold + "prompt.txt"} {
+		golden, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(artifacts, func(a artifact) bool {
+			return a.Rel == name+"/prompt.md" && strings.HasSuffix(string(a.Content), "\n---\n"+string(golden))
+		}) {
+			t.Errorf("%s does not carry its recall prompt golden verbatim", name)
+		}
+		tmp := t.TempDir()
+		path := filepath.Join(tmp, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(golden), recallSubject, "load testing")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readRecallPrompt(tmp, rel); err == nil || !strings.Contains(err.Error(), recallSubject) {
+			t.Errorf("%s: a golden on another subject: %v", name, err)
+		}
+	}
+}
+
 func TestStaleHashes(t *testing.T) {
 	graders := map[string][]byte{
 		"a/graders/x.md": []byte("hash 0123456789abcdef and 1111111111111111"),

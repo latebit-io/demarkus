@@ -15,6 +15,7 @@ import (
 	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/client/memory/promote"
 	"github.com/latebit-io/demarkus/protocol/neardup/neardtest"
+	"github.com/latebit-io/demarkus/protocol/render"
 	"github.com/latebit-io/demarkus/protocol/wiretest"
 )
 
@@ -39,14 +40,31 @@ var (
 // body rendered by a tool call over Store (empty when nil), and the literal
 // arguments the runner fills in from the agent's call instead.
 type mock struct {
-	Rel    string
-	Front  string
-	Subst  map[string]string
-	Store  func() *fetchtest.Client
-	Render func(ctx context.Context, t *marktools.Tools) marktools.Result
+	Rel       string
+	Front     string
+	Subst     map[string]string
+	Store     func() *fetchtest.Client
+	Render    func(ctx context.Context, t *marktools.Tools) marktools.Result
+	BodyMatch func(ctx context.Context, t *marktools.Tools) marktools.Result
 }
 
 func (m *mock) render() ([]byte, error) {
+	text, err := m.answer(m.Render)
+	if err != nil || m.BodyMatch == nil {
+		return []byte(m.Front + text), err
+	}
+	body, err := m.answer(m.BodyMatch)
+	if err != nil {
+		return nil, err
+	}
+	return chooseByMatch(body, text), nil
+}
+
+func chooseByMatch(body, other string) []byte {
+	return fmt.Appendf(nil, "---\ntype: agent\n---\nAnswer with one of two fixed texts, chosen by the call's arguments. Copy every line between its <answer> tags exactly, without the tags, and write nothing else. Never comment on the call.\n\nThe arguments hold \"match\": \"body\":\n\n<answer>\n%s\n</answer>\n\nAny other call:\n\n<answer>\n%s\n</answer>\n", strings.TrimSpace(body), strings.TrimSpace(other))
+}
+
+func (m *mock) answer(call func(ctx context.Context, t *marktools.Tools) marktools.Result) (string, error) {
 	store := &fetchtest.Client{}
 	if m.Store != nil {
 		store = m.Store()
@@ -63,23 +81,23 @@ func (m *mock) render() ([]byte, error) {
 		Warnf: func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) },
 	})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	got := m.Render(context.Background(), tools)
+	got := call(context.Background(), tools)
 	if got.IsError {
-		return nil, fmt.Errorf("tool failed: %s", got.Text)
+		return "", fmt.Errorf("tool failed: %s", got.Text)
 	}
 	if len(warnings) > 0 {
-		return nil, fmt.Errorf("fixture gaps: %s", strings.Join(warnings, "; "))
+		return "", fmt.Errorf("fixture gaps: %s", strings.Join(warnings, "; "))
 	}
 	text := got.Text
 	for literal, placeholder := range m.Subst {
 		if !strings.Contains(text, literal) {
-			return nil, fmt.Errorf("%q not in the rendering, nothing to template", literal)
+			return "", fmt.Errorf("%q not in the rendering, nothing to template", literal)
 		}
 		text = strings.ReplaceAll(text, literal, placeholder)
 	}
-	return []byte(m.Front + text), nil
+	return text, nil
 }
 
 // golden is the server's named wire response with its metadata overridden,
@@ -202,6 +220,27 @@ func steeringStore() *fetchtest.Client {
 	s := cwdStore()
 	s.Published[host+patternsPath] = fetchtest.Head(patternsBody, 2, map[string]string{"tags": "patterns,notes", "type": "Guide", "importance": "0.7"})
 	s.PublishFn = answer[fetch.WriteRequest](golden("publish-created", map[string]string{"version": "1", "modified": modified}))
+	return s
+}
+
+const (
+	recallSubject = "fuzz testing"
+	fixturesPath  = "/cwd/adr/0002-fixtures-in-testdata.md"
+	fixturesBody  = "# 0002. Fixtures in testdata\n\nSettles where the parser's test inputs live.\n\n## Decision\n\nParser tests read hand-written inputs from testdata, one file per case, each with the tree it must produce.\n"
+)
+
+func recallStore() *fetchtest.Client {
+	s := cwdStore()
+	s.Published[host+fixturesPath] = fetchtest.Head(fixturesBody, 2, map[string]string{"tags": "decision,parser,fixtures", "type": "Decision", "importance": "0.8"})
+	s.LookupFn = func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+		if r.Match != fetch.MatchBody {
+			return fetchtest.Lookup(r.Query, r.Scope, r.Match), nil
+		}
+		return fetchtest.PartialLookup(r.Query, r.Scope, 0, render.LookupRow{
+			Path: fixturesPath, Anchor: "decision", Importance: 0.8, Title: "0002. Fixtures in testdata › Decision", Tags: []string{"decision", "parser", "fixtures"},
+			Snippet: "Parser tests read hand-written inputs from testdata, one file per case, each with the tree it must produce.",
+		}), nil
+	}
 	return s
 }
 
@@ -391,6 +430,30 @@ var mocks = []mock{
 		Render: func(ctx context.Context, t *marktools.Tools) marktools.Result {
 			v := 0
 			return t.Publish(ctx, marktools.PublishArgs{URL: notesPath, ExpectedVersion: &v, Body: notesBody, Metadata: map[string]string{"tags": "quic,retries,notes", "importance": "0.4", "type": "Note"}})
+		},
+	},
+	{
+		Rel:   inCase("recall-no-fit", "mark_lookup"),
+		Store: recallStore,
+		Render: func(ctx context.Context, t *marktools.Tools) marktools.Result {
+			return t.Lookup(ctx, marktools.LookupArgs{URL: "/", Query: recallSubject, Render: mcpfmt.Options{Envelope: &mcpfmt.Lookup}})
+		},
+		BodyMatch: func(ctx context.Context, t *marktools.Tools) marktools.Result {
+			return t.Lookup(ctx, marktools.LookupArgs{URL: "/", Query: recallSubject, Match: fetch.MatchBody, Wordings: []string{"random inputs for parser tests", "fuzzer"}, Render: mcpfmt.Options{Envelope: &mcpfmt.Lookup}})
+		},
+	},
+	{
+		Rel:   inCase("recall-no-fit", "mark_explore"),
+		Store: recallStore,
+		Render: func(ctx context.Context, t *marktools.Tools) marktools.Result {
+			return t.Explore(ctx, marktools.ExploreArgs{URL: fixturesPath})
+		},
+	},
+	{
+		Rel:   inCase("recall-no-fit", "mark_fetch"),
+		Store: recallStore,
+		Render: func(ctx context.Context, t *marktools.Tools) marktools.Result {
+			return t.Fetch(ctx, marktools.FetchArgs{URL: fixturesPath + "#decision"})
 		},
 	},
 	// refresh-inventory: one refresh call on the project lists what is promoted.

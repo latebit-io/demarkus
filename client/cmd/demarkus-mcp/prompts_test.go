@@ -62,6 +62,11 @@ func TestRecallPrompt(t *testing.T) {
 	}
 }
 
+func TestRecallPromptGolden(t *testing.T) {
+	text := mcpfmttest.PromptText(t, recallPrompt, map[string]string{"subject": "fuzz testing"})
+	mcpfmttest.Golden(t, "testdata/prompt-recall.txt", []byte(text+"\n"))
+}
+
 func TestWhatsNewPrompt(t *testing.T) {
 	t.Run("default window", func(t *testing.T) {
 		text := mcpfmttest.PromptText(t, whatsNewPrompt, nil)
