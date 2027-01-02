@@ -245,7 +245,6 @@ func search(ctx context.Context, index catalog.Index, query string, options cata
 	if err := ctx.Err(); err != nil {
 		return catalog.Matches{}, err
 	}
-	// Tags and metadata are the snapshot's, the slices are not.
 	for _, rows := range [][]catalog.Result{matches.Rows, matches.Weak} {
 		for index := range rows {
 			row := &rows[index]
