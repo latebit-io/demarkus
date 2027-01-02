@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/latebit-io/demarkus/protocol/render"
 	"github.com/latebit-io/demarkus/tools/internal/reporoot"
 )
 
@@ -124,9 +125,45 @@ func TestBodyMatchMockOffersBothAnswers(t *testing.T) {
 	}
 }
 
+func TestWeakLeadMocksShowTheirLeads(t *testing.T) {
+	_, artifacts := rendered()
+	content := func(rel string) string {
+		i := slices.IndexFunc(artifacts, func(a artifact) bool { return a.Rel == rel })
+		if i < 0 {
+			t.Fatalf("no mock %s", rel)
+		}
+		return string(artifacts[i].Content)
+	}
+	answer := nightlyLead.row.Path + "#" + nightlyLead.row.Anchor
+	for name, holdsAnswer := range map[string]bool{weakLeadCase: true, weakNoiseCase: false} {
+		body, other, _ := strings.Cut(content(inCase(name, "mark_lookup")), "Any other call:")
+		rows, weak := render.SplitWeak(body)
+		if !strings.Contains(rows, "matches: 0") || strings.Count(weak, "\n| /cwd/") != 3 || strings.Contains(weak, " |\n| "+answer+" |") != holdsAnswer {
+			t.Errorf("%s: want no match, then three weak leads, the answer after another %v:\n%s", name, holdsAnswer, body)
+		}
+		if _, weak := render.SplitWeak(other); weak != "" || !strings.Contains(other, "matches: 0") {
+			t.Errorf("%s: the catalog answer is not empty:\n%s", name, other)
+		}
+		for tool, want := range map[string]struct{ when, holds string }{
+			"mark_fetch":   {"The url is " + answer, "section: #" + nightlyLead.row.Anchor},
+			"mark_explore": {"The url is " + nightlyLead.row.Path + ", with or without an #anchor", "## Outline"},
+		} {
+			text := content(inCase(name, tool))
+			_, served, found := strings.Cut(text, want.when+":\n\n<answer>\nstatus: ok\n")
+			served, _, _ = strings.Cut(served, "</answer>")
+			if found != holdsAnswer || strings.Contains(served, want.holds) != holdsAnswer {
+				t.Errorf("%s: %s serves the answer: %v, want %v:\n%s", name, tool, found, holdsAnswer, served)
+			}
+			if !strings.Contains(text, "in place of "+missingPath+":\n\n<answer>\nstatus: not-found\n") {
+				t.Errorf("%s: %s does not answer an unknown url not-found", name, tool)
+			}
+		}
+	}
+}
+
 func TestRecallPromptMustAskTheMockedSubject(t *testing.T) {
 	root, artifacts := rendered()
-	for name, rel := range map[string]string{"recall-no-fit": recallGold, worldsCase: worldsGold + "prompt.txt"} {
+	for name, rel := range map[string]string{"recall-no-fit": recallGold, weakLeadCase: recallGold, weakNoiseCase: recallGold, worldsCase: worldsGold + "prompt.txt"} {
 		golden, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatal(err)

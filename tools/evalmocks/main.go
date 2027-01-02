@@ -16,16 +16,18 @@ import (
 )
 
 const (
-	evalsDir    = "tools/demarkus-plugin/evals"
-	toolsGold   = "client/cmd/demarkus-mcp/testdata/tools-host.json"
-	instrGold   = "client/cmd/demarkus-mcp/testdata/instructions-host.txt"
-	recallGold  = "client/cmd/demarkus-mcp/testdata/prompt-recall.txt"
-	gatewayGold = "knowledge/internal/broker/gateway/testdata/"
-	worldsGold  = gatewayGold + "recall-no-fit/"
-	worldsCase  = "recall-no-fit-worlds"
-	mocksLeaf   = "mocks/demarkus-memory"
-	worldsLeaf  = "mocks/knowledge"
-	runnerFile  = "run.sh"
+	evalsDir      = "tools/demarkus-plugin/evals"
+	toolsGold     = "client/cmd/demarkus-mcp/testdata/tools-host.json"
+	instrGold     = "client/cmd/demarkus-mcp/testdata/instructions-host.txt"
+	recallGold    = "client/cmd/demarkus-mcp/testdata/prompt-recall.txt"
+	gatewayGold   = "knowledge/internal/broker/gateway/testdata/"
+	worldsGold    = gatewayGold + "recall-no-fit/"
+	worldsCase    = "recall-no-fit-worlds"
+	weakLeadCase  = "recall-weak-lead"
+	weakNoiseCase = "recall-weak-noise"
+	mocksLeaf     = "mocks/demarkus-memory"
+	worldsLeaf    = "mocks/knowledge"
+	runnerFile    = "run.sh"
 )
 
 type mcpServer struct {
@@ -110,6 +112,8 @@ func renderAll(root string) ([]artifact, error) {
 	for _, p := range []casePrompt{
 		steeringPrompt,
 		{name: "recall-no-fit", server: memoryServer, tools: recallTools, text: recall},
+		{name: weakLeadCase, server: memoryServer, tools: recallTools, text: recall},
+		{name: weakNoiseCase, server: memoryServer, tools: recallTools, text: recall},
 		{name: worldsCase, server: knowledgeServer, tools: recallTools, text: recallWorlds},
 	} {
 		content, err := p.render(root)
