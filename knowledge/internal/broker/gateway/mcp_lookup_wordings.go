@@ -41,7 +41,7 @@ func mergeLookupReports(reports []lookupAllReport, limit int) lookupAllReport {
 	merged.failures, merged.wordingFailures = splitFailures(reports)
 
 	fused := lookuptable.Merge(answers, func(m *lookupAllMatch) lookuptable.Place {
-		return lookuptable.Place{Document: qualifiedLookupURL(m.world, m.path), Anchor: m.anchor}
+		return lookuptable.PlaceOf(qualifiedLookupURL(m.world, m.path), m.anchor, m.title)
 	}, merged.columns.Snippet, limit)
 	merged.allTerms, merged.partialRows, merged.unmatched = fused.AllTerms, fused.Partial, fused.Unmatched
 	merged.leftOut, merged.closest = fused.LeftOut, fused.Closest

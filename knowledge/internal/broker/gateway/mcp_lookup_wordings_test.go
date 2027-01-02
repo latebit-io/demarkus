@@ -160,6 +160,7 @@ func TestLookupWordingsUniteWorldNotes(t *testing.T) {
 func TestLookupWordingsJudgeRowsAndWords(t *testing.T) {
 	gate, both := render.LookupRow{Path: "/gate.md", Title: "Gate shuts"}, render.LookupRow{Path: "/both.md", Title: "B"}
 	hours, other := render.LookupRow{Path: "/hours.md", Title: "H"}, render.LookupRow{Path: "/other.md", Title: "O"}
+	alpha, beta := render.LookupRow{Path: "/long.md", Title: "Long › Alpha"}, render.LookupRow{Path: "/long.md", Title: "Long › Beta"}
 	unmatched := func(query, word string) fetch.Result {
 		l := render.Lookup{Query: query, Scope: "/", Match: protocol.MatchBody, Unmatched: []string{word}}
 		return fetch.Result{Response: l.Response(nil)}
@@ -184,6 +185,10 @@ func TestLookupWordingsJudgeRowsAndWords(t *testing.T) {
 		"full in any answer is full": {
 			fetchtest.PartialLookup("opening hours", "/", 0, gate), bodyLookupResult(other, gate),
 			"\nnote: merged from 2 wordings\n", []string{"team-a/gate.md", "team-a/other.md"},
+		},
+		"sections without an anchor stay apart": {
+			bodyLookupResult(alpha, beta), bodyLookupResult(beta),
+			"\nnote: merged from 2 wordings\n", []string{"team-a/long.md", "team-a/long.md"},
 		},
 	} {
 		res, _ := askWordings(t, nil, map[string]any{"query": "opening hours", "wordings": []any{"gate shuts"}, "match": "body"}, func(_, query string) (fetch.Result, error) {

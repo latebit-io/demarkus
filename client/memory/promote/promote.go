@@ -584,7 +584,7 @@ type Candidate struct {
 // docTitle is the document title of a row: a section row joins the heading
 // after a separator.
 func docTitle(r lookuptable.Row) string {
-	title, _, _ := strings.Cut(r.Title, " › ")
+	title, _, _ := strings.Cut(r.Title, lookuptable.HeadingSeparator)
 	return title
 }
 
