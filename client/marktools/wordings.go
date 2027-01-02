@@ -38,6 +38,11 @@ func (a *LookupArgs) Depth() int {
 	return max(a.Rows(), lookuptable.FullAnswer)
 }
 
+// Weak is off for verbose, whose rows programs count.
+func (a *LookupArgs) Weak() bool {
+	return a.Match == fetch.MatchBody && !a.Render.Verbose
+}
+
 func (t *Tools) lookup(ctx context.Context, lookup fetch.LookupRequest, args *LookupArgs) (fetch.Result, error) {
 	if len(args.Wordings) == 0 {
 		return t.backend.Lookup(ctx, lookup)
@@ -116,14 +121,7 @@ func mergeWordings(lookup *fetch.LookupRequest, answers []wordingAnswer, limit i
 	}
 	var body strings.Builder
 	body.WriteString(render.LookupHeading(lookup.Query, lookup.Scope))
-	body.WriteString(render.LookupHeader(columns))
-	for i := range merged.Rows {
-		row := &merged.Rows[i].Row
-		body.WriteString(render.LookupRowLine(&render.LookupRow{
-			Path: row.Path, Anchor: row.Anchor, Importance: row.Importance, Title: row.Title,
-			Tags: []string{row.Tags}, Snippet: row.Snippet, Pins: []string{row.Pins}, Links: row.Links,
-		}, columns))
-	}
+	body.WriteString(render.LookupTable(lookupRows(merged.Rows), columns))
 	body.WriteString(mcpfmt.WordingsNote(len(answers)-len(failures), len(answers), merged.Partial))
 	if match == protocol.MatchBody {
 		meta["all-terms"] = strconv.Itoa(merged.AllTerms)
@@ -137,5 +135,19 @@ func mergeWordings(lookup *fetch.LookupRequest, answers []wordingAnswer, limit i
 		}
 	}
 	body.WriteString(mcpfmt.WordingFailuresNote(failures))
+	columns.Snippet = true
+	body.WriteString(render.WeakTable(lookupRows(merged.Weak), columns))
 	return protocol.Response{Status: protocol.StatusOK, Metadata: meta, Body: body.String()}
+}
+
+func lookupRows(ranked []lookuptable.Ranked[lookuptable.Row]) []render.LookupRow {
+	rows := make([]render.LookupRow, len(ranked))
+	for i := range ranked {
+		row := &ranked[i].Row
+		rows[i] = render.LookupRow{
+			Path: row.Path, Anchor: row.Anchor, Importance: row.Importance, Title: row.Title,
+			Tags: []string{row.Tags}, Snippet: row.Snippet, Pins: []string{row.Pins}, Links: row.Links,
+		}
+	}
+	return rows
 }

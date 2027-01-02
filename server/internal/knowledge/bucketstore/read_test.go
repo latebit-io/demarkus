@@ -1356,3 +1356,26 @@ func TestLookupStopsWithItsRequest(t *testing.T) {
 		t.Errorf("scanned %d entries after the request ended, want at most %d", index.visited, cancelCheck)
 	}
 }
+
+type oneDocument struct {
+	entry    *catalog.Entry
+	sections *catalog.DocSections
+}
+
+func (d oneDocument) Entries(string) iter.Seq2[*catalog.Entry, *catalog.DocSections] {
+	return func(yield func(*catalog.Entry, *catalog.DocSections) bool) { yield(d.entry, d.sections) }
+}
+
+func TestWeakRowsAreTheCallersOwn(t *testing.T) {
+	body := []byte("# A\n\nzebra\n")
+	entry := catalog.FromDocument("/a.md", map[string]string{"tags": "go", "project": "alpha"}, body, time.Now())
+	entry.Prepare()
+	index := oneDocument{entry: entry, sections: catalog.IndexSections(body)}
+	for range 2 {
+		got, err := search(t.Context(), index, "zebra yak otter", catalog.Options{Match: catalog.MatchBody, Weak: true})
+		if err != nil || len(got.Weak) != 1 || got.Weak[0].Tags[0] != "go" || got.Weak[0].Metadata["project"] != "alpha" {
+			t.Fatalf("search = (%+v, %v), want one untouched weak row", got, err)
+		}
+		got.Weak[0].Tags[0], got.Weak[0].Metadata["project"] = "mutated", "mutated"
+	}
+}

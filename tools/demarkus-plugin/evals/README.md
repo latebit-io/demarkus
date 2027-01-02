@@ -2,7 +2,7 @@
 
 `make plugin-eval` runs `run.sh`: the shipped plugin is copied beside this
 suite, prompts are regenerated, hooks run a working-tree `demarkus-plugin`, and
-`claude plugin eval` judges each case. Paid, about $4.50 a full run (`--case <glob>`
+`claude plugin eval` judges each case. Paid, about $5.25 a full run (`--case <glob>`
 runs one); results land in `results/` (ignored).
 
 ## Mocks are generated
@@ -23,6 +23,11 @@ against a hand-written answer:
 - `recall-no-fit-worlds/` is the same case for the knowledge gateway, mocked as
   a second server, `knowledge`. Prompt, tools and answers are goldens the
   gateway's own handlers write (`TestRecallNoFitGolden`).
+- `recall-weak-lead/` and `recall-weak-noise/` ask it of the memory server with
+  a body answer that matches nothing and ends in a `Weak leads` table. In the
+  first, the second lead holds the answer and the agent must read and cite it;
+  in the second, no lead is about the subject and none may be reported as if it
+  were. Their `mark_explore` and `mark_fetch` mocks choose by url.
 - Every other `mocks/demarkus-memory/<tool>.md`, suite or case level, is a
   `marktools` call over a fixture store that answers with the server's wire
   goldens (`protocol/wiretest/testdata`). The runner's frontmatter and

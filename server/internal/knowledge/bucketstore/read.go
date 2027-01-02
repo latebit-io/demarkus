@@ -245,11 +245,12 @@ func search(ctx context.Context, index catalog.Index, query string, options cata
 	if err := ctx.Err(); err != nil {
 		return catalog.Matches{}, err
 	}
-	// The slice is the search's own; tags and metadata are the snapshot's.
-	for index := range matches.Rows {
-		row := &matches.Rows[index]
-		row.Tags = slices.Clone(row.Tags)
-		row.Metadata = maps.Clone(row.Metadata)
+	for _, rows := range [][]catalog.Result{matches.Rows, matches.Weak} {
+		for index := range rows {
+			row := &rows[index]
+			row.Tags = slices.Clone(row.Tags)
+			row.Metadata = maps.Clone(row.Metadata)
+		}
 	}
 	return matches, nil
 }

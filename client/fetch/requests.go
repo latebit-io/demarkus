@@ -53,6 +53,7 @@ type LookupRequest struct {
 	Match              string // MatchCatalog (default), MatchBody or MatchSimilar
 	Body               string // MatchSimilar: the draft the server judges
 	Pins               bool   // ask for the Pins column; an older server omits it
+	Weak               bool
 }
 
 // BasedOn reports whether a LOOKUP filter has a based-on clause, for a
@@ -150,6 +151,9 @@ func (r LookupRequest) Request() (protocol.Request, error) {
 	}
 	if LinksTo(r.Filter) {
 		req.Metadata["links"] = "true"
+	}
+	if r.Weak {
+		req.Metadata["weak"] = "true"
 	}
 	req.Body = r.Body
 	return req, nil
@@ -351,11 +355,15 @@ type LookupAnswer struct {
 
 // ReadLookup parses an ok response's table and counts.
 func ReadLookup(resp protocol.Response, query string) (LookupAnswer, error) {
-	table, err := lookuptable.ParseTable(resp.Body)
+	body, weak := render.SplitWeak(resp.Body)
+	table, err := lookuptable.ParseTable(body)
 	if err != nil {
 		return LookupAnswer{}, err
 	}
 	answer := LookupAnswer{Columns: table.Columns}
+	if err := answer.readWeak(weak, resp.Metadata["weak-terms"]); err != nil {
+		return LookupAnswer{}, err
+	}
 	if answer.AllTerms, err = AllTerms(resp, len(table.Rows)); err != nil {
 		return LookupAnswer{}, err
 	}
@@ -371,6 +379,28 @@ func ReadLookup(resp protocol.Response, query string) (LookupAnswer, error) {
 		answer.Rows[i] = lookuptable.Ranked[lookuptable.Row]{Row: table.Rows[i], Full: i < answer.AllTerms}
 	}
 	return answer, nil
+}
+
+func (a *LookupAnswer) readWeak(table, terms string) error {
+	if table == "" {
+		return nil
+	}
+	weak, err := lookuptable.ParseTable(table)
+	if err != nil {
+		return err
+	}
+	fields := strings.Fields(terms)
+	if len(fields) != len(weak.Rows) {
+		return fmt.Errorf("malformed LOOKUP response: weak-terms %q for %d rows", terms, len(weak.Rows))
+	}
+	for i, field := range fields {
+		n, err := strconv.Atoi(field)
+		if err != nil || n < 1 {
+			return fmt.Errorf("malformed LOOKUP response: weak-terms %q", terms)
+		}
+		a.Weak = append(a.Weak, lookuptable.Ranked[lookuptable.Row]{Row: weak.Rows[i], Terms: n})
+	}
+	return nil
 }
 
 // TokenResolver answers the capability token to send to host (host:port), or

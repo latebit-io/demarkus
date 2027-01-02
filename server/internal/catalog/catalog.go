@@ -56,12 +56,14 @@ type Result struct {
 	Heading string      // body mode: heading text of the section
 	Snippet string      // body mode: one line of section text, at most SnippetBytes
 	Hit     neardup.Hit // similar mode: the verdict, worded by the renderer
+	Terms   int
 	doc     *DocSections
 }
 
 // Matches is a lookup's rows and its counts before Max.
 type Matches struct {
 	Rows      []Result
+	Weak      []Result
 	Total     int
 	AllTerms  int
 	Unmatched []string
@@ -233,6 +235,7 @@ type Options struct {
 	Max int
 	// Match selects catalog mode (default), body mode or similar mode.
 	Match Mode
+	Weak  bool
 	// Draft is what similar mode judges the documents against.
 	Draft *neardup.Text
 	// Skip excludes documents before Max counts them: a draft's own path,

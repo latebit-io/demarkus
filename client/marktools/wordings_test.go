@@ -249,3 +249,59 @@ func TestLookupWordingsKeepBarePathSectionsApart(t *testing.T) {
 		t.Errorf("answer shows %d rows, want 2:\n%s", n, got.Text)
 	}
 }
+
+func TestWeakRowsAreForReadersOfBodyMatches(t *testing.T) {
+	for _, tt := range []struct {
+		match         string
+		verbose, want bool
+	}{{fetch.MatchBody, false, true}, {fetch.MatchBody, true, false}, {fetch.MatchCatalog, false, false}, {"", false, false}} {
+		args := marktools.LookupArgs{Match: tt.match, Render: mcpfmt.Options{Verbose: tt.verbose}}
+		if got := args.Weak(); got != tt.want {
+			t.Errorf("match %q, verbose %v: weak %v", tt.match, tt.verbose, got)
+		}
+	}
+}
+
+func TestWeakRowsKeepTheirSnippetBesideCatalogRows(t *testing.T) {
+	catalog := fetchtest.Lookup("gate shuts", "/", protocol.MatchCatalog, render.LookupRow{Path: "/gate.md", Title: "Gate"})
+	body := render.Lookup{Query: "opening hours", Scope: "/", Match: protocol.MatchBody}.Response(nil, render.LookupRow{Path: "/weak.md", Title: "W", Snippet: "opens late", Terms: 1})
+	backend := answering(map[string]fetch.Result{"opening hours": {Response: body}, "gate shuts": catalog})
+	got := newTools(t, backend, directHooks()).Lookup(t.Context(), wordingArgs("gate shuts"))
+	if answer, weak := render.SplitWeak(got.Text); got.IsError || strings.Contains(answer, "Snippet") || !strings.Contains(weak, "| opens late |") {
+		t.Errorf("mixed answer = %+v", got)
+	}
+}
+
+func TestLookupSpendsOnlyWhatIsLeftOnWeakRows(t *testing.T) {
+	row := render.LookupRow{Path: "/office.md", Title: "Office"}
+	weak := make([]render.LookupRow, 9)
+	for i := range weak {
+		weak[i] = render.LookupRow{Path: fmt.Sprintf("/weak%d.md", i), Title: "W", Snippet: strings.Repeat("w", 200), Terms: 1}
+	}
+	for _, wordings := range [][]string{nil, {"gate shuts"}} {
+		ask := func(budget int, rows []render.LookupRow) string {
+			backend := &fetchtest.Client{
+				LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+					answer := render.Lookup{Query: r.Query, Scope: "/", Match: protocol.MatchBody, Total: 1}
+					return fetch.Result{Response: answer.Response([]render.LookupRow{row}, rows...)}, nil
+				},
+				FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+					return fetchtest.Head("# Office\n\n"+strings.Repeat("open ", 400)+"\n", 1, nil), nil
+				},
+			}
+			args := wordingArgs(wordings...)
+			args.Limit, args.Budget = 10, budget
+			got := newTools(t, backend, directHooks()).Lookup(t.Context(), args)
+			if got.IsError {
+				t.Fatalf("Lookup = %+v", got)
+			}
+			return got.Text
+		}
+		for budget, want := range map[int]int{0: 9, 20000: 9, 3600: 4, 2400: 0, 100: 0} {
+			plain, text := ask(budget, nil), ask(budget, weak)
+			if shown := strings.Count(text, "\n| /weak"); shown != want || !strings.HasPrefix(text, plain) || (shown > 0 && budget > 0 && len(text) > budget) {
+				t.Errorf("wordings %q, budget %d: %d weak rows in %d bytes, want %d after the same answer:\n%s", wordings, budget, shown, len(text), want, text)
+			}
+		}
+	}
+}

@@ -546,3 +546,24 @@ func TestExpandShortensLongHeadings(t *testing.T) {
 		t.Errorf("a heading over the budget prints %d bytes", len(out))
 	}
 }
+
+func TestFitWeakKeepsWholeRows(t *testing.T) {
+	columns := render.Columns{Snippet: true}
+	rows := []render.LookupRow{{Path: "/b.md", Title: "B"}, {Path: "/c.md", Title: "C", Snippet: "longer -| text"}}
+	all, one := render.WeakTable(rows, columns), render.WeakTable(rows[:1], columns)
+	for room := -1; room <= len(all)+1; room++ {
+		want := all
+		switch {
+		case room < len(one):
+			want = ""
+		case room < len(all):
+			want = one
+		}
+		if got := fitWeak(all, room); got != want {
+			t.Fatalf("room %d of %d: %q, want %q", room, len(all), got, want)
+		}
+	}
+	if got := fitWeak("", -5); got != "" {
+		t.Errorf("fitWeak of nothing = %q", got)
+	}
+}

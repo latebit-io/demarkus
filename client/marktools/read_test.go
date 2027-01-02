@@ -113,7 +113,7 @@ func TestLookup(t *testing.T) {
 	got := tools.Lookup(t.Context(), args)
 	wantReq := fetch.LookupRequest{
 		Host: "host:6309", Scope: "/docs/", Token: "token-for-host:6309",
-		Query: "alpha", Filter: "tag=x", Limit: 3, Match: fetch.MatchBody,
+		Query: "alpha", Filter: "tag=x", Limit: 3, Match: fetch.MatchBody, Weak: true,
 	}
 	if len(backend.LookupCalls) != 1 || backend.LookupCalls[0] != wantReq {
 		t.Fatalf("calls = %+v, want %+v", backend.LookupCalls, wantReq)

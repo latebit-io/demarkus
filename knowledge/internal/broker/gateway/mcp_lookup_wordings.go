@@ -32,7 +32,7 @@ func mergeLookupReports(reports []lookupAllReport, limit int) lookupAllReport {
 	answers := make([]lookuptable.Answer[lookupAllMatch], len(reports))
 	for i := range reports {
 		report := &reports[i]
-		answers[i] = lookuptable.Answer[lookupAllMatch]{Rows: rankedMatches(report.matches), Unmatched: report.unmatched, LeftOut: report.leftOut, Closest: report.closest}
+		answers[i] = lookuptable.Answer[lookupAllMatch]{Rows: rankedMatches(report.matches), Weak: rankedMatches(report.weak), Unmatched: report.unmatched, LeftOut: report.leftOut, Closest: report.closest}
 		merged.catalogWorlds = sortedUnion(merged.catalogWorlds, report.catalogWorlds)
 		merged.pinlessWorlds = sortedUnion(merged.pinlessWorlds, report.pinlessWorlds)
 		merged.unlinkedWorlds = sortedUnion(merged.unlinkedWorlds, report.unlinkedWorlds)
@@ -45,11 +45,16 @@ func mergeLookupReports(reports []lookupAllReport, limit int) lookupAllReport {
 	}, merged.columns.Snippet, limit)
 	merged.allTerms, merged.partialRows, merged.unmatched = fused.AllTerms, fused.Partial, fused.Unmatched
 	merged.leftOut, merged.closest = fused.LeftOut, fused.Closest
-	merged.matches = make([]lookupAllMatch, len(fused.Rows))
-	for i := range fused.Rows {
-		merged.matches[i] = fused.Rows[i].Row
-	}
+	merged.matches, merged.weak = unrankedMatches(fused.Rows), unrankedMatches(fused.Weak)
 	return merged
+}
+
+func unrankedMatches(ranked []lookuptable.Ranked[lookupAllMatch]) []lookupAllMatch {
+	matches := make([]lookupAllMatch, len(ranked))
+	for i := range ranked {
+		matches[i] = ranked[i].Row
+	}
+	return matches
 }
 
 func splitFailures(reports []lookupAllReport) (worlds []lookupAllFailure, wordings []mcpfmt.WordingFailure) {

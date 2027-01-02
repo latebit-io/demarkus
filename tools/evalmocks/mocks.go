@@ -11,9 +11,12 @@ import (
 	"github.com/latebit-io/demarkus/client/docwrite"
 	"github.com/latebit-io/demarkus/client/fetch"
 	"github.com/latebit-io/demarkus/client/fetchtest"
+	"github.com/latebit-io/demarkus/client/lookuptable"
 	"github.com/latebit-io/demarkus/client/marktools"
 	"github.com/latebit-io/demarkus/client/mcpfmt"
 	"github.com/latebit-io/demarkus/client/memory/promote"
+	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/mdoutline"
 	"github.com/latebit-io/demarkus/protocol/neardup/neardtest"
 	"github.com/latebit-io/demarkus/protocol/render"
 	"github.com/latebit-io/demarkus/protocol/wiretest"
@@ -46,12 +49,26 @@ type mock struct {
 	Store     func() *fetchtest.Client
 	Render    func(ctx context.Context, t *marktools.Tools) marktools.Result
 	BodyMatch func(ctx context.Context, t *marktools.Tools) marktools.Result
+	ByURL     []urlAnswer
 }
+
+type urlAnswer struct {
+	when   string
+	render func(ctx context.Context, t *marktools.Tools) marktools.Result
+}
+
+type option struct{ when, text string }
 
 func (m *mock) render() ([]byte, error) {
 	text, err := m.answer(m.Render)
-	if err != nil || m.BodyMatch == nil {
-		return []byte(m.Front + text), err
+	if err != nil {
+		return nil, err
+	}
+	if len(m.ByURL) > 0 {
+		return m.chooseByURL(text)
+	}
+	if m.BodyMatch == nil {
+		return []byte(m.Front + text), nil
 	}
 	body, err := m.answer(m.BodyMatch)
 	if err != nil {
@@ -60,8 +77,29 @@ func (m *mock) render() ([]byte, error) {
 	return chooseByMatch(body, text), nil
 }
 
+func (m *mock) chooseByURL(other string) ([]byte, error) {
+	options := make([]option, len(m.ByURL), len(m.ByURL)+1)
+	for i, a := range m.ByURL {
+		text, err := m.answer(a.render)
+		if err != nil {
+			return nil, err
+		}
+		options[i] = option{when: a.when, text: text}
+	}
+	return chooseAnswer("several", append(options, option{when: "Any other call, with its url in place of " + missingPath, text: other})), nil
+}
+
 func chooseByMatch(body, other string) []byte {
-	return fmt.Appendf(nil, "---\ntype: agent\n---\nAnswer with one of two fixed texts, chosen by the call's arguments. Copy every line between its <answer> tags exactly, without the tags, and write nothing else. Never comment on the call.\n\nThe arguments hold \"match\": \"body\":\n\n<answer>\n%s\n</answer>\n\nAny other call:\n\n<answer>\n%s\n</answer>\n", strings.TrimSpace(body), strings.TrimSpace(other))
+	return chooseAnswer("two", []option{{when: `The arguments hold "match": "body"`, text: body}, {when: "Any other call", text: other}})
+}
+
+func chooseAnswer(count string, options []option) []byte {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "---\ntype: agent\n---\nAnswer with one of %s fixed texts, chosen by the call's arguments. Copy every line between its <answer> tags exactly, without the tags, and write nothing else. Never comment on the call.\n", count)
+	for _, o := range options {
+		fmt.Fprintf(&sb, "\n%s:\n\n<answer>\n%s\n</answer>\n", o.when, strings.TrimSpace(o.text))
+	}
+	return []byte(sb.String())
 }
 
 func (m *mock) answer(call func(ctx context.Context, t *marktools.Tools) marktools.Result) (string, error) {
@@ -225,6 +263,7 @@ func steeringStore() *fetchtest.Client {
 
 const (
 	recallSubject = "fuzz testing"
+	missingPath   = "/docs/missing.md"
 	fixturesPath  = "/cwd/adr/0002-fixtures-in-testdata.md"
 	fixturesBody  = "# 0002. Fixtures in testdata\n\nSettles where the parser's test inputs live.\n\n## Decision\n\nParser tests read hand-written inputs from testdata, one file per case, each with the tree it must produce.\n"
 )
@@ -244,10 +283,120 @@ func recallStore() *fetchtest.Client {
 	return s
 }
 
+type weakLead struct {
+	row  render.LookupRow
+	kind string
+	body string
+}
+
+var (
+	nightlyLead = weakLead{
+		row: render.LookupRow{
+			Path: "/cwd/notes/nightly-ci.md", Anchor: "parser", Importance: 0.5, Title: "Nightly CI › Parser", Tags: []string{"ci", "nightly"}, Terms: 1,
+			Snippet: "go test -fuzz=FuzzParse runs for one hour. A crasher is saved under testdata/fuzz and fails the next build until it is fixed.",
+		},
+		kind: "Note",
+		body: "# Nightly CI\n\nWhat the nightly job runs on main.\n\n## Parser\n\n`go test -fuzz=FuzzParse` runs for one hour. A crasher is saved under testdata/fuzz and fails the next build until it is fixed.\n\n## Artifacts\n\nNightly binaries are kept for 14 days.\n",
+	}
+	benchmarksLead = weakLead{
+		row: render.LookupRow{
+			Path: "/cwd/notes/cli-benchmarks.md", Anchor: "results", Importance: 0.5, Title: "CLI benchmarks › Results", Tags: []string{"benchmarks", "cli"}, Terms: 1,
+			Snippet: "Load testing with 20,000 files: 2.1 s cold, 0.4 s warm. Most of the time goes to reading, not parsing.",
+		},
+		kind: "Note",
+		body: "# CLI benchmarks\n\nHow the CLI behaves on large trees.\n\n## Results\n\nLoad testing with 20,000 files: 2.1 s cold, 0.4 s warm. Most of the time goes to reading, not parsing.\n",
+	}
+	patchesLead = weakLead{
+		row: render.LookupRow{
+			Path: "/cwd/notes/vendor-patches.md", Anchor: "conflicts", Importance: 0.5, Title: "Applying vendor patches › Conflicts", Tags: []string{"vendoring", "patch"}, Terms: 1,
+			Snippet: "patch accepts a hunk with a fuzz of up to 2 lines; anything looser is rejected and rebased by hand.",
+		},
+		kind: "Note",
+		body: "# Applying vendor patches\n\nHow vendored fixes are carried.\n\n## Conflicts\n\n`patch` accepts a hunk with a fuzz of up to 2 lines; anything looser is rejected and rebased by hand.\n",
+	}
+	errorsLead = weakLead{
+		row: render.LookupRow{
+			Path: "/cwd/adr/0003-errors-carry-line-and-column.md", Anchor: "consequences", Importance: 0.8, Title: "0003. Errors carry line and column › Consequences", Tags: []string{"decision", "parser", "errors"}, Terms: 1,
+			Snippet: "Editors jump to the position. Tabs count as one column, which needs testing in each editor we support.",
+		},
+		kind: "Decision",
+		body: "# 0003. Errors carry line and column\n\nSettles what a parse error reports.\n\n## Consequences\n\nEditors jump to the position. Tabs count as one column, which needs testing in each editor we support.\n",
+	}
+)
+
+func weakStore(leads []*weakLead) func() *fetchtest.Client {
+	return func() *fetchtest.Client {
+		s := &fetchtest.Client{Published: map[string]fetch.Result{}, FetchFn: answer[fetch.FetchRequest](golden("fetch-not-found", nil))}
+		siblings := map[string][]string{}
+		found := render.Lookup{Query: recallSubject, Scope: "/", Match: fetch.MatchBody, LeftOut: len(leads)}
+		rows := make([]render.LookupRow, len(leads))
+		for i, l := range leads {
+			rows[i] = l.row
+			found.Closest = append(found.Closest, protocol.NearMiss{Terms: l.row.Terms, Path: l.row.Path, Anchor: l.row.Anchor})
+			s.Published[host+l.row.Path] = fetchtest.Head(l.body, 1, map[string]string{"tags": strings.Join(l.row.Tags, ","), "type": l.kind, "importance": fmt.Sprint(l.row.Importance)})
+			slash := strings.LastIndexByte(l.row.Path, '/') + 1
+			siblings[l.row.Path[:slash]] = append(siblings[l.row.Path[:slash]], l.row.Path[slash:])
+		}
+		found.Closest = found.Closest[:lookuptable.MaxClosest]
+		for _, names := range siblings {
+			slices.Sort(names)
+		}
+		s.ListFn = pages(siblings, nil)
+		s.LookupFn = func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+			switch {
+			case r.Match != fetch.MatchBody:
+				return fetchtest.Lookup(r.Query, r.Scope, r.Match), nil
+			case r.Query != recallSubject:
+				return fetch.Result{Response: render.Lookup{Query: r.Query, Scope: r.Scope, Match: r.Match, Unmatched: strings.Fields(r.Query)}.Response(nil)}, nil
+			case r.Weak:
+				return fetch.Result{Response: found.Response(nil, rows...)}, nil
+			}
+			return fetch.Result{Response: found.Response(nil)}, nil
+		}
+		return s
+	}
+}
+
+func weakMocks(name string, leads ...*weakLead) []mock {
+	store := weakStore(leads)
+	lookup := marktools.LookupArgs{URL: "/", Query: recallSubject, Limit: 3, Render: mcpfmt.Options{Envelope: &mcpfmt.Lookup}}
+	body := lookup
+	body.Match, body.Wordings = fetch.MatchBody, []string{"fuzzing", "random input generation"}
+	explore := func(url string) func(context.Context, *marktools.Tools) marktools.Result {
+		return func(ctx context.Context, t *marktools.Tools) marktools.Result {
+			return t.Explore(ctx, marktools.ExploreArgs{URL: url})
+		}
+	}
+	read := func(url string) func(context.Context, *marktools.Tools) marktools.Result {
+		return func(ctx context.Context, t *marktools.Tools) marktools.Result {
+			return t.Fetch(ctx, marktools.FetchArgs{URL: url})
+		}
+	}
+	explored, fetched := make([]urlAnswer, 0, len(leads)), make([]urlAnswer, 0, len(leads))
+	for _, l := range leads {
+		page := l.row.Path
+		explored = append(explored, urlAnswer{fmt.Sprintf("The url is %s, with or without an #anchor", page), explore(page)})
+		fetched = append(fetched, urlAnswer{fmt.Sprintf("The url is %s, without an #anchor", page), read(page)})
+		for _, h := range mdoutline.Headings(l.body) {
+			section := page + "#" + h.Anchor
+			fetched = append(fetched, urlAnswer{"The url is " + section, read(section)})
+		}
+	}
+	return []mock{
+		{
+			Rel: inCase(name, "mark_lookup"), Store: store,
+			Render:    func(ctx context.Context, t *marktools.Tools) marktools.Result { return t.Lookup(ctx, lookup) },
+			BodyMatch: func(ctx context.Context, t *marktools.Tools) marktools.Result { return t.Lookup(ctx, body) },
+		},
+		{Rel: inCase(name, "mark_explore"), Store: store, Render: explore(missingPath), ByURL: explored},
+		{Rel: inCase(name, "mark_fetch"), Store: store, Render: read(missingPath), ByURL: fetched},
+	}
+}
+
 func suite(tool string) string     { return mocksLeaf + "/" + tool + ".md" }
 func inCase(c, tool string) string { return c + "/" + mocksLeaf + "/" + tool + ".md" }
 
-var mocks = []mock{
+var mocks = slices.Concat([]mock{
 	// Suite defaults: an empty store answering the tools no case scripts.
 	{
 		Rel:   suite("mark_fetch"),
@@ -481,7 +630,7 @@ var mocks = []mock{
 			return t.Curate(ctx, marktools.CurateArgs{URL: "/cwd/plan.md"})
 		},
 	},
-}
+}, weakMocks(weakLeadCase, &errorsLead, &nightlyLead, &patchesLead, &benchmarksLead), weakMocks(weakNoiseCase, &patchesLead, &errorsLead, &benchmarksLead))
 
 // curateStore holds one document at v3 for a curate report.
 func curateStore(path, body string) func() *fetchtest.Client {

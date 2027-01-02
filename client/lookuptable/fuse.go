@@ -2,6 +2,7 @@ package lookuptable
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -13,7 +14,7 @@ const (
 
 	// MaxClosest bounds the left-out documents a merged answer names.
 	MaxClosest = 3
-	// FullAnswer rows end a server's left-out report.
+	// FullAnswer rows end a server's left-out report and weak rows.
 	FullAnswer = 10
 	// HeadingSeparator joins a row's document title and heading.
 	HeadingSeparator = " › "
@@ -32,13 +33,15 @@ func PlaceOf(document, anchor, title string) Place {
 
 // Ranked is a row, Full when holding every query word.
 type Ranked[R any] struct {
-	Row  R
-	Full bool
+	Row   R
+	Full  bool
+	Terms int
 }
 
 // Answer is one query's rows and what it left out.
 type Answer[R any] struct {
 	Rows      []Ranked[R]
+	Weak      []Ranked[R]
 	Unmatched []string
 	LeftOut   int
 	Closest   []protocol.NearMiss
@@ -54,9 +57,9 @@ type Merged[R any] struct {
 // Merge fuses answers; body leads with the first's full match.
 func Merge[R any](answers []Answer[R], place func(*R) Place, body bool, limit int) Merged[R] {
 	var merged Merged[R]
-	tables := make([][]Ranked[R], len(answers))
+	tables, weak := make([][]Ranked[R], len(answers)), make([][]Ranked[R], len(answers))
 	for i := range answers {
-		tables[i] = answers[i].Rows
+		tables[i], weak[i] = answers[i].Rows, answers[i].Weak
 		for _, term := range answers[i].Unmatched {
 			if !slices.Contains(merged.Unmatched, term) {
 				merged.Unmatched = append(merged.Unmatched, term)
@@ -80,9 +83,25 @@ func Merge[R any](answers []Answer[R], place func(*R) Place, body bool, limit in
 	for i := range merged.Rows {
 		shown[place(&merged.Rows[i].Row).Document] = true
 	}
+	merged.Weak = fillWeak(fuse(weak, place), maps.Clone(shown), place, WeakRoom(len(rows), limit))
 	merged.LeftOut, merged.Closest = mergeLeftOut(answers, shown)
 	return merged
 }
+
+func fillWeak[R any](weak []Ranked[R], taken map[string]bool, place func(*R) Place, room int) []Ranked[R] {
+	var fresh []Ranked[R]
+	for i := range weak {
+		document := place(&weak[i].Row).Document
+		if len(fresh) < room && !taken[document] {
+			taken[document] = true
+			fresh = append(fresh, weak[i])
+		}
+	}
+	return fresh
+}
+
+// WeakRoom is the places rows leave to weak ones.
+func WeakRoom(rows, limit int) int { return max(min(limit, FullAnswer)-rows, 0) }
 
 func mergeLeftOut[R any](answers []Answer[R], shown map[string]bool) (sections int, closest []protocol.NearMiss) {
 	misses := make([][]Ranked[protocol.NearMiss], len(answers))
@@ -158,7 +177,7 @@ func fuse[R any](answers [][]Ranked[R], place func(*R) Place) []Ranked[R] {
 				document.rows = append(document.rows, row)
 			}
 			if row.add(i, answer) {
-				row.Row = rows[i].Row
+				row.Row, row.Terms = rows[i].Row, rows[i].Terms
 			}
 			row.Full = row.Full || rows[i].Full
 		}

@@ -55,6 +55,34 @@ func LeftOutNote(sections int, closest []string) string {
 	return "\nnote: sections left out for holding too few of the query words: " + strconv.Itoa(sections) + advice + "search fewer words, or the catalog\n"
 }
 
+const weakHeading = "\n## Weak leads, holding too few of the query words\n\n"
+
+// LookupTable is the header, then a line per row.
+func LookupTable(rows []LookupRow, c Columns) string {
+	var sb strings.Builder
+	sb.WriteString(LookupHeader(c))
+	for i := range rows {
+		sb.WriteString(LookupRowLine(&rows[i], c))
+	}
+	return sb.String()
+}
+
+// WeakTable ends an answer with its weak rows.
+func WeakTable(rows []LookupRow, c Columns) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	return weakHeading + LookupTable(rows, c)
+}
+
+// SplitWeak cuts text before its weak table.
+func SplitWeak(text string) (answer, weak string) {
+	if at := strings.LastIndex(text, weakHeading); at >= 0 {
+		return text[:at], text[at:]
+	}
+	return text, ""
+}
+
 // Locations renders misses as LeftOutNote names them.
 func Locations(misses []protocol.NearMiss) []string {
 	locations := make([]string, len(misses))
@@ -69,15 +97,12 @@ func LookupResponse(query, scope string, rows []LookupRow, match string) protoco
 	return Lookup{Query: query, Scope: scope, Match: match, Total: len(rows), AllTerms: len(rows)}.Response(rows)
 }
 
-// Response renders rows under l's heading and columns.
-func (l Lookup) Response(rows []LookupRow) protocol.Response {
+// Response renders rows under l's heading, weak ones last.
+func (l Lookup) Response(rows []LookupRow, weak ...LookupRow) protocol.Response {
 	columns := Columns{Snippet: protocol.MatchSectioned(l.Match), Pins: l.Pins, Links: l.Links && !l.LinksUnknown}
 	var sb strings.Builder
 	sb.WriteString(LookupHeading(l.Query, l.Scope))
-	sb.WriteString(LookupHeader(columns))
-	for i := range rows {
-		sb.WriteString(LookupRowLine(&rows[i], columns))
-	}
+	sb.WriteString(LookupTable(rows, columns))
 	meta := map[string]string{"matches": strconv.Itoa(len(rows)), "total": strconv.Itoa(l.Total)}
 	if l.Match != "" {
 		meta["match"] = l.Match
@@ -99,6 +124,14 @@ func (l Lookup) Response(rows []LookupRow) protocol.Response {
 	}
 	if l.LinksUnknown {
 		sb.WriteString(LinksUnknownNote)
+	}
+	if len(weak) > 0 {
+		terms := make([]string, len(weak))
+		for i := range weak {
+			terms[i] = strconv.Itoa(weak[i].Terms)
+		}
+		meta["weak-terms"] = strings.Join(terms, " ")
+		sb.WriteString(WeakTable(weak, columns))
 	}
 	return protocol.Response{Status: protocol.StatusOK, Metadata: meta, Body: sb.String()}
 }

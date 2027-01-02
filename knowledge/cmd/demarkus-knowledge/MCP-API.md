@@ -303,7 +303,11 @@ other word needs only that one. A further note names query words that
 matched nothing under the scope and filter; reword or drop those. When
 a world has fewer than 10 rows, a note counts its sections left out for
 holding too few of the words and names up to 3 of the closest documents
-without a row; fetch any that fits, search fewer words, or the catalog. A
+without a row; fetch any that fits, search fewer words, or the catalog.
+The best of them, one per document, follow in a last table headed
+`Weak leads`, up to 10 rows or `limit` in all. They are not counted in
+`matches`. With a `budget`, only those that fit after the printed
+sections are shown; with `verbose`, none. A
 world without body match answers from its catalog and the tool appends a
 note saying so. Returns `matches` (the row count). Dispatched
 unauthenticated like the other reads.
@@ -344,7 +348,8 @@ Worlds that answered from their catalog, sent no `Pins` column, or lack
 the directory are listed in a note. Words that matched nothing are named
 only when every world reports them; sections left out are counted over
 all worlds, and the 3 closest overall are named: most query words first,
-then worlds that returned rows. Successful matches remain available
+then worlds that returned rows. Weak leads of all worlds share one table,
+most query words first, or with `wordings` those several find. Successful matches remain available
 when some worlds fail; those failures are listed in a `status: partial`
 response, in a table or, for a wording that failed in some worlds, a note. If every world fails, or none has the directory, the tool
 returns an error.

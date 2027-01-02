@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -812,5 +814,66 @@ func TestHoldsEveryFollowsCatalogMatching(t *testing.T) {
 		if got := match.holdsEvery(query); got != want {
 			t.Errorf("holdsEvery(%q) = %v, want %v", query, got, want)
 		}
+	}
+}
+
+func TestLookupWorldsFillsWithWeakRows(t *testing.T) {
+	weak := func(path string, terms int) render.LookupRow {
+		return render.LookupRow{Path: path, Title: "W", Snippet: strings.Repeat("w", 200), Terms: terms}
+	}
+	cfg := mcpTestConfig()
+	cfg.Worlds = append(cfg.Worlds, core.WorldConfig{Name: "team-b", Namespace: "team-b"}, core.WorldConfig{Name: "team-c", Namespace: "team-c"})
+	leads := map[string][]render.LookupRow{
+		"team-a": {weak("/two.md", 2), weak("/one.md", 1)},
+		"team-b": {weak("/three.md", 3), weak("/also-two.md", 2)},
+	}
+	withRow := "team-a"
+	ask := func(sendWeak bool, args map[string]any) string {
+		t.Helper()
+		d := &fakeDispatcher{
+			LookupFn: func(_ context.Context, r fetch.LookupRequest) (fetch.Result, error) {
+				answer, rows := render.Lookup{Query: r.Query, Scope: "/", Match: protocol.MatchBody}, []render.LookupRow{}
+				if r.Host == withRow {
+					answer.AllTerms, rows = 1, append(rows, render.LookupRow{Path: "/row.md", Title: "R"})
+				}
+				if !sendWeak || !r.Weak {
+					return fetch.Result{Response: answer.Response(rows)}, nil
+				}
+				return fetch.Result{Response: answer.Response(rows, leads[r.Host]...)}, nil
+			},
+			FetchFn: func(context.Context, fetch.FetchRequest) (fetch.Result, error) {
+				return fetchtest.Head("# R\n\n"+strings.Repeat("row ", 100)+"\n", 1, nil), nil
+			},
+		}
+		asked := map[string]any{"query": "wire transfer approval", "match": "body"}
+		maps.Copy(asked, args)
+		res, err := newGatewayWithDispatcher(t, cfg, d).handleMarkLookup(withAliceClaims(t.Context()), callToolReq("mark_lookup", asked))
+		if err != nil || res.IsError {
+			t.Fatalf("err %v res %+v", err, res)
+		}
+		return toolResultText(t, res)
+	}
+	order := []string{"team-b/three.md", "team-a/two.md", "team-b/also-two.md", "team-a/one.md"}
+	for name, tt := range map[string]struct {
+		args map[string]any
+		want []string
+	}{
+		"more words first, then the usual order": {map[string]any{}, order},
+		"the limit counts every row":             {map[string]any{"limit": float64(3)}, order[:2]},
+		"no place left":                          {map[string]any{"limit": float64(1)}, nil},
+		"a budget pays for text first":           {map[string]any{"budget": float64(300)}, order[:1]},
+		"wordings":                               {map[string]any{"wordings": []any{"bank files"}}, order},
+		"none for a program":                     {map[string]any{"verbose": true}, nil},
+	} {
+		text := ask(true, tt.args)
+		rest, ok := strings.CutPrefix(text, ask(false, tt.args))
+		if got := rowPaths(rest); !ok || !slices.Equal(got, tt.want) {
+			t.Errorf("%s: weak rows %q, want %q after the same answer:\n%s", name, got, tt.want, text)
+		}
+	}
+	leads = map[string][]render.LookupRow{"team-b": {weak("/two.md", 2)}, "team-c": {weak("/two.md", 2)}}
+	withRow = "team-b"
+	if got, want := rowPaths(ask(true, nil)), []string{"team-b/row.md", "team-c/two.md", "team-b/two.md"}; !slices.Equal(got, want) {
+		t.Errorf("a world's own row leaves its weak row behind: %q, want %q", got, want)
 	}
 }
