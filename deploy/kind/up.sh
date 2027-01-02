@@ -704,6 +704,9 @@ for form in "mark_lookup \"url\":\"mark://$WORLD/\"," "mark_lookup \"url\":\"/sm
   answers "$form counts and names the section it leaves out" \
     "matches: 0.*left-out: 1.*too few of the query words: 1; closest: [^ ]*$SEARCH" \
     "$name" "{$SCOPE\"query\":\"$CLIENT_STATE nosuchword otherword\",\"match\":\"body\",\"verbose\":true}"
+  answers "$form shows the section it leaves out as a weak lead" \
+    "matches: 0.*closest: [^ ]*$SEARCH.*Weak leads.*$SEARCH#refunds" \
+    "$name" "{$SCOPE\"query\":\"$CLIENT_STATE nosuchword otherword\",\"match\":\"body\"}"
   answers "$form finds by a wording what its query misses" \
     "wordings: 3.*$SEARCH#refunds.*merged from 3 wordings" \
     "$name" "{$SCOPE\"query\":\"nosuchword otherword\",\"wordings\":[\"invoice $CLIENT_STATE\",\"returns promise\"],\"match\":\"body\",\"verbose\":true}"

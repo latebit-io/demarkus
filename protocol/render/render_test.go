@@ -205,3 +205,23 @@ func TestUnmatchedNote(t *testing.T) {
 		}
 	}
 }
+
+func TestWeakRowsFollowTheAnswer(t *testing.T) {
+	rows := []LookupRow{{Path: "/a.md", Title: "A"}}
+	weak := []LookupRow{{Path: "/b.md", Anchor: "x", Title: "B", Snippet: "one | two", Terms: 2}, {Path: "/c.md", Title: "C", Terms: 1}}
+	lookup := Lookup{Query: "q", Scope: "/", Match: protocol.MatchBody, Total: 1, LeftOut: 2}
+	before, after := lookup.Response(rows), lookup.Response(rows, weak...)
+	answer, table := SplitWeak(after.Body)
+	if answer != before.Body || after.Metadata["matches"] != "1" || after.Metadata["total"] != "1" || after.Metadata["weak-terms"] != "2 1" {
+		t.Errorf("weak rows changed the answer: %v\n%s", after.Metadata, after.Body)
+	}
+	if !strings.HasSuffix(table, "| /b.md#x | 0.00 | B |  | one \\| two |\n| /c.md | 0.00 | C |  |  |\n") {
+		t.Errorf("weak table:\n%s", table)
+	}
+	if _, sent := before.Metadata["weak-terms"]; sent {
+		t.Error("weak-terms sent without weak rows")
+	}
+	if answer, table := SplitWeak(before.Body); answer != before.Body || table != "" {
+		t.Errorf("SplitWeak cut an answer without weak rows: %q", table)
+	}
+}

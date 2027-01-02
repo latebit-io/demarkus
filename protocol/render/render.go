@@ -86,6 +86,7 @@ type LookupRow struct {
 	Snippet    string
 	Pins       []string
 	Links      []protocol.DocLink
+	Terms      int
 }
 
 // Columns names the optional LOOKUP columns, which follow Tags in this order.

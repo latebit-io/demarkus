@@ -231,6 +231,17 @@ func testHandlerBodyPartial(t *testing.T, b LookupBackend) {
 			if tt.meta["auth"] == "" && strings.Contains(resp.Body, "/private/") {
 				t.Errorf("protected section leaked:\n%s", resp.Body)
 			}
+			tt.meta["weak"] = "true"
+			answer, weak := render.SplitWeak(lookup(t, h, "/", tt.meta).Body)
+			leads := strings.Count(weak, "\n| /")
+			for _, location := range closest {
+				if !strings.Contains(weak, "\n| "+location+" |") {
+					leads = -1
+				}
+			}
+			if answer != resp.Body || leads != len(closest) {
+				t.Errorf("want the same answer, then weak rows %q:\n%s%s", closest, answer, weak)
+			}
 		})
 	}
 	if _, sent := lookup(t, h, "/", map[string]string{"query": "wire", "match": "catalog"}).Metadata["all-terms"]; sent {

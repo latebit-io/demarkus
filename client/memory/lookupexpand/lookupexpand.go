@@ -18,6 +18,7 @@ import (
 	"github.com/latebit-io/demarkus/protocol/contentcheck"
 	"github.com/latebit-io/demarkus/protocol/links"
 	"github.com/latebit-io/demarkus/protocol/mdoutline"
+	"github.com/latebit-io/demarkus/protocol/render"
 )
 
 // Delimiter opens every expanded block and every note. Body lines that start
@@ -154,6 +155,26 @@ func (e *expansion) note(format string, args ...any) {
 
 // row is one table row's location, split once.
 type row struct{ path, anchor string }
+
+// Append expands text, then adds the weak rows that fit.
+func Append(ctx context.Context, text string, in Input) string {
+	answer, weak := render.SplitWeak(text)
+	in.Table, _ = render.SplitWeak(in.Table)
+	in.Spent = len(answer)
+	answer += Expand(ctx, in)
+	return answer + fitWeak(weak, in.Budget-len(answer))
+}
+
+func fitWeak(weak string, room int) string {
+	if len(weak) <= room {
+		return weak
+	}
+	fit := weak[:strings.LastIndexByte(weak[:max(room, 0)], '\n')+1]
+	if _, rows, _ := strings.Cut(fit, "-|\n"); rows == "" {
+		return ""
+	}
+	return fit
+}
 
 // Expand renders full rows, their relations, then partial rows.
 func Expand(ctx context.Context, in Input) string {

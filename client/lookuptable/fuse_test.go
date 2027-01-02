@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/latebit-io/demarkus/protocol"
 )
 
 func answerOf(full int, rows ...string) Answer[string] {
@@ -130,6 +132,58 @@ func TestMergeRanksASectionWithoutAnAnchor(t *testing.T) {
 		}
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: rows = %q, want %q", name, got, tt.want)
+		}
+	}
+}
+
+func TestMergeFillsWithWeakRows(t *testing.T) {
+	place := func(r *string) Place {
+		document, anchor, _ := strings.Cut(*r, "#")
+		return Place{Document: document, Anchor: anchor}
+	}
+	weak := func(a Answer[string], rows ...string) Answer[string] {
+		a.Weak, a.LeftOut = answerOf(0, rows...).Rows, len(rows)
+		for _, row := range rows {
+			at := place(&row)
+			a.Closest = append(a.Closest, protocol.NearMiss{Terms: 1, Path: at.Document, Anchor: at.Anchor})
+		}
+		return a
+	}
+	nine := strings.Fields("/1 /2 /3 /4 /5 /6 /7 /8 /9")
+	for name, tt := range map[string]struct {
+		answers []Answer[string]
+		limit   int
+		want    []string
+	}{
+		"ranked among themselves, one per document": {
+			[]Answer[string]{weak(answerOf(1, "/a.md#1"), "/x.md#1", "/y.md#1"), weak(answerOf(0), "/y.md#2", "/z.md#1")}, 10, []string{"/y.md#2", "/x.md#1", "/z.md#1"},
+		},
+		"never a document with a row": {
+			[]Answer[string]{weak(answerOf(0), "/a.md#weak", "/x.md"), answerOf(1, "/a.md#1")}, 10, []string{"/x.md"},
+		},
+		"nor one the limit cut": {
+			[]Answer[string]{weak(answerOf(2, "/a.md", "/b.md")), weak(answerOf(0), "/b.md#weak")}, 1, nil,
+		},
+		"as many as the limit leaves": {
+			[]Answer[string]{weak(answerOf(1, "/a.md"), "/x.md", "/y.md", "/z.md")}, 3, []string{"/x.md", "/y.md"},
+		},
+		"up to ten rows in all": {
+			[]Answer[string]{weak(answerOf(9, nine...), "/x.md", "/y.md")}, 50, []string{"/x.md"},
+		},
+	} {
+		merged := Merge(tt.answers, place, true, tt.limit)
+		var got []string
+		for _, row := range merged.Weak {
+			got = append(got, row.Row)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: weak = %q, want %q", name, got, tt.want)
+		}
+		for i := range tt.answers {
+			tt.answers[i].Weak = nil
+		}
+		if plain := Merge(tt.answers, place, true, tt.limit); !slices.Equal(plain.Rows, merged.Rows) || !slices.Equal(plain.Partial, merged.Partial) || plain.AllTerms != merged.AllTerms || plain.LeftOut != merged.LeftOut || !slices.Equal(plain.Closest, merged.Closest) {
+			t.Errorf("%s: weak rows changed the answer: %+v, want %+v", name, merged, plain)
 		}
 	}
 }

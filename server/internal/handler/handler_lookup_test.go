@@ -85,13 +85,11 @@ func TestHandleLookupValidation(t *testing.T) { forEachBackend(t, testHandleLook
 func testHandleLookupValidation(t *testing.T, newBackend backendFactory) {
 	h := lookupHandler(t, newBackend(t), seedDoc{"/a.md", map[string]string{"tags": "go"}})
 
-	// 33 distinct terms: one past maxLookupTerms. Repeats collapse in
-	// Tokenize, so the terms must differ.
-	tooMany := make([]string, 33)
+	tooMany := make([]string, 129)
 	for i := range tooMany {
 		tooMany[i] = fmt.Sprintf("term%d", i)
 	}
-	atCap := strings.Join(tooMany[:32], " ")
+	atCap := strings.Join(tooMany[:128], " ")
 
 	tests := []struct {
 		name   string
@@ -101,9 +99,13 @@ func testHandleLookupValidation(t *testing.T, newBackend backendFactory) {
 		{"missing query", "LOOKUP /\n", protocol.StatusBadRequest},
 		{"too many terms", lookupReq("/", "query: "+strings.Join(tooMany, " ")), protocol.StatusBadRequest},
 		{"terms at cap", lookupReq("/", "query: "+atCap), protocol.StatusOK},
+		{"too many terms in one field", lookupReq("/", "match: body", "query: "+strings.Join(tooMany, ".")), protocol.StatusBadRequest},
+		{"terms in one field at cap", lookupReq("/", "match: body", "query: "+strings.Join(tooMany[:128], ".")), protocol.StatusOK},
 		{"repeats collapse under cap", lookupReq("/", "query: "+atCap+" "+atCap), protocol.StatusOK},
 		{"empty query", lookupReq("/", "query: "), protocol.StatusBadRequest},
 		{"one char query", lookupReq("/", "query: a"), protocol.StatusBadRequest},
+		{"invalid weak", lookupReq("/", "query: go", "match: body", "weak: yes"), protocol.StatusBadRequest},
+		{"weak ignored outside body match", lookupReq("/", "query: go", "weak: true"), protocol.StatusOK},
 		{"invalid limit", lookupReq("/", "query: go", "limit: zero"), protocol.StatusBadRequest},
 		{"zero limit", lookupReq("/", "query: go", "limit: 0"), protocol.StatusBadRequest},
 		{"malformed filter", lookupReq("/", "query: go", "filter: project"), protocol.StatusBadRequest},

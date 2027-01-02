@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/mdtext"
 	"github.com/latebit-io/demarkus/protocol/neardup"
 	"github.com/latebit-io/demarkus/protocol/render"
 	storagebackend "github.com/latebit-io/demarkus/server/internal/backend"
@@ -23,7 +24,7 @@ const (
 	// maxLookupTerms bounds distinct query terms: each one costs a scored
 	// pass per document, and 64KB of frontmatter would otherwise buy tens
 	// of thousands.
-	maxLookupTerms = 32
+	maxLookupTerms = 128
 )
 
 // lookupRows converts catalog results into the rows protocol/render draws;
@@ -43,6 +44,7 @@ func lookupRows(results []catalog.Result, spec *lookupSpec) []render.LookupRow {
 			Title:      r.DisplayTitle(),
 			Tags:       r.Tags,
 			Snippet:    snippet,
+			Terms:      r.Terms,
 		}
 		if spec.pins {
 			row.Pins = r.Pins(spec.preds)
@@ -64,6 +66,7 @@ type lookupSpec struct {
 	preds        []catalog.Predicate
 	pins         bool
 	links        bool
+	weak         bool
 	draft        *neardup.Text
 	draftErr     error
 }
@@ -103,8 +106,12 @@ func parseLookup(req protocol.Request) (lookupSpec, error) {
 		return spec, errors.New("query must be at least 2 characters")
 	}
 	// Bounded here, not per backend, so both reject the same queries.
-	if n := catalog.CountTerms(query, maxLookupTerms); n > maxLookupTerms {
-		return spec, fmt.Errorf("query has too many terms: %d > %d", n, maxLookupTerms)
+	terms := catalog.CountTerms(query, maxLookupTerms)
+	if mode == catalog.MatchBody {
+		terms = max(terms, len(mdtext.QueryTerms(query)))
+	}
+	if terms > maxLookupTerms {
+		return spec, fmt.Errorf("query has too many terms: %d > %d", terms, maxLookupTerms)
 	}
 	limit := defaultLookupLimit
 	if lv := req.Metadata["limit"]; lv != "" {
@@ -129,7 +136,11 @@ func parseLookup(req protocol.Request) (lookupSpec, error) {
 	if links && !catalog.ListsLinks(preds) {
 		return spec, errors.New("links needs a links-to or relates-to filter")
 	}
-	return lookupSpec{query: query, mode: mode, matchCarried: matchCarried, limit: min(limit, maxLookupResults), preds: preds, pins: pins, links: links}, nil
+	weak, err := protocol.ParseFlag("weak", req.Metadata["weak"])
+	if err != nil {
+		return spec, err
+	}
+	return lookupSpec{query: query, mode: mode, matchCarried: matchCarried, limit: min(limit, maxLookupResults), preds: preds, pins: pins, links: links, weak: weak}, nil
 }
 
 func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
@@ -157,7 +168,7 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 
 	// Unreadable documents are skipped before the cap, so they never displace
 	// authorized matches nor reveal their existence (no path, not counted).
-	opts := catalog.Options{Scope: req.Path, Filter: spec.preds, Max: spec.limit, Match: mode, Skip: h.unreadable(token), Prior: h.lookupPrior, Draft: spec.draft}
+	opts := catalog.Options{Scope: req.Path, Filter: spec.preds, Max: spec.limit, Match: mode, Weak: spec.weak, Skip: h.unreadable(token), Prior: h.lookupPrior, Draft: spec.draft}
 	var matches catalog.Matches
 	linksUnknown := false
 	err := spec.draftErr
@@ -185,5 +196,5 @@ func (h *Handler) handleLookup(ctx context.Context, call *readCall) {
 		echo = string(mode)
 	}
 	answer := render.Lookup{Query: spec.query, Scope: req.Path, Match: echo, Pins: spec.pins, Links: spec.links, LinksUnknown: linksUnknown, Total: matches.Total, AllTerms: matches.AllTerms, Unmatched: matches.Unmatched, LeftOut: matches.LeftOut, Closest: matches.Closest}
-	h.writeResponse(w, answer.Response(lookupRows(matches.Rows, spec)))
+	h.writeResponse(w, answer.Response(lookupRows(matches.Rows, spec), lookupRows(matches.Weak, spec)...))
 }

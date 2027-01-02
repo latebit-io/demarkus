@@ -40,6 +40,7 @@ type lookupAllMatch struct {
 	links      []protocol.DocLink
 	rank       int
 	partial    bool
+	terms      int
 }
 
 type lookupAllNearMiss struct {
@@ -58,6 +59,7 @@ type lookupAllWorldResult struct {
 	wording   int
 	world     string
 	matches   []lookupAllMatch
+	weak      []lookupAllMatch
 	full      int
 	unmatched []string
 	leftOut   int
@@ -82,7 +84,7 @@ func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktool
 	worlds := g.scopedWorlds(ctx)
 	queries := args.Queries()
 	lookup := fetch.LookupRequest{Scope: scope, Query: args.Query, Filter: args.Filter, Limit: args.Depth(), Match: args.Match}
-	lookup.Pins = fetch.BasedOn(lookup.Filter)
+	lookup.Pins, lookup.Weak = fetch.BasedOn(lookup.Filter), args.Weak()
 	// The client validates per request, which never runs with no readable
 	// worlds and would otherwise surface as an all-worlds failure.
 	if _, err := protocol.ParseMatch(lookup.Match); err != nil {
@@ -104,8 +106,8 @@ func (g *Gateway) lookupWorlds(ctx context.Context, scope string, args *marktool
 	text := mcpfmt.Format(merged, mcpfmt.Options{Envelope: &mcpfmt.LookupAll, Verbose: args.Render.Verbose})
 	if args.Budget > 0 {
 		reads := g.tools.Expander()
-		text += lookupexpand.Expand(ctx, lookupexpand.Input{
-			Table: merged.Response.Body, Queries: queries, Full: report.shownFull(), Budget: args.Budget, Spent: len(text),
+		text = lookupexpand.Append(ctx, text, lookupexpand.Input{
+			Table: merged.Response.Body, Queries: queries, Full: report.shownFull(), Budget: args.Budget,
 			Fetch: func(ctx context.Context, loc string) (lookupexpand.Document, error) {
 				target, err := resolveToolTarget(ctx, loc)
 				if err != nil {
@@ -127,6 +129,7 @@ type lookupAllReport struct {
 	scope           string
 	worlds          int
 	matches         []lookupAllMatch
+	weak            []lookupAllMatch
 	partialRows     []int
 	allTerms        int
 	unmatched       []string
@@ -141,10 +144,19 @@ type lookupAllReport struct {
 }
 
 func (r *lookupAllReport) rankMatches(limit int) {
-	matches := r.matches
+	sortMatches(r.matches)
+	sortMatches(r.weak)
+	r.weak = r.weak[:min(len(r.weak), lookuptable.WeakRoom(len(r.matches), limit))]
+	r.matches = r.matches[:min(limit, len(r.matches))]
+}
+
+func sortMatches(matches []lookupAllMatch) {
 	sort.Slice(matches, func(i, j int) bool {
 		if matches[i].partial != matches[j].partial {
 			return matches[j].partial
+		}
+		if matches[i].terms != matches[j].terms {
+			return matches[i].terms > matches[j].terms
 		}
 		if matches[i].rank != matches[j].rank {
 			return matches[i].rank < matches[j].rank
@@ -157,7 +169,6 @@ func (r *lookupAllReport) rankMatches(limit int) {
 		}
 		return matches[i].path < matches[j].path
 	})
-	r.matches = matches[:min(limit, len(matches))]
 }
 
 type lookupAllJob struct {
@@ -293,6 +304,7 @@ func (r *lookupAllReport) collect(results []lookupAllWorldResult) {
 			r.unlinkedWorlds = append(r.unlinkedWorlds, result.world)
 		}
 		r.matches = append(r.matches, result.matches...)
+		r.weak = append(r.weak, result.weak...)
 		r.allTerms += result.full
 		r.leftOut += result.leftOut
 		for i, miss := range result.closest {
@@ -334,10 +346,21 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 	if err != nil {
 		return lookupAllWorldResult{}, err
 	}
-	matches := make([]lookupAllMatch, 0, len(answer.Rows))
-	for i := range answer.Rows {
-		row := &answer.Rows[i].Row
-		matches = append(matches, lookupAllMatch{
+	matches := worldMatches(world, answer.Rows, 0)
+	weak := worldMatches(world, answer.Weak, len(matches))
+
+	want, err := strconv.Atoi(result.Response.Metadata["matches"])
+	if err != nil || want != len(matches) {
+		return lookupAllWorldResult{}, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
+	}
+	return lookupAllWorldResult{matches: matches, weak: weak, full: answer.AllTerms, unmatched: answer.Unmatched, leftOut: answer.LeftOut, closest: answer.Closest, pins: answer.Pins, links: answer.Links}, nil
+}
+
+func worldMatches(world string, rows []lookuptable.Ranked[lookuptable.Row], firstRank int) []lookupAllMatch {
+	matches := make([]lookupAllMatch, len(rows))
+	for i := range rows {
+		row := &rows[i].Row
+		matches[i] = lookupAllMatch{
 			world:      world,
 			path:       row.Path,
 			anchor:     row.Anchor,
@@ -348,16 +371,12 @@ func parseLookupAllMatches(world, query string, result fetch.Result) (lookupAllW
 			snippet:    row.Snippet,
 			pins:       row.Pins,
 			links:      row.Links,
-			rank:       i,
-			partial:    !answer.Rows[i].Full,
-		})
+			rank:       firstRank + i,
+			partial:    !rows[i].Full,
+			terms:      rows[i].Terms,
+		}
 	}
-
-	want, err := strconv.Atoi(result.Response.Metadata["matches"])
-	if err != nil || want != len(matches) {
-		return lookupAllWorldResult{}, fmt.Errorf("malformed LOOKUP response: matches metadata does not match table")
-	}
-	return lookupAllWorldResult{matches: matches, full: answer.AllTerms, unmatched: answer.Unmatched, leftOut: answer.LeftOut, closest: answer.Closest, pins: answer.Pins, links: answer.Links}, nil
+	return matches
 }
 
 func (m *lookupAllMatch) holdsEvery(query string) bool {
@@ -413,14 +432,7 @@ func (r *lookupAllReport) shownFull() int {
 func (r *lookupAllReport) table() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Lookup matches for \"%s\" across readable worlds\n\n", lookuptable.Escape(r.query))
-	b.WriteString(render.LookupHeader(r.columns))
-	for i := range r.matches {
-		match := &r.matches[i]
-		b.WriteString(render.LookupRowLine(&render.LookupRow{
-			Path: qualifiedLookupURL(match.world, match.path), Anchor: match.anchor, Importance: match.importance,
-			Title: match.title, Tags: []string{match.tags}, Snippet: match.snippet, Pins: []string{match.pins}, Links: match.links,
-		}, r.columns))
-	}
+	b.WriteString(render.LookupTable(qualifiedRows(r.matches), r.columns))
 	if r.wordings > 1 {
 		b.WriteString(mcpfmt.WordingsNote(r.answered, r.wordings, r.partialRows))
 	} else if r.columns.Snippet {
@@ -453,7 +465,20 @@ func (r *lookupAllReport) table() string {
 	if r.worlds == 0 {
 		b.WriteString(mcpfmt.Note("no readable worlds, nothing was searched"))
 	}
+	b.WriteString(render.WeakTable(qualifiedRows(r.weak), r.columns))
 	return b.String()
+}
+
+func qualifiedRows(matches []lookupAllMatch) []render.LookupRow {
+	rows := make([]render.LookupRow, len(matches))
+	for i := range matches {
+		match := &matches[i]
+		rows[i] = render.LookupRow{
+			Path: qualifiedLookupURL(match.world, match.path), Anchor: match.anchor, Importance: match.importance,
+			Title: match.title, Tags: []string{match.tags}, Snippet: match.snippet, Pins: []string{match.pins}, Links: match.links,
+		}
+	}
+	return rows
 }
 
 func (r *lookupAllReport) lacking() string {

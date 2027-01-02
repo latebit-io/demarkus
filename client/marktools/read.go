@@ -13,6 +13,7 @@ import (
 	"github.com/latebit-io/demarkus/client/memory/lookupexpand"
 	"github.com/latebit-io/demarkus/protocol"
 	"github.com/latebit-io/demarkus/protocol/layout"
+	"github.com/latebit-io/demarkus/protocol/render"
 )
 
 // ListArgs are mark_list's arguments as the surface read them.
@@ -112,7 +113,7 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 	lookup := fetch.LookupRequest{
 		Host: target.Host, Scope: target.Path, Token: t.readToken(ctx, target.Host),
 		Query: args.Query, Filter: args.Filter, Limit: args.Limit, Match: args.Match,
-		Pins: fetch.BasedOn(args.Filter),
+		Pins: fetch.BasedOn(args.Filter), Weak: args.Weak(),
 	}
 	result, err := t.lookup(ctx, lookup, &args)
 	if err != nil {
@@ -121,15 +122,16 @@ func (t *Tools) Lookup(ctx context.Context, args LookupArgs) Result {
 	if t.hooks.Looked != nil {
 		t.hooks.Looked(lookup, result)
 	}
-	out := mcpfmt.Format(result, args.Render) + mcpfmt.CatalogFallback(lookup, result) + mcpfmt.PinsMissing(lookup, result) + mcpfmt.LinksMissing(lookup, result)
+	out, weak := render.SplitWeak(mcpfmt.Format(result, args.Render))
+	out += mcpfmt.CatalogFallback(lookup, result) + mcpfmt.PinsMissing(lookup, result) + mcpfmt.LinksMissing(lookup, result) + weak
 	if args.Budget > 0 && result.Response.Status == protocol.StatusOK {
 		full, err := fetch.AllTerms(result.Response, math.MaxInt)
 		if err != nil {
 			return t.failed(SiteLookup, target.Host, err)
 		}
 		reads := t.Expander()
-		out += lookupexpand.Expand(ctx, lookupexpand.Input{
-			Table: result.Response.Body, Queries: args.Queries(), Full: full, Budget: args.Budget, Spent: len(out),
+		out = lookupexpand.Append(ctx, out, lookupexpand.Input{
+			Table: result.Response.Body, Queries: args.Queries(), Full: full, Budget: args.Budget,
 			Fetch: func(ctx context.Context, path string) (lookupexpand.Document, error) {
 				return reads.Document(ctx, target.at(path), path)
 			},

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/latebit-io/demarkus/protocol"
+	"github.com/latebit-io/demarkus/protocol/render"
 )
 
 func TestLookupSendsMatchOnlyWhenSet(t *testing.T) {
@@ -170,5 +171,33 @@ func TestUnmatchedTerms(t *testing.T) {
 		if got := strings.Join(UnmatchedTerms(protocol.Response{Metadata: tt.meta}, "Payroll wire approval?"), " "); got != tt.want {
 			t.Errorf("%s: unmatched = %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestLookupAsksForWeakRowsOnlyWhenSet(t *testing.T) {
+	for _, weak := range []bool{false, true} {
+		req, err := LookupRequest{Scope: "/", Query: "q", Match: MatchBody, Weak: weak}.Request()
+		if got, sent := req.Metadata["weak"]; err != nil || sent != weak || (sent && got != "true") {
+			t.Errorf("weak %v: sent %q, %v; err %v", weak, got, sent, err)
+		}
+	}
+}
+
+func TestReadLookupKeepsWeakRowsApart(t *testing.T) {
+	answer := render.Lookup{Query: "q", Scope: "/", Match: MatchBody, Total: 1}
+	resp := answer.Response([]render.LookupRow{{Path: "/a.md"}}, render.LookupRow{Path: "/b.md", Anchor: "x", Terms: 2}, render.LookupRow{Path: "/c.md", Terms: 1})
+	got, err := ReadLookup(resp, "q")
+	if err != nil || len(got.Rows) != 1 || len(got.Weak) != 2 || got.Weak[0].Row.Anchor != "x" || got.Weak[1].Full || got.Weak[0].Terms != 2 || got.Weak[1].Terms != 1 {
+		t.Errorf("ReadLookup = %+v, %v; want one row, then two weak ones", got, err)
+	}
+	for _, terms := range []string{"", "2", "2 1 1", "2 x", "2 0"} {
+		resp.Metadata["weak-terms"] = terms
+		if _, err := ReadLookup(resp, "q"); err == nil || !strings.Contains(err.Error(), "weak-terms") {
+			t.Errorf("weak-terms %q: err %v, want malformed", terms, err)
+		}
+	}
+	resp.Metadata["weak-terms"], resp.Body = "2 1", strings.Replace(resp.Body, "| /b.md#x |", "| b.md |", 1)
+	if _, err := ReadLookup(resp, "q"); err == nil {
+		t.Error("a malformed weak row was read")
 	}
 }

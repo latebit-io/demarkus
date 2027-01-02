@@ -99,7 +99,11 @@ func lookupBody(index Index, words []string, scope string, opts Options) Matches
 	}
 	matches := Matches{Total: len(found), AllTerms: allTerms, Unmatched: scan.unmatched()}
 	if matches.Total < partialFill {
-		matches.LeftOut, matches.Closest = len(scan.leftOut.rows), scan.closest(found, partialIDF)
+		weak, closest := scan.bestLeftOut(found, partialIDF, opts.weakRoom(len(found)))
+		for i := range weak {
+			matches.Weak = append(matches.Weak, weak[i].result(scan.subjects))
+		}
+		matches.LeftOut, matches.Closest = len(scan.leftOut.rows), nearMisses(closest)
 	}
 	if opts.Max > 0 && len(found) > opts.Max {
 		found = found[:opts.Max]
@@ -110,15 +114,31 @@ func lookupBody(index Index, words []string, scope string, opts Options) Matches
 		if i >= allTerms {
 			shown = scan.subjects
 		}
-		matches.Rows[i] = Result{
-			Entry:   *f.entry,
-			Anchor:  f.sec.anchor,
-			Heading: f.sec.heading,
-			Snippet: snippet(f.sec.text, shown),
-			doc:     f.doc,
-		}
+		matches.Rows[i] = f.result(shown)
 	}
 	return matches
+}
+
+func (c *bodyCandidate) result(shown []string) Result {
+	return Result{
+		Entry:   *c.entry,
+		Anchor:  c.sec.anchor,
+		Heading: c.sec.heading,
+		Snippet: snippet(c.sec.text, shown),
+		Terms:   c.subjects,
+		doc:     c.doc,
+	}
+}
+
+func (opts *Options) weakRoom(found int) int {
+	switch {
+	case !opts.Weak:
+		return 0
+	case opts.Max > 0:
+		return min(opts.Max, partialFill) - found
+	default:
+		return partialFill - found
+	}
 }
 
 func (s *bodyScan) unmatched() []string {
@@ -268,23 +288,32 @@ func subjectIDF(idf []float64, subject []bool) []float64 {
 	return out
 }
 
-func (s *bodyScan) closest(shown []bodyCandidate, idf []float64) []protocol.NearMiss {
-	var best, document []bodyCandidate
+func nearMisses(closest []bodyCandidate) []protocol.NearMiss {
+	out := make([]protocol.NearMiss, len(closest))
+	for i := range closest {
+		cand := &closest[i]
+		out[i] = protocol.NearMiss{Terms: cand.subjects, Path: cand.entry.Path, Anchor: cand.sec.anchor}
+	}
+	return out
+}
+
+func (s *bodyScan) bestLeftOut(shown []bodyCandidate, idf []float64, room int) (weak, closest []bodyCandidate) {
+	var document []bodyCandidate
 	for _, doc := range s.leftOut.documents {
 		if slices.ContainsFunc(shown, func(c bodyCandidate) bool { return c.entry == doc.entry }) {
 			continue
 		}
-		doc.rows = slices.DeleteFunc(doc.rows, func(row partialRow) bool { return len(row.sec.anchor) > namedAnchorBytes })
 		document = s.rankRows(document[:0], doc, idf, 1)
+		weak = keepBest(weak, &document[0], room)
+		if len(document[0].sec.anchor) > namedAnchorBytes {
+			doc.rows = slices.DeleteFunc(doc.rows, func(row partialRow) bool { return len(row.sec.anchor) > namedAnchorBytes })
+			document = s.rankRows(document[:0], doc, idf, 1)
+		}
 		if len(document) > 0 {
-			best = keepBest(best, &document[0], closestNamed)
+			closest = keepBest(closest, &document[0], closestNamed)
 		}
 	}
-	out := make([]protocol.NearMiss, len(best))
-	for i, cand := range best {
-		out[i] = protocol.NearMiss{Terms: cand.subjects, Path: cand.entry.Path, Anchor: cand.sec.anchor}
-	}
-	return out
+	return weak, closest
 }
 
 func (s *bodyScan) rankRows(into []bodyCandidate, doc partialDocument, idf []float64, limit int) []bodyCandidate {

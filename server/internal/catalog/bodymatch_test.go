@@ -229,9 +229,11 @@ func TestClosestSkipsHugeAnchors(t *testing.T) {
 	huge := strings.Repeat("漢", 100_000)
 	putDoc(c, "/huge.md", "# zebra "+huge+"\n\nzebra\n", nil)
 	putDoc(c, "/mixed.md", "# zebra "+huge+"\n\nzebra\n\n## Short\n\nzebra\n", nil)
-	got := mustMatches(t, c, "zebra yak otter", Options{Match: MatchBody})
-	if want := []protocol.NearMiss{{Terms: 1, Path: "/mixed.md", Anchor: "short"}}; !slices.Equal(got.Closest, want) || got.LeftOut != 3 {
-		t.Errorf("closest = %d names of %d, want %v of 3", len(got.Closest), got.LeftOut, want)
+	for _, weak := range []bool{false, true} {
+		got := mustMatches(t, c, "zebra yak otter", Options{Match: MatchBody, Weak: weak})
+		if want := []protocol.NearMiss{{Terms: 1, Path: "/mixed.md", Anchor: "short"}}; !slices.Equal(got.Closest, want) || got.LeftOut != 3 {
+			t.Errorf("weak %v: closest = %d names of %d, want %v of 3", weak, len(got.Closest), got.LeftOut, want)
+		}
 	}
 }
 
@@ -242,6 +244,46 @@ func TestClosestPutsMoreTermsFirst(t *testing.T) {
 	got := mustMatches(t, c, "zebra yak otter ibis quokka", Options{Match: MatchBody})
 	if want := []protocol.NearMiss{{Terms: 2, Path: "/two.md", Anchor: "t"}, {Terms: 1, Path: "/one.md", Anchor: "o"}}; !slices.Equal(got.Closest, want) {
 		t.Errorf("closest = %v, want %v", got.Closest, want)
+	}
+}
+
+func TestWeakRowsFillFreePlaces(t *testing.T) {
+	const query = "zebra yak otter ibis quokka"
+	for _, tt := range []struct{ strong, weak, limit, want int }{
+		{0, 3, 0, 3},
+		{2, 3, 0, 3},
+		{2, 20, 0, 8},
+		{2, 20, 50, 8},
+		{2, 20, 3, 1},
+		{2, 20, 2, 0},
+		{2, 20, 1, 0},
+		{9, 3, 0, 1},
+		{10, 3, 0, 0},
+		{2, 0, 0, 0},
+	} {
+		c := New()
+		for i := range tt.strong {
+			putDoc(c, fmt.Sprintf("/strong%02d.md", i), "# S\n\nzebra yak otter\n\n## Aside\n\nzebra\n", nil)
+		}
+		for i := range tt.weak {
+			putDoc(c, fmt.Sprintf("/weak%02d.md", i), "# W\n\nzebra yak\n\n## Aside\n\nzebra\n", nil)
+		}
+		asked := mustMatches(t, c, query, Options{Match: MatchBody, Max: tt.limit, Weak: true})
+		if len(asked.Weak) != tt.want {
+			t.Errorf("%+v: %d weak rows", tt, len(asked.Weak))
+		}
+		seen := make(map[string]bool)
+		for i := range asked.Weak {
+			row := &asked.Weak[i]
+			if seen[row.Path] || !strings.HasPrefix(row.Path, "/weak") || row.Terms != 2 || row.Snippet != "zebra yak" {
+				t.Errorf("%+v: weak row %s with %d terms, %q; want the best section of each rowless document", tt, row.Location(), row.Terms, row.Snippet)
+			}
+			seen[row.Path] = true
+		}
+		plain := mustMatches(t, c, query, Options{Match: MatchBody, Max: tt.limit})
+		if len(plain.Weak) != 0 || locations(plain.Rows) != locations(asked.Rows) || plain.Total != asked.Total || plain.LeftOut != asked.LeftOut || !slices.Equal(plain.Closest, asked.Closest) {
+			t.Errorf("%+v: weak rows changed the answer: %+v, want %+v", tt, asked, plain)
+		}
 	}
 }
 
@@ -553,8 +595,8 @@ func TestLookupsRetainNothing(t *testing.T) {
 		for i := range 2000 {
 			mustLookup(t, c, fmt.Sprintf("zebra yak query%d", i), Options{Match: MatchBody})
 			mustLookup(t, c, "zebra", Options{Match: MatchBody})
-			if m := mustMatches(t, c, fmt.Sprintf("zebra missing%d absent%d", i, i), Options{Match: MatchBody}); len(m.Closest) != closestNamed {
-				t.Fatalf("closest = %v, want %d left-out documents", m.Closest, closestNamed)
+			if m := mustMatches(t, c, fmt.Sprintf("zebra missing%d absent%d", i, i), Options{Match: MatchBody, Weak: true}); len(m.Closest) != closestNamed || len(m.Weak) != partialFill {
+				t.Fatalf("closest = %v, weak %d; want %d left-out documents, %d weak rows", m.Closest, len(m.Weak), closestNamed, partialFill)
 			}
 		}
 	})
