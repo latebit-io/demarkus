@@ -53,7 +53,7 @@ type LookupRequest struct {
 	Match              string // MatchCatalog (default), MatchBody or MatchSimilar
 	Body               string // MatchSimilar: the draft the server judges
 	Pins               bool   // ask for the Pins column; an older server omits it
-	Weak               bool   // MatchBody: ask for weak rows too
+	Weak               bool
 }
 
 // BasedOn reports whether a LOOKUP filter has a based-on clause, for a

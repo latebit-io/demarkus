@@ -35,7 +35,7 @@ func PlaceOf(document, anchor, title string) Place {
 type Ranked[R any] struct {
 	Row   R
 	Full  bool
-	Terms int // of a weak row: the query words it holds
+	Terms int
 }
 
 // Answer is one query's rows and what it left out.
@@ -177,7 +177,7 @@ func fuse[R any](answers [][]Ranked[R], place func(*R) Place) []Ranked[R] {
 				document.rows = append(document.rows, row)
 			}
 			if row.add(i, answer) {
-				row.Row = rows[i].Row
+				row.Row, row.Terms = rows[i].Row, rows[i].Terms
 			}
 			row.Full = row.Full || rows[i].Full
 		}

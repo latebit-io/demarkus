@@ -143,7 +143,8 @@ func TestMergeFillsWithWeakRows(t *testing.T) {
 	}
 	weak := func(a Answer[string], rows ...string) Answer[string] {
 		a.Weak, a.LeftOut = answerOf(0, rows...).Rows, len(rows)
-		for _, row := range rows {
+		for i, row := range rows {
+			a.Weak[i].Terms = len(row)
 			at := place(&row)
 			a.Closest = append(a.Closest, protocol.NearMiss{Terms: 1, Path: at.Document, Anchor: at.Anchor})
 		}
@@ -175,6 +176,9 @@ func TestMergeFillsWithWeakRows(t *testing.T) {
 		var got []string
 		for _, row := range merged.Weak {
 			got = append(got, row.Row)
+			if row.Terms != len(row.Row) {
+				t.Errorf("%s: %s holds %d terms, want %d", name, row.Row, row.Terms, len(row.Row))
+			}
 		}
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s: weak = %q, want %q", name, got, tt.want)

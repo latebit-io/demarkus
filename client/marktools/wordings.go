@@ -135,6 +135,7 @@ func mergeWordings(lookup *fetch.LookupRequest, answers []wordingAnswer, limit i
 		}
 	}
 	body.WriteString(mcpfmt.WordingFailuresNote(failures))
+	columns.Snippet = true
 	body.WriteString(render.WeakTable(lookupRows(merged.Weak), columns))
 	return protocol.Response{Status: protocol.StatusOK, Metadata: meta, Body: body.String()}
 }

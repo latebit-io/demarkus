@@ -262,6 +262,16 @@ func TestWeakRowsAreForReadersOfBodyMatches(t *testing.T) {
 	}
 }
 
+func TestWeakRowsKeepTheirSnippetBesideCatalogRows(t *testing.T) {
+	catalog := fetchtest.Lookup("gate shuts", "/", protocol.MatchCatalog, render.LookupRow{Path: "/gate.md", Title: "Gate"})
+	body := render.Lookup{Query: "opening hours", Scope: "/", Match: protocol.MatchBody}.Response(nil, render.LookupRow{Path: "/weak.md", Title: "W", Snippet: "opens late", Terms: 1})
+	backend := answering(map[string]fetch.Result{"opening hours": {Response: body}, "gate shuts": catalog})
+	got := newTools(t, backend, directHooks()).Lookup(t.Context(), wordingArgs("gate shuts"))
+	if answer, weak := render.SplitWeak(got.Text); got.IsError || strings.Contains(answer, "Snippet") || !strings.Contains(weak, "| opens late |") {
+		t.Errorf("mixed answer = %+v", got)
+	}
+}
+
 func TestLookupSpendsOnlyWhatIsLeftOnWeakRows(t *testing.T) {
 	row := render.LookupRow{Path: "/office.md", Title: "Office"}
 	weak := make([]render.LookupRow, 9)
